@@ -2174,7 +2174,6 @@ fn a_path_of_a_body_edge_and_a_sketch_line_chains() {
 /// The same path with the line starting within the contract's join of
 /// the corner but past the corner vertex's own tolerance chains too.
 #[test]
-#[ignore = "kernel: make_wire refuses ends within a join that are different vertices, and a solid's edge cannot be rebuilt on the line's vertex (ogeom-rs#1435)"]
 fn a_path_of_a_body_edge_and_a_sketch_line_a_hair_off_its_corner_chains() {
     let result = edge_and_line_sweep(5e-4).unwrap();
     let (_, hi) = bounds(&result);
