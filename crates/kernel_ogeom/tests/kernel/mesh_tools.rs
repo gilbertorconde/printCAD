@@ -515,6 +515,36 @@ mod heavy {
     }
 }
 
+/// A box with one triangle turned over is one piece of all its triangles,
+/// whichever way that triangle runs along its edges; a box beside it is a
+/// second piece. Removing islands smaller than the box keeps the turned
+/// triangle with it and takes only a small box standing apart.
+#[test]
+fn a_turned_triangle_stays_in_the_piece_it_is_attached_to() {
+    let mut flipped = cube([0.0; 3], [10.0; 3]);
+    flipped.indices.swap(1, 2);
+    assert_eq!(
+        QUERIES.mesh_pieces(&flipped).unwrap(),
+        vec![(0..12).collect::<Vec<u32>>()]
+    );
+    assert_eq!(QUERIES.mesh_pieces(&two_cubes(true)).unwrap().len(), 2);
+
+    let mut scan = flipped.clone();
+    let island = cube([20.0; 3], [21.0; 3]);
+    let base = scan.positions.len() as u32;
+    scan.indices.extend(island.indices.iter().map(|i| i + base));
+    scan.positions.extend(island.positions);
+    let answer = built(&scan, MeshOp::RemoveIslands { smaller_than: 5.0 });
+    assert_eq!(answer.mesh.indices.len(), 36, "{}", answer.steps[0].note);
+    assert!(
+        answer.steps[0]
+            .note
+            .starts_with("1 of 2 pieces removed, 12 faces"),
+        "{}",
+        answer.steps[0].note
+    );
+}
+
 /// A closed box is closed and encloses its volume; one triangle taken out
 /// leaves a hole of three open sides; one turned over is a seam the faces
 /// beside it cannot cross; two boxes meeting at a corner are not a surface

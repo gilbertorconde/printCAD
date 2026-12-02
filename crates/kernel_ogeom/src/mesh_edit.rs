@@ -70,6 +70,15 @@ pub(crate) fn health(mesh: &TriMesh) -> KernelResult<kernel_api::MeshHealth> {
     })
 }
 
+/// The pieces of `mesh` as [`kernel_api::KernelQueries::mesh_pieces`]
+/// reads them: the kernel's components, joined across every shared edge
+/// whatever its winding, over the mesh's triangle numbers.
+pub(crate) fn pieces(mesh: &TriMesh) -> KernelResult<Vec<Vec<u32>>> {
+    let tri = intake(mesh, Weld::InPlace(HISTORY_POINT), Degenerate::Keep)?.tri;
+    let edit = Editable::from(&tri, 0.0).map_err(|e| KernelError::InvalidInput(e.to_string()))?;
+    Ok(edit.components().into_iter().map(|c| c.faces).collect())
+}
+
 pub(crate) fn triangulation(mesh: &TriMesh) -> Result<Triangulation, String> {
     let tri = intake(mesh, Weld::InPlace(HISTORY_POINT), Degenerate::Drop)
         .map_err(|e| e.to_string())?

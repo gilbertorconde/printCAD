@@ -5,56 +5,20 @@
 
 use super::*;
 
-/// The pieces of `mesh`, in the order of their first triangles, each its
-/// triangles by their numbers in the mesh: triangles joined where they
-/// share a corner, corners at one point taken as one. A piece is what
-/// holds together whichever way its triangles wind: the kernel's own
-/// pieces part across an edge two triangles run the same way along, which
-/// would split off every patch of a scan's faces turned the wrong way.
-pub fn piece_triangles(mesh: &TriMesh) -> Vec<Vec<u32>> {
-    let mut first: std::collections::HashMap<[u32; 3], usize> = Default::default();
-    let welded: Vec<usize> = mesh
-        .positions
-        .iter()
-        .enumerate()
-        .map(|(i, p)| *first.entry(p.map(f32::to_bits)).or_insert(i))
-        .collect();
-    let mut parent: Vec<usize> = (0..mesh.positions.len()).collect();
-    fn root(parent: &mut [usize], mut i: usize) -> usize {
-        while parent[i] != i {
-            parent[i] = parent[parent[i]];
-            i = parent[i];
-        }
-        i
-    }
-    let triangles = mesh.indices.as_chunks::<3>().0;
-    for t in triangles {
-        let [a, b, c] = t.map(|v| welded[v as usize]);
-        for other in [b, c] {
-            let (ra, ro) = (root(&mut parent, a), root(&mut parent, other));
-            parent[ra] = ro;
-        }
-    }
-    let mut piece_of_root: std::collections::HashMap<usize, usize> = Default::default();
-    let mut out: Vec<Vec<u32>> = Vec::new();
-    for (k, t) in triangles.iter().enumerate() {
-        let r = root(&mut parent, welded[t[0] as usize]);
-        let piece = *piece_of_root.entry(r).or_insert_with(|| {
-            out.push(Vec::new());
-            out.len() - 1
-        });
-        out[piece].push(k as u32);
-    }
-    out
-}
-
-/// The pieces of `mesh` ([`piece_triangles`]), each a mesh of its own.
-/// Normals and colours go with their vertices.
-pub fn pieces(mesh: &TriMesh) -> Vec<TriMesh> {
+/// The pieces of `mesh` as the kernel reads them
+/// ([`kernel_api::KernelQueries::mesh_pieces`]: joined across every shared
+/// edge whichever way its triangles wind, so a patch of a scan's faces
+/// turned the wrong way stays with what it is attached to), each a mesh of
+/// its own. Normals and colours go with their vertices.
+pub fn pieces(
+    kernel: &dyn kernel_api::KernelQueries,
+    mesh: &TriMesh,
+) -> Result<Vec<TriMesh>, String> {
     let normals = mesh.normals.len() == mesh.positions.len();
     let colors = mesh.colors.len() == mesh.positions.len();
     let triangles = mesh.indices.as_chunks::<3>().0;
-    piece_triangles(mesh)
+    let members = kernel.mesh_pieces(mesh).map_err(|e| e.to_string())?;
+    Ok(members
         .into_iter()
         .map(|members| {
             let mut piece = TriMesh::default();
@@ -76,7 +40,7 @@ pub fn pieces(mesh: &TriMesh) -> Vec<TriMesh> {
             }
             piece
         })
-        .collect()
+        .collect())
 }
 
 /// Split `body`'s mesh as it is drawn now, its history applied, into one
@@ -92,7 +56,10 @@ pub(crate) fn split(
         .derived()
         .local_geometry(body)
         .ok_or_else(|| CommandError::failed("the scan has no mesh"))?;
-    let pieces = pieces(&drawn);
+    let kernel = ctx
+        .kernel
+        .ok_or_else(|| CommandError::failed("no kernel to read the mesh with"))?;
+    let pieces = pieces(kernel, &drawn).map_err(CommandError::failed)?;
     if pieces.len() < 2 {
         return Err(CommandError::failed(
             "the mesh is one piece: there is nothing to split",

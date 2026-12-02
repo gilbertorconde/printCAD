@@ -26,8 +26,8 @@ lies `at` mm along the normal from the body's origin (for xy, the height z =
 ## mesh.split
 
 Splits the mesh the scan draws now, its history applied, into one new mesh
-body per piece: triangles joined where they share a corner, as mesh.inspect
-counts pieces. The bodies are named after the scan and numbered from 1, take
+body per piece: triangles joined where they share an edge, whichever way they
+wind along it, as mesh.inspect counts pieces. The bodies are named after the scan and numbered from 1, take
 its placement, look and material, and stand where it stood; the scan is
 hidden. One undo takes it all back. A mesh of one piece is refused.
 

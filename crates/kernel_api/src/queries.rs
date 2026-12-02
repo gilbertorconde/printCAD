@@ -69,6 +69,17 @@ pub trait KernelQueries: Send + Sync {
         Err(KernelError::Unsupported("mesh_health".into()))
     }
 
+    /// The loose pieces of `mesh`, each its triangles by their numbers in
+    /// `mesh`, in increasing order, the pieces in the order of their first
+    /// triangles. Two triangles are in one piece when a chain of triangles
+    /// sharing an edge leads from one to the other, whichever way each
+    /// winds along it; copies of one corner are one corner, and triangles
+    /// meeting only at a point are not joined. A triangle with two corners
+    /// at one point is in no piece.
+    fn mesh_pieces(&self, _mesh: &TriMesh) -> KernelResult<Vec<Vec<u32>>> {
+        Err(KernelError::Unsupported("mesh_pieces".into()))
+    }
+
     /// Every pair of `mesh`'s triangles that meet anywhere but at the
     /// corners they share, by triangle number, lower first.
     fn self_intersections(&self, _mesh: &TriMesh) -> KernelResult<Vec<[u32; 2]>> {
