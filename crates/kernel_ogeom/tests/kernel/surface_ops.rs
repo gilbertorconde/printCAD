@@ -1308,6 +1308,61 @@ fn curvature_is_read_at_points_on_the_faces() {
     }
 }
 
+/// A ball of radius 5 placed with a scale of 2 reads the curvature of a
+/// ball of radius 10 at every point asked, its poles and its seam among
+/// them: `-1/10` both ways against a normal pointing out, `1/10` against
+/// one pointing in.
+#[test]
+#[ignore = "kernel: face_curvature_at reads poles but redraws the trim per point, 4x slower on a curvature map (ogeom-rs#1429)"]
+fn curvature_of_a_scaled_ball_is_read_everywhere_on_it() {
+    use kernel_api::KernelQueries;
+    use ogeom::math::{Frame, Point, Transform};
+    let tol = ogeom::core::Tolerances::millimetres();
+    let mut model = ogeom::topo::Model::new();
+    let ball = ogeom::algo::make_sphere(&mut model, Frame::WORLD, 5.0, tol)
+        .unwrap()
+        .shape;
+    let scale = Transform::scaling(Point::ORIGIN, 2.0, tol).unwrap();
+    let ball = ogeom::algo::transformed(&mut model, &ball, scale)
+        .unwrap()
+        .shape;
+    let blob = ogeom::io::native::write(
+        &model,
+        std::slice::from_ref(&ball),
+        ogeom::io::native::WriteOptions {
+            triangulations: false,
+        },
+    )
+    .unwrap()
+    .into_bytes();
+    // Round the ball at several heights and turns, the seam's turn (0)
+    // and both poles among them.
+    let mut points = Vec::new();
+    for lat in [-90.0_f64, -60.0, -10.0, 0.0, 35.0, 80.0, 90.0] {
+        for lon in [0.0_f64, 45.0, 170.0, 300.0] {
+            let (lat, lon) = (lat.to_radians(), lon.to_radians());
+            let n = [lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin()];
+            points.push((n.map(|c| c * 10.0), n));
+            points.push((n.map(|c| c * 10.0), n.map(|c| -c)));
+        }
+    }
+    let read = kernel_ogeom::QUERIES
+        .curvature(&blob, &[([10.0, 0.0, 0.0], points.clone())])
+        .unwrap();
+    for ((p, n), k) in points.iter().zip(&read[0]) {
+        let k = k.unwrap_or_else(|| panic!("no curvature at {p:?}"));
+        let want = if n[0] * p[0] + n[1] * p[1] + n[2] * p[2] > 0.0 {
+            -0.1
+        } else {
+            0.1
+        };
+        assert!(
+            (k[0] - want).abs() < 1e-6 && (k[1] - want).abs() < 1e-6,
+            "{k:?} at {p:?} for {want}"
+        );
+    }
+}
+
 /// A loft between two straight sections that follows two arched guides:
 /// the sheet passes through the guides' crowns.
 #[test]
