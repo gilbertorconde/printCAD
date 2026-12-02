@@ -157,6 +157,211 @@ fn a_rib_along_the_normal_runs_down_to_the_floor() {
     );
 }
 
+/// A line then a quarter arc along the normal, both sides of the chain:
+/// the band is the line's strip and a quarter of a ring round the arc's
+/// centre, run down from the chain to the floor. The line's start sits
+/// on the left wall; the arc's end points along the open channel, where
+/// it ends flat.
+#[test]
+fn a_rib_along_the_normal_follows_an_arc() {
+    let mut ops = channel();
+    let corner = std::f64::consts::FRAC_1_SQRT_2 * 4.0;
+    ops.push(rib(
+        kernel_api::ProfilePlane {
+            origin: [0.0, 0.0, 12.0],
+            ..xy_plane()
+        },
+        vec![
+            ProfileSegment::Line {
+                start: [2.0, 4.0],
+                end: [10.0, 4.0],
+            },
+            ProfileSegment::Arc {
+                start: [10.0, 4.0],
+                mid: [10.0 + corner, 8.0 - corner],
+                end: [14.0, 8.0],
+            },
+        ],
+        RibForm {
+            thickness: 2.0,
+            side: RibSide::Both,
+            along_normal: true,
+        },
+    ));
+    let built = chain(&ops);
+    assert!(is_sound(&built.brep_blob), "a closed solid");
+    // 8 by 2, and a quarter ring between radii 3 and 5, 10 tall.
+    let band = 8.0 * 2.0 + std::f64::consts::FRAC_PI_4 * (5.0 * 5.0 - 3.0 * 3.0);
+    let want = CHANNEL + band * 10.0;
+    let got = volume(&built.brep_blob);
+    assert!((got - want).abs() < 1e-2, "{got}, want {want}");
+}
+
+/// Along the normal, Front puts the web on the left of the line as the
+/// sketch draws it, on a plane whose axes turn either way about its
+/// normal: a line 4 from the left wall's inner face, the web 3 thick to
+/// its left, keeps only the 2 of it clear of the wall.
+#[test]
+fn a_rib_along_the_normal_lies_left_of_its_line_on_a_mirrored_plane() {
+    let straight = kernel_api::ProfilePlane {
+        origin: [0.0, 0.0, 12.0],
+        ..xy_plane()
+    };
+    let mirrored = kernel_api::ProfilePlane {
+        origin: [0.0, 20.0, 12.0],
+        y_axis: [0.0, -1.0, 0.0],
+        ..xy_plane()
+    };
+    // On either plane the line runs up its sketch's Y, so the sketch's
+    // left is -X.
+    for plane in [straight, mirrored] {
+        let mut ops = channel();
+        ops.push(rib(
+            plane,
+            vec![ProfileSegment::Line {
+                start: [4.0, 4.0],
+                end: [4.0, 16.0],
+            }],
+            RibForm {
+                thickness: 3.0,
+                side: RibSide::Front,
+                along_normal: true,
+            },
+        ));
+        let built = chain(&ops);
+        assert!(is_sound(&built.brep_blob), "a closed solid");
+        let want = CHANNEL + 2.0 * 12.0 * 10.0;
+        let got = volume(&built.brep_blob);
+        assert!(
+            (got - want).abs() < 1e-3,
+            "{:?}: {got}, want {want}",
+            plane.y_axis
+        );
+    }
+}
+
+/// A box: its lowest corner and its size along X, Y and Z.
+type BoxAt = ([f64; 3], (f64, f64, f64));
+
+/// The web the kernel's own rib adds to boxes at `boxes` (corner, size),
+/// from the line through `ends` in the plane through `origin` with
+/// `normal` and its x along X, 1 thick each side.
+fn kernel_web(
+    boxes: &[BoxAt],
+    ends: [[f64; 3]; 2],
+    origin: [f64; 3],
+    normal: [f64; 3],
+    along_normal: bool,
+) -> f64 {
+    use ogeom::math::{Direction, Frame, Plane, Point, Vector};
+    use ogeom::topo::Model;
+    let tol = ogeom::core::Tolerances::default();
+    let mut m = Model::with_tolerances(tol);
+    let dir = |[x, y, z]: [f64; 3]| Direction::new(Vector::new(x, y, z), tol).unwrap();
+    let at = |[x, y, z]: [f64; 3]| Point::new(x, y, z);
+    let frame = |o, z| Frame::new(at(o), dir(z), dir([1.0, 0.0, 0.0]), tol).unwrap();
+    let mut solid: Option<ogeom::topo::Shape> = None;
+    for &(corner, size) in boxes {
+        let piece = ogeom::algo::make_box(&mut m, frame(corner, [0.0, 0.0, 1.0]), size, tol)
+            .unwrap()
+            .shape;
+        solid = Some(match solid {
+            None => piece,
+            Some(s) => ogeom::boolean::fuse(&mut m, &s, &piece, tol).unwrap().shape,
+        });
+    }
+    let solid = solid.unwrap();
+    let line = ogeom::algo::make_polygon(&mut m, &ends.map(at), false, tol)
+        .unwrap()
+        .shape;
+    let plane = Plane::new(frame(origin, normal));
+    let rib = ogeom::offset::make_rib(&mut m, &solid, &line, plane, (1.0, 1.0), along_normal, tol)
+        .unwrap()
+        .shape;
+    let volume = |m: &mut Model, s| {
+        ogeom::algo::volume_properties(m, s, ogeom::mesh::Deflection::for_tolerances(tol), tol)
+            .unwrap()
+            .mass
+    };
+    volume(&mut m, &rib) - volume(&mut m, &solid)
+}
+
+/// The kernel's rib across its plane, over walls shorter than its line,
+/// fills onto their tops as [`a_rib_over_short_walls_stops_where_they_end`]
+/// wants.
+#[test]
+#[ignore = "kernel: make_rib ends an in-plane web at the chain's ends over walls shorter than it (ogeom-rs#1427)"]
+fn the_kernel_rib_over_short_walls_fills_onto_them() {
+    let boxes = [
+        ([0.0, 0.0, 0.0], (20.0, 20.0, 2.0)),
+        ([0.0, 0.0, 0.0], (2.0, 20.0, 8.0)),
+        ([18.0, 0.0, 0.0], (2.0, 20.0, 8.0)),
+    ];
+    let ends = [[6.0, 10.0, 12.0], [14.0, 10.0, 12.0]];
+    let web = kernel_web(&boxes, ends, [0.0, 10.0, 0.0], [0.0, -1.0, 0.0], false);
+    let want = (16.0 * 10.0 + 2.0 * 2.0 * 4.0) * 2.0;
+    assert!((web - want).abs() < 1e-3, "{web}, want {want}");
+}
+
+/// The kernel's rib along the normal between a floor and a lid reaches
+/// both, as [`a_rib_along_the_normal_between_two_plates_reaches_both`]
+/// wants.
+#[test]
+#[ignore = "kernel: make_rib keeps only the smaller web where the solid closes both ways (ogeom-rs#1427)"]
+fn the_kernel_rib_between_two_plates_reaches_both() {
+    let boxes = [
+        ([0.0, 0.0, 0.0], (20.0, 20.0, 2.0)),
+        ([0.0, 0.0, 0.0], (2.0, 20.0, 22.0)),
+        ([18.0, 0.0, 0.0], (2.0, 20.0, 22.0)),
+        ([0.0, 0.0, 20.0], (20.0, 20.0, 2.0)),
+    ];
+    let ends = [[6.0, 4.0, 12.0], [6.0, 16.0, 12.0]];
+    let web = kernel_web(&boxes, ends, [0.0, 0.0, 12.0], [0.0, 0.0, 1.0], true);
+    let want = 12.0 * 18.0 * 2.0;
+    assert!((web - want).abs() < 1e-3, "{web}, want {want}");
+}
+
+/// A line along the normal on a plane between a floor and a lid: the web
+/// stands down onto the floor and up to the lid, both ways it is closed
+/// in.
+#[test]
+fn a_rib_along_the_normal_between_two_plates_reaches_both() {
+    let mut ops = channel_of(22.0);
+    ops.push(SolidOp::Primitive {
+        kind: PrimitiveKind::Box {
+            length: 20.0,
+            width: 20.0,
+            height: 2.0,
+        },
+        placement: Placement {
+            origin: [0.0, 0.0, 20.0],
+            ..Placement::default()
+        },
+        op: BooleanOp::Fuse,
+    });
+    let boxed = volume(&chain(&ops).brep_blob);
+    ops.push(rib(
+        kernel_api::ProfilePlane {
+            origin: [0.0, 0.0, 12.0],
+            ..xy_plane()
+        },
+        vec![ProfileSegment::Line {
+            start: [6.0, 4.0],
+            end: [6.0, 16.0],
+        }],
+        RibForm {
+            thickness: 2.0,
+            side: RibSide::Both,
+            along_normal: true,
+        },
+    ));
+    let built = chain(&ops);
+    assert!(is_sound(&built.brep_blob), "a closed solid");
+    let want = boxed + 12.0 * 18.0 * 2.0;
+    let got = volume(&built.brep_blob);
+    assert!((got - want).abs() < 1e-3, "{got}, want {want}");
+}
+
 /// A line that meets nothing, or one that closes on itself, fails on the
 /// rib's op.
 #[test]

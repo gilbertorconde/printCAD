@@ -4,7 +4,7 @@
 //! Across the plane, the chain closed by its end tangents and a far side
 //! makes a large face on each side of it, extruded by the thickness along
 //! the plane's normal; along the normal, the chain thickened in the plane
-//! is extruded far each way. What of each such slab lies outside the solid
+//! (the kernel's `thicken_open_wire`) is extruded far each way. What of each such slab lies outside the solid
 //! and touches the chain is the web on that side, kept where the solid
 //! bounds it: a piece that runs out to the slab's far side met nothing,
 //! unless its ends ran on past walls shorter than the line, round which it
@@ -17,8 +17,8 @@ use kernel_api::{
 use ogeom::math::{Point, Vector};
 use ogeom::topo::{Model, Shape, ShapeType};
 
-use super::{combine_solids, wrap_pieces};
-use crate::tess;
+use super::{combine_solids, tol, wrap_pieces};
+use crate::{convert, tess};
 
 type V2 = [f64; 2];
 
@@ -124,35 +124,6 @@ impl Piece {
         }
     }
 
-    /// The piece moved `h` to its left (right for a negative `h`).
-    fn offset(&self, h: f64) -> Result<Self, String> {
-        let at = |p: V2| add(p, scale(left(self.tangent_at(p)), h));
-        if let Piece::Arc { a, m, b } = *self
-            && let Some((c, _)) = Self::circle(a, m, b)
-        {
-            let r = length(sub(a, c));
-            let moved = length(sub(at(a), c));
-            if moved < r * 1e-6 || (moved - r).abs() > h.abs() * 1.5 {
-                return Err("the rib is thicker than the radius of an arc it follows".into());
-            }
-        }
-        Ok(match *self {
-            Piece::Line { a, b } => Piece::Line { a: at(a), b: at(b) },
-            Piece::Arc { a, m, b } => Piece::Arc {
-                a: at(a),
-                m: at(m),
-                b: at(b),
-            },
-        })
-    }
-
-    fn reversed(&self) -> Self {
-        match *self {
-            Piece::Line { a, b } => Piece::Line { a: b, b: a },
-            Piece::Arc { a, m, b } => Piece::Arc { a: b, m, b: a },
-        }
-    }
-
     fn segment(&self) -> ProfileSegment {
         match *self {
             Piece::Line { a, b } => ProfileSegment::Line { start: a, end: b },
@@ -163,51 +134,6 @@ impl Piece {
             },
         }
     }
-}
-
-/// Where two lines through `p` along `d` and through `q` along `e` meet.
-fn meet(p: V2, d: V2, q: V2, e: V2) -> Option<V2> {
-    let den = cross(d, e);
-    if den.abs() < 1e-9 {
-        return None;
-    }
-    let t = cross(sub(q, p), e) / den;
-    Some(add(p, scale(d, t)))
-}
-
-/// The chain moved `h` to its left, its pieces joined again: two lines
-/// meet where they run on to, any other pair by a straight piece across
-/// the gap.
-fn offset_chain(chain: &[Piece], h: f64) -> Result<Vec<Piece>, String> {
-    if h == 0.0 {
-        return Ok(chain.to_vec());
-    }
-    let moved = chain
-        .iter()
-        .map(|p| p.offset(h))
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut out: Vec<Piece> = Vec::with_capacity(moved.len() * 2);
-    for next in moved {
-        let Some(last) = out.last_mut() else {
-            out.push(next);
-            continue;
-        };
-        let (end, start) = (last.end(), next.start());
-        if same(end, start) {
-            out.push(next);
-            continue;
-        }
-        if let (Piece::Line { a, b }, Piece::Line { a: c, b: d }) = (*last, next)
-            && let Some(x) = meet(a, sub(b, a), c, sub(d, c))
-        {
-            *last = Piece::Line { a, b: x };
-            out.push(Piece::Line { a: x, b: d });
-            continue;
-        }
-        out.push(Piece::Line { a: end, b: start });
-        out.push(next);
-    }
-    Ok(out)
 }
 
 /// A closed wire of `pieces`, in order.
@@ -302,39 +228,60 @@ pub fn tool(
     let (d0, d1) = (first.tangent_at(s0), last.tangent_at(e1));
     let to_walls = (run_past(s0, scale(d0, -1.0)), run_past(e1, d1));
 
+    // Along the normal, the face of the chain thickened in the plane, its
+    // ends square, its corners sharp. The kernel's offsets are to the left
+    // about the plane's normal, the sketch's about its own axes, which a
+    // mirrored plane turns the other way.
+    let band = if form.along_normal {
+        let kernel_plane =
+            convert::plane_of(&plane).map_err(|e| format!("the rib's plane: {e}"))?;
+        let (x, y, n) = (plane.x_axis, plane.y_axis, plane.normal);
+        let turn = [
+            x[1] * y[2] - x[2] * y[1],
+            x[2] * y[0] - x[0] * y[2],
+            x[0] * y[1] - x[1] * y[0],
+        ];
+        let hand = if turn[0] * n[0] + turn[1] * n[1] + turn[2] * n[2] < 0.0 {
+            -1.0
+        } else {
+            1.0
+        };
+        let wire = crate::profile::build_wire(model, &plane, wire_in, false)?;
+        let outline = ogeom::offset::thicken_open_wire(
+            model,
+            &wire,
+            kernel_plane,
+            near_side * hand,
+            far_side * hand,
+            ogeom::offset::Cap::Flat,
+            ogeom::offset::Join::Intersection,
+            tol(),
+        )
+        .map_err(|e| format!("thickening the rib's chain failed: {e}"))?
+        .shape;
+        let faces = ogeom::algo::faces_from_planar_wires(model, kernel_plane, &[outline], tol())
+            .map_err(|e| format!("the rib's band: {e}"))?;
+        let face = faces.faces.into_iter().next();
+        Some(face.ok_or("the rib's band bounds no face")?)
+    } else {
+        None
+    };
+
     // The slab on side `way` of the chain, its ends run on by `runs`, and
     // a point beside the chain inside it.
     let slab = |model: &mut Model, way: f64, runs: (f64, f64)| -> Result<(Shape, Point), String> {
-        let (slab_profile, kind, near) = if form.along_normal {
+        if let Some(band) = &band {
             // The chain thickened in the plane, swept far one way along
             // the normal.
-            let left_path = offset_chain(&chain, near_side)?;
-            let right_path = offset_chain(&chain, far_side)?;
-            let mut pieces = left_path.clone();
-            pieces.push(Piece::Line {
-                a: left_path.last().map(Piece::end).unwrap_or(e1),
-                b: right_path.last().map(Piece::end).unwrap_or(e1),
-            });
-            pieces.extend(right_path.iter().rev().map(Piece::reversed));
-            pieces.push(Piece::Line {
-                a: right_path.first().map(Piece::start).unwrap_or(s0),
-                b: left_path.first().map(Piece::start).unwrap_or(s0),
-            });
+            let along = normal * (way * reach);
+            let slab = ogeom::algo::make_prism(model, band, along, tol())
+                .map_err(|e| format!("sweeping the rib's band failed: {e}"))?
+                .shape;
             let across = left(chain[chain.len() / 2].tangent_at(middle));
             let at = add(middle, scale(across, mid_thickness));
-            (
-                vec![wire(&pieces)],
-                SweepKind::Extrude {
-                    termination: ExtrudeTermination::Blind { distance: reach },
-                    second_side: None,
-                    symmetric: false,
-                    reversed: way < 0.0,
-                    taper_deg: 0.0,
-                    direction: None,
-                },
-                world(at) + normal * (way * 1e-4),
-            )
-        } else {
+            return Ok((slab, world(at) + normal * (way * 1e-4)));
+        }
+        let (slab_profile, kind, near) = {
             // The chain run on along its end tangents and closed far on
             // one side, given the thickness along the normal.
             let side = scale(unit(left(sub(e1, s0))), way);

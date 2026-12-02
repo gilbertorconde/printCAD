@@ -8,7 +8,8 @@
 
 use kernel_api::{
     BooleanOp, ExtrudeTermination, Profile, ProfilePlane, ProfileSegment, ProfileWire,
-    RevolveTermination, SolidOp, SweepKind, TessellationSettings, TopoName, naming,
+    RevolveTermination, RibForm, RibSide, SolidOp, SweepKind, TessellationSettings, TopoName,
+    naming,
 };
 use kernel_ogeom::OgeomKernel;
 
@@ -419,6 +420,11 @@ fn cases() -> Vec<(&'static str, Vec<SolidOp>)> {
             op: BooleanOp::NewSolid,
         }],
     ));
+    for (case, rib) in ribs() {
+        let mut ops = channel();
+        ops.push(rib);
+        kinds.push((case, ops));
+    }
     kinds.push((
         "loft of three",
         vec![SolidOp::Loft {
@@ -429,6 +435,88 @@ fn cases() -> Vec<(&'static str, Vec<SolidOp>)> {
         }],
     ));
     kinds
+}
+
+/// A U channel: a floor 40 by 30, 2 thick, and two walls 4 thick and 20
+/// tall at either end of X.
+fn channel() -> Vec<SolidOp> {
+    vec![
+        sweep(
+            profile(vec![rect(-20.0, -15.0, 40.0, 30.0)]),
+            blind(2.0),
+            BooleanOp::NewSolid,
+        ),
+        sweep(
+            profile(vec![rect(-20.0, -15.0, 4.0, 30.0)]),
+            blind(20.0),
+            BooleanOp::Fuse,
+        ),
+        sweep(
+            profile(vec![rect(16.0, -15.0, 4.0, 30.0)]),
+            blind(20.0),
+            BooleanOp::Fuse,
+        ),
+    ]
+}
+
+/// Ribs in [`channel`]: across a plane through its middle, and along the
+/// normal of a plane above its floor from a line and from a line and an
+/// arc.
+fn ribs() -> Vec<(&'static str, SolidOp)> {
+    let rib = |plane, segments, side, along_normal| SolidOp::Rib {
+        profile: Profile {
+            plane,
+            wires: vec![ProfileWire::new(segments)],
+        },
+        form: RibForm {
+            thickness: 2.0,
+            side,
+            along_normal,
+        },
+    };
+    let across = ProfilePlane {
+        origin: [0.0, 0.0, 0.0],
+        x_axis: [1.0, 0.0, 0.0],
+        y_axis: [0.0, 0.0, 1.0],
+        normal: [0.0, -1.0, 0.0],
+    };
+    let line = |start, end| ProfileSegment::Line { start, end };
+    vec![
+        (
+            "rib across its plane",
+            rib(
+                across,
+                vec![line([-10.0, 12.0], [10.0, 12.0])],
+                RibSide::Both,
+                false,
+            ),
+        ),
+        (
+            "rib along the normal",
+            rib(
+                plane(12.0),
+                vec![line([-4.0, -10.0], [-4.0, 10.0])],
+                RibSide::Front,
+                true,
+            ),
+        ),
+        (
+            "rib along the normal round an arc",
+            rib(
+                plane(12.0),
+                vec![
+                    line([-16.0, -6.0], [0.0, -6.0]),
+                    ProfileSegment::Arc {
+                        start: [0.0, -6.0],
+                        mid: [6.0, 0.0],
+                        end: [0.0, 6.0],
+                    },
+                ],
+                RibSide::Both,
+                true,
+            ),
+        ),
+    ]
 }
 
 /// Each face of the build's solid: where its middle is, in tenths of a
