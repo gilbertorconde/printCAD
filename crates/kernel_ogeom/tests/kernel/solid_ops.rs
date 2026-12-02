@@ -613,7 +613,6 @@ fn a_refused_point_chamfer_offers_the_size_that_fits() {
 /// each side of the wall, never an upright one, and the largest radius
 /// that fits is half the wall.
 #[test]
-#[ignore = "kernel: build_checked names the uprights, not the bands that overlap (ogeom-rs#1418)"]
 fn a_dress_up_overlapping_across_a_wall_names_both_sides() {
     let plate = box_of(20.0, 20.0, 2.0);
     let err = try_chain(&[

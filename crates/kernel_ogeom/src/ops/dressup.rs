@@ -10,7 +10,7 @@ use kernel_api::{
     ChamferCorner, ChamferSpec, EdgeSelection, FilletCorner, Overflow, RoundDistances,
     RoundProfile, ThicknessJoin,
 };
-use ogeom::fillet::{BlendRefusal, BlendRequest, BlendSection, Chamfer, LawStation, Vary};
+use ogeom::fillet::{BlendRequest, BlendSection, Chamfer, LawStation, Vary};
 use ogeom::geom::Curve3d as _;
 use ogeom::math::{Direction, Plane, Point, Vector};
 use ogeom::offset::{
@@ -293,7 +293,8 @@ pub fn fillet(
             radius,
             model,
             &chain,
-            refused,
+            refused.culprits,
+            refused.error,
             |m, picked| {
                 fillet_reading(m, solid, &pick(picked), corner, overflow, radius)
                     .map(|read| read.map(|r| r / radius))
@@ -771,9 +772,10 @@ fn profile(profile: RoundProfile) -> ogeom::fillet::RoundProfile {
     }
 }
 
-/// The refusal of an op over `chain` the kernel refused, naming the edges
-/// that fail: the ones the kernel's checked build names, each with the
-/// request's reason (a request of one edge names it). Then the largest
+/// The refusal of an op over `chain` the kernel refused with `error`,
+/// naming the edges that fail: `blamed`, the culprits the kernel's checked
+/// build names (the edges its error describes, by index into `chain`),
+/// each with the request's reason (a request of one edge names it). Then the largest
 /// share of the size at which the whole request builds, and each edge
 /// failing alone on its own: the share `largest` reads from the kernel,
 /// confirmed by its own builds of the request, and not told where the
@@ -789,14 +791,11 @@ fn refusal(
     size: f64,
     model: &Model,
     chain: &[Shape],
-    refused: BlendRefusal,
+    blamed: Vec<usize>,
+    error: ogeom::core::OgeomError,
     largest: impl Fn(&Model, &[usize]) -> Option<Option<f64>>,
     build: impl Fn(&mut Model, &[usize], f64) -> ogeom::core::OgeomResult<()>,
 ) -> Result<Refusal, String> {
-    let BlendRefusal {
-        edges: blamed,
-        error,
-    } = refused;
     if matches!(error, ogeom::core::OgeomError::Cancelled) {
         return Err(format!("{what} failed: {error}"));
     }
@@ -1414,7 +1413,7 @@ pub fn chamfer(
         _ => bevels(&specs, kernel_corner, overflow)
             .build_checked(&mut model.clone(), solid, tol())
             .err()
-            .map(|refused| refused.edges)
+            .map(|refused| refused.culprits)
             .unwrap_or_default(),
     };
     Err(refusal(
@@ -1422,10 +1421,8 @@ pub fn chamfer(
         asked,
         model,
         &edges,
-        BlendRefusal {
-            edges: blamed,
-            error,
-        },
+        blamed,
+        error,
         largest,
         |m, picked, share| {
             bevel(m, solid, &picked_at(picked, share), kernel_corner, overflow).map(|_| ())

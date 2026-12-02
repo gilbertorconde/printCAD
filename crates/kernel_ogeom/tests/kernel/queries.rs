@@ -1881,7 +1881,6 @@ fn a_tangent_chain_runs_through_a_loose_vertex() {
 /// round along y = 115 meets the next round's floor edge at a right angle,
 /// and its chain stops there.
 #[test]
-#[ignore = "kernel: tangent_chain_with tests fading on every edge of the solid up front, too slow for a click (ogeom-rs#1421)"]
 fn a_tangent_chain_stops_where_two_smooth_edges_turn_a_corner() {
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/data/nist_ctc_01_asme1_ap242-e1.stp");
@@ -1910,6 +1909,76 @@ fn a_tangent_chain_stops_where_two_smooth_edges_turn_a_corner() {
         .expect("the round's floor edge");
     let chain = QUERIES.tangent_chain(&body.brep_blob, start).unwrap();
     assert_eq!(chain, [start]);
+}
+
+/// The kernel's own tangent chain, through fading creases as the app's
+/// walk runs, takes an imported arc and the line running on from it at a
+/// vertex both share, though their curves' ends there sit further apart
+/// than the vertex's tolerance: on monolith_carriage.step the arc from
+/// (-23.088, 34.448, 49.869) to (-19.051, 35.253, 49.869) brings the line
+/// on to (-16.524, 36.303, 49.869), as the app's walk does.
+#[test]
+#[ignore = "kernel: tangent_chain_with meets ends at one vertex only within its tolerance, and tests fading on every edge up front, too slow for a click (ogeom-rs#1431, ogeom-rs#1421)"]
+fn the_kernels_tangent_chain_runs_on_past_a_loose_vertex() {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data/monolith_carriage.step");
+    let model = kernel_ogeom::OgeomKernel::new()
+        .import_step(&path, &kernel_api::TessellationSettings::default())
+        .expect("the part imports");
+    let near = |p: [f32; 3], q: [f64; 3]| (0..3).all(|k| (f64::from(p[k]) - q[k]).abs() < 2e-3);
+    let between = |body: &kernel_api::ImportedBody, a: [f64; 3], b: [f64; 3]| {
+        let mesh = &body.mesh;
+        (0..mesh.edge_curves.len() as u32).find(|e| {
+            let points: Vec<[f32; 3]> = mesh
+                .edges
+                .chunks(2)
+                .zip(&mesh.edge_ids)
+                .filter(|(_, id)| *id == e)
+                .flat_map(|(pair, _)| pair.iter().map(|&i| mesh.positions[i as usize]))
+                .collect();
+            points.iter().any(|p| near(*p, a)) && points.iter().any(|p| near(*p, b))
+        })
+    };
+    let (arc_from, joint, line_to) = (
+        [-23.088, 34.448, 49.869],
+        [-19.051, 35.253, 49.869],
+        [-16.524, 36.303, 49.869],
+    );
+    let (body, arc, line) = model
+        .bodies
+        .iter()
+        .find_map(|body| {
+            let arc = between(body, arc_from, joint)?;
+            let line = between(body, joint, line_to)?;
+            Some((body, arc, line))
+        })
+        .expect("the arc and the line");
+    assert!(
+        QUERIES
+            .tangent_chain(&body.brep_blob, arc)
+            .unwrap()
+            .contains(&line),
+        "the app's walk takes the line"
+    );
+    let (shapes, root) = super::common::read_shape(&body.brep_blob);
+    let edges = ogeom::topo::explore_unique(&shapes, &root, ogeom::topo::ShapeType::Edge).unwrap();
+    let rules = ogeom::fillet::ChainRules {
+        through_fading: true,
+        ..Default::default()
+    };
+    let chain = ogeom::fillet::tangent_chain_with(
+        &shapes,
+        &root,
+        std::slice::from_ref(&edges[arc as usize]),
+        rules,
+        ogeom::core::Tolerances::millimetres(),
+    )
+    .unwrap();
+    assert!(
+        chain.iter().any(|e| e.is_same(&edges[line as usize])),
+        "{} edges, without the line",
+        chain.len()
+    );
 }
 
 /// The drawn mesh carries each edge's exact curve: the rounded box's arcs
