@@ -564,6 +564,23 @@ fn a_refused_chamfer_names_its_failing_edge() {
     });
 }
 
+/// A chamfer mitred to a point and trimmed through what it reaches is
+/// refused naming its failing edge as the default chamfer is.
+#[test]
+fn a_refused_point_chamfer_under_overflow_names_its_failing_edge() {
+    names_its_failing_edge(&|size| SolidOp::Chamfer {
+        spec: ChamferSpec::EqualDistance { distance: size },
+        flip: false,
+        edges: step_picks(),
+        follow_tangent: false,
+        corner: kernel_api::ChamferCorner::Point,
+        overflow: kernel_api::Overflow {
+            trim_through: true,
+            ..Default::default()
+        },
+    });
+}
+
 /// A chamfer mitred to a point that the block cannot take is refused as a
 /// facet chamfer is: with the largest size that fits every edge, which
 /// builds, and without the kernel's pointer into its own documentation.
@@ -4009,6 +4026,25 @@ mod heavy {
             auto: false,
             variable: None,
             overflow: Default::default(),
+        });
+    }
+
+    /// A rolling-ball fillet holding the edges it reaches is refused
+    /// naming its failing edge as the default fillet is.
+    #[test]
+    fn a_refused_fillet_under_overflow_names_its_failing_edge() {
+        names_its_failing_edge(&|size| SolidOp::Fillet {
+            radius: size,
+            edges: step_picks(),
+            follow_tangent: false,
+            corner: kernel_api::FilletCorner::RollingBall,
+            distances: None,
+            auto: false,
+            variable: None,
+            overflow: kernel_api::Overflow {
+                hold_edge: true,
+                ..Default::default()
+            },
         });
     }
 
