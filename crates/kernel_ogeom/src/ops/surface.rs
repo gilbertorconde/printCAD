@@ -442,11 +442,8 @@ fn planar_fill(
         return one_or_compound(model, built.faces);
     }
     let edges = edges_of(model, base, curves)?;
-    let ordered = ogeom::algo::order_edges(model, &edges, tol())
-        .map_err(|e| format!("the edges do not run end to end: {e}"))?;
-    let wire = make_wire(model, &ordered, tol())
-        .map_err(|e| format!("the edges do not close a loop: {e}"))?
-        .shape;
+    let wire = welded(model, &edges)
+        .map_err(|e| with_gap(model, &edges, format!("the edges do not close a loop: {e}")))?;
     let plane = find_plane(model, &wire, tol())
         .map_err(|e| format!("finding the loop's plane failed: {e}"))?
         .ok_or("the loop does not lie in one plane")?;
@@ -569,16 +566,15 @@ fn chain(
     if edges.len() == 1 {
         return Ok(edges[0].clone());
     }
-    let ordered = ogeom::algo::order_edges(model, &edges, tol()).map_err(|e| {
-        with_gap(
-            model,
-            &edges,
-            format!("the {what} does not run end to end: {e}"),
-        )
-    })?;
-    make_wire(model, &ordered, tol())
-        .map(|built| built.shape)
+    welded(model, &edges)
         .map_err(|e| with_gap(model, &edges, format!("the {what} is not one chain: {e}")))
+}
+
+/// `edges` walked end to end into one wire, ends that are different
+/// vertices within the contract's join (a body's edge and a sketch's line,
+/// or lines of separate sketches) joined at one vertex.
+fn welded(model: &mut Model, edges: &[Shape]) -> ogeom::core::OgeomResult<Shape> {
+    ogeom::algo::make_wire_welded(model, edges, kernel_api::JOIN_MM, tol()).map(|b| b.shape)
 }
 
 /// A profile swept between two rails, its ends riding them.
@@ -671,23 +667,24 @@ fn sweep(
 ) -> Result<Shape, String> {
     let profiles = shapes_of(model, base, profile)?;
     let path_edges = edges_of(model, base, path)?;
-    let ordered = ogeom::algo::order_edges(model, &path_edges, tol()).map_err(|e| {
+    let joined = welded(model, &path_edges).map_err(|e| {
         with_gap(
             model,
             &path_edges,
-            format!("the path does not run end to end: {e}"),
+            format!("the path is not one chain: {e}"),
         )
     })?;
-    let ordered = from_end_nearest(model, ordered, &profiles)?;
-    let spine = make_wire(model, &ordered, tol())
-        .map_err(|e| {
-            with_gap(
-                model,
-                &path_edges,
-                format!("the path is not one chain: {e}"),
-            )
-        })?
-        .shape;
+    let walked = model
+        .ordered_children_of(&joined)
+        .map_err(|e| format!("reading the path's edges failed: {e}"))?;
+    let spine = match from_end_nearest(model, walked.clone(), &profiles)? {
+        turned if turned.first() == walked.first() => joined,
+        turned => {
+            make_wire(model, &turned, tol())
+                .map_err(|e| format!("turning the path round failed: {e}"))?
+                .shape
+        }
+    };
     let law = match frame {
         PipeFrame::Frenet => PipeLaw::Frenet,
         PipeFrame::Fixed => PipeLaw::Fixed,
