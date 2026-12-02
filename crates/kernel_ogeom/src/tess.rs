@@ -186,7 +186,7 @@ fn mesh_faces(
         .as_ref()
         .map(|_| crate::reuse::FaceKeys::new(model, &faces, deflection));
     if let (Some(meshes), Some(keys)) = (reuse.as_deref_mut(), keys.as_ref()) {
-        meshes.drew(keys);
+        meshes.drew();
         // The shape's box, the union of its faces': a face's box kept from
         // the build before where it is the same face, measured where not.
         let boxes: Vec<Option<(Point, Point)>> = map_ordered(&faces, |i, face| {
@@ -224,8 +224,9 @@ fn mesh_faces(
         );
         tracing::debug!(
             target: "printcad.chain",
-            "meshing keeps {} faces for {}",
+            "meshing keeps {} faces, {} bytes, for {}",
             meshes.len(),
+            meshes.bytes(),
             faces.len()
         );
     }
@@ -857,5 +858,49 @@ mod tests {
         assert_eq!(remap[1], remap[2], "same-face duplicates weld");
         assert_ne!(remap[1], remap[3], "hard edge stays split");
         assert_eq!(mesh.positions.len(), 3);
+    }
+
+    /// A box whose hole widens build after build makes new faces each time:
+    /// the meshes kept after each meshing are that build's faces alone, and
+    /// the next build takes the faces it shares with it (the box's sides)
+    /// and draws only the ones the edit made, however many builds came
+    /// before.
+    #[test]
+    fn kept_meshes_follow_the_body_meshed_last() {
+        use ogeom::math::{Direction, Frame, Point, Vector};
+        let tol = tolerances();
+        let mut model = Model::with_tolerances(tol);
+        let block = ogeom::algo::make_box(&mut model, Frame::WORLD, (40.0, 40.0, 10.0), tol)
+            .unwrap()
+            .shape;
+        let z = Direction::new(Vector::new(0.0, 0.0, 1.0), tol).unwrap();
+        let x = Direction::new(Vector::new(1.0, 0.0, 0.0), tol).unwrap();
+        let frame = Frame::new(Point::new(20.0, 20.0, -1.0), z, x, tol).unwrap();
+        let mut reuse = crate::reuse::FaceMeshes::default();
+        let detail = TessellationSettings::default();
+        for step in 1..=12 {
+            let radius = f64::from(step);
+            let bore = ogeom::algo::make_cylinder(&mut model, frame, radius, 12.0, tol)
+                .unwrap()
+                .shape;
+            let holed = ogeom::boolean::cut(&mut model, &block, &bore, tol)
+                .unwrap()
+                .shape;
+            let faces = explore(&model, &holed, Filter::OfType(ShapeType::Face))
+                .unwrap()
+                .len();
+            let before = reuse.meshes().stats();
+            mesh_faces(&model, &holed, &[], &detail, None, Some(&mut reuse)).unwrap();
+            assert_eq!(reuse.len(), faces, "kept after the hole of radius {radius}");
+            if step > 1 {
+                let after = reuse.meshes().stats();
+                assert!(after.hits >= before.hits + 4, "the sides are taken");
+                assert!(after.misses > before.misses, "the hole is drawn");
+            }
+            let drawn = reuse.meshes().stats().misses;
+            mesh_faces(&model, &holed, &[], &detail, None, Some(&mut reuse)).unwrap();
+            assert_eq!(reuse.meshes().stats().misses, drawn, "nothing drawn again");
+            assert_eq!(reuse.len(), faces);
+        }
     }
 }
