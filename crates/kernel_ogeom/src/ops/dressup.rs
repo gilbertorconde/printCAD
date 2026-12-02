@@ -214,8 +214,7 @@ pub(crate) fn picked_edges_elsewhere(
 }
 
 /// A fillet or chamfer the kernel refused: its message, and the edges
-/// found to fail when the op's edges are tried alone and in the groups
-/// meeting at a vertex.
+/// the kernel's checked build names.
 #[derive(Debug, Default)]
 pub struct Refusal {
     pub message: String,
@@ -231,8 +230,8 @@ impl From<String> for Refusal {
     }
 }
 
-/// The most edges a refusal is tried edge by edge for.
-const DIAGNOSED_EDGES: usize = 64;
+/// The most edges a refusal reads the size that fits the whole request for.
+const SIZED_EDGES: usize = 64;
 
 #[allow(clippy::too_many_arguments, reason = "the fillet op's own fields")]
 pub fn fillet(
@@ -293,7 +292,6 @@ pub fn fillet(
             "fillet",
             radius,
             model,
-            solid,
             &chain,
             refused,
             |m, picked| {
@@ -812,24 +810,22 @@ fn profile(profile: RoundProfile) -> ogeom::fillet::RoundProfile {
 }
 
 /// The refusal of an op over `chain` the kernel refused, naming the edges
-/// that fail: the ones the kernel's refusal names, or where it names
-/// none, each tried alone with `build` (the edges by index, at a share of
-/// the asked size), and where every one builds alone, the groups of them
-/// meeting at a vertex, each edge of a failing group named with the
-/// group's reason. Then the largest share of the size at which the whole
-/// request builds, and each edge failing alone on its own: the share
-/// `largest` reads from the kernel, confirmed by its own builds of the
-/// request, and not told where the kernel cannot read it. The whole
-/// request's is the least of its failing edges' (alone, or together
-/// where none fails alone) where it builds there, and is read for the
-/// whole request only where it does not. Every try runs on its own copy
-/// of `model`. A long chain is not tried, and a cancelled try cancels.
+/// that fail: the ones the kernel's checked build names, each with the
+/// request's reason (a request of one edge names it). Then the largest
+/// share of the size at which the whole request builds, and each edge
+/// failing alone on its own: the share `largest` reads from the kernel,
+/// confirmed by its own builds of the request, and not told where the
+/// kernel cannot read it. The whole request's is the least of its failing
+/// edges' (alone, or together where more than one is named) where it
+/// builds there (`build`, the edges by index at a share of the asked
+/// size), and is read for the whole request only where it does not.
+/// Every try runs on its own copy of `model`. A long chain is not sized,
+/// and a cancelled try cancels.
 #[allow(clippy::too_many_arguments)]
 fn refusal(
     what: &str,
     size: f64,
     model: &Model,
-    solid: &Shape,
     chain: &[Shape],
     refused: BlendRefusal,
     largest: impl Fn(&Model, &[usize]) -> Option<Option<f64>>,
@@ -842,52 +838,27 @@ fn refusal(
     if matches!(error, ogeom::core::OgeomError::Cancelled) {
         return Err(format!("{what} failed: {error}"));
     }
-    let diagnosed = chain.len() <= DIAGNOSED_EDGES;
-    let attempt = |picked: &[usize], share: f64| -> Result<Option<String>, String> {
+    let sized_whole = chain.len() <= SIZED_EDGES;
+    let attempt = |picked: &[usize], share: f64| -> Result<bool, String> {
         crate::progress::checkpoint()?;
         let mut scratch = model.clone();
         match build(&mut scratch, picked, share) {
-            Ok(()) => Ok(None),
+            Ok(()) => Ok(true),
             Err(ogeom::core::OgeomError::Cancelled) => Err("cancelled".into()),
-            Err(e) => Ok(Some(e.to_string())),
+            Err(_) => Ok(false),
         }
     };
-    let mut failing: Vec<(usize, String)> = Vec::new();
-    let mut alone: Vec<usize> = Vec::new();
-    let blamed: Vec<usize> = blamed.into_iter().filter(|&i| i < chain.len()).collect();
-    if !blamed.is_empty() {
-        failing = blamed.iter().map(|&i| (i, error.to_string())).collect();
-        failing.sort_by_key(|(i, _)| *i);
-        if let [only] = blamed[..] {
-            alone.push(only);
-        }
-    } else if chain.len() > 1 && diagnosed {
-        let attempt = |picked: &[usize]| attempt(picked, 1.0);
-        for i in 0..chain.len() {
-            if let Some(reason) = attempt(&[i])? {
-                alone.push(i);
-                failing.push((i, reason));
-            }
-        }
-        for groups in [vertex_groups(model, chain), face_pairs(model, solid, chain)] {
-            if !failing.is_empty() {
-                break;
-            }
-            for group in groups {
-                if let Some(reason) = attempt(&group)? {
-                    for i in group {
-                        if !failing.iter().any(|(j, _)| *j == i) {
-                            failing.push((i, reason.clone()));
-                        }
-                    }
-                }
-            }
-            failing.sort_by_key(|(i, _)| *i);
-        }
-    } else if chain.len() == 1 {
-        failing.push((0, error.to_string()));
-        alone.push(0);
+    let mut blamed: Vec<usize> = blamed.into_iter().filter(|&i| i < chain.len()).collect();
+    if blamed.is_empty() && chain.len() == 1 {
+        blamed.push(0);
     }
+    blamed.sort_unstable();
+    blamed.dedup();
+    let failing: Vec<(usize, String)> = blamed.iter().map(|&i| (i, error.to_string())).collect();
+    let alone = match blamed[..] {
+        [only] => Some(only),
+        _ => None,
+    };
     let sized = |picked: &[usize]| -> Result<Option<f64>, String> {
         match largest(model, picked) {
             Some(Some(share)) if share < 1.0 => Ok(Some(share)),
@@ -898,27 +869,26 @@ fn refusal(
     };
     let every: Vec<usize> = (0..chain.len()).collect();
     let mut fits_alone: Vec<(usize, f64)> = Vec::new();
-    if chain.len() > 1 {
-        for &i in alone.iter().take(SIZED_ALONE) {
-            if let Some(share) = sized(&[i])? {
-                fits_alone.push((i, share));
-            }
-        }
+    if chain.len() > 1
+        && let Some(i) = alone
+        && let Some(share) = sized(&[i])?
+    {
+        fits_alone.push((i, share));
     }
-    // The whole request takes no more than an edge failing alone does, or
-    // the failing edges together where none fails alone: where it builds
+    // The whole request takes no more than the one edge named does, or
+    // the edges named together where there are more: where it builds
     // at the least of theirs, one build answers what a reading of the
     // whole request would.
     let failing_edges: Vec<usize> = failing.iter().map(|(i, _)| *i).collect();
     let least_alone = match fits_alone.iter().map(|(_, share)| *share).reduce(f64::min) {
-        None if diagnosed && !failing_edges.is_empty() && failing_edges.len() < chain.len() => {
+        None if sized_whole && !failing_edges.is_empty() && failing_edges.len() < chain.len() => {
             sized(&failing_edges)?
         }
         least => least,
     };
     let fits = match least_alone {
-        _ if !diagnosed => None,
-        Some(share) if attempt(&every, share)?.is_none() => Some(share),
+        _ if !sized_whole => None,
+        Some(share) if attempt(&every, share)? => Some(share),
         _ => sized(&every)?,
     };
     if chain.len() == 1
@@ -964,9 +934,6 @@ fn refusal(
     })
 }
 
-/// The most failing edges each sized down on their own.
-const SIZED_ALONE: usize = 8;
-
 /// "edge 3 of 12: why", the edges one reason refuses listed together:
 /// "edges 1, 2 of 12: why".
 fn failing_list(failing: &[kernel_api::FailingEdge]) -> String {
@@ -1005,57 +972,6 @@ fn halfway(points: &[[f64; 3]]) -> Option<([f64; 3], [f64; 3])> {
         left -= l;
     }
     None
-}
-
-/// The most pairs of edges sharing a face a refusal is tried for.
-const DIAGNOSED_PAIRS: usize = 128;
-
-/// The pairs of `chain` (by index) bordering one face, whose bands may
-/// overlap across it; none past [`DIAGNOSED_PAIRS`].
-fn face_pairs(model: &Model, solid: &Shape, chain: &[Shape]) -> Vec<Vec<usize>> {
-    let faces: Vec<Vec<Shape>> = chain
-        .iter()
-        .map(|edge| ancestors_of(model, solid, edge, ShapeType::Face).unwrap_or_default())
-        .collect();
-    let mut pairs = Vec::new();
-    for i in 0..chain.len() {
-        for j in i + 1..chain.len() {
-            if faces[i]
-                .iter()
-                .any(|f| faces[j].iter().any(|g| g.is_same(f)))
-            {
-                if pairs.len() == DIAGNOSED_PAIRS {
-                    return Vec::new();
-                }
-                pairs.push(vec![i, j]);
-            }
-        }
-    }
-    pairs
-}
-
-/// The groups of `chain` (by index) meeting at a vertex, two or more each.
-fn vertex_groups(model: &Model, chain: &[Shape]) -> Vec<Vec<usize>> {
-    let mut groups: Vec<(Shape, Vec<usize>)> = Vec::new();
-    for (i, edge) in chain.iter().enumerate() {
-        let Ok(Some((a, b))) = ogeom::algo::edge_vertices(model, edge) else {
-            continue;
-        };
-        for vertex in [a, b] {
-            match groups.iter_mut().find(|(v, _)| v.is_same(&vertex)) {
-                Some((_, members)) if !members.contains(&i) => members.push(i),
-                Some(_) => {}
-                None => groups.push((vertex, vec![i])),
-            }
-        }
-    }
-    let mut out: Vec<Vec<usize>> = Vec::new();
-    for (_, members) in groups {
-        if members.len() > 1 && !out.contains(&members) {
-            out.push(members);
-        }
-    }
-    out
 }
 
 /// A failing edge as the app is told of it: where it lies, a pick that
@@ -1453,25 +1369,19 @@ pub fn chamfer(
         }
         Err(error) => error,
     };
-    // The facet's checked build names the specs a refusal concerns where
-    // the engine's own bevels refuse too; else the edges are tried apart.
-    let blamed = match corner {
-        ChamferCorner::Facet if !matches!(error, ogeom::core::OgeomError::Cancelled) => bevels(
-            &specs,
-            ogeom::fillet::ChamferCorner::Facet,
-            Overflow::default(),
-        )
-        .build_checked(&mut model.clone(), solid, tol())
-        .err()
-        .map(|refused| refused.edges)
-        .unwrap_or_default(),
-        _ => Vec::new(),
+    // The checked build, on a copy, names the specs a refusal concerns.
+    let blamed = match error {
+        ogeom::core::OgeomError::Cancelled => Vec::new(),
+        _ => bevels(&specs, kernel_corner, overflow)
+            .build_checked(&mut model.clone(), solid, tol())
+            .err()
+            .map(|refused| refused.edges)
+            .unwrap_or_default(),
     };
     Err(refusal(
         "chamfer",
         asked,
         model,
-        solid,
         &edges,
         BlendRefusal {
             edges: blamed,
