@@ -400,6 +400,8 @@ fn pipe_from(
     corner: PipeCorner,
     section_faces: Vec<Shape>,
 ) -> Result<Shape, String> {
+    // The walls are named after the profile's segments.
+    crate::naming::record_profile(&built);
     let guide = match frame {
         PipeFrame::Auxiliary { path } => {
             let wire = path
@@ -450,21 +452,21 @@ fn pipe_from(
         };
         let mut faces = vec![
             transformed(model, face, place)
-                .map_err(|e| format!("placing the pipe profile failed: {e}"))?
-                .shape,
+                .map(traced)
+                .map_err(|e| format!("placing the pipe profile failed: {e}"))?,
         ];
         faces.extend(section_faces);
         let frenet = matches!(frame, PipeFrame::Frenet);
         return make_pipe_sections(model, &faces, &spine_wire, frenet, SKIN_TOLERANCE, tol())
-            .map(|b| b.shape)
+            .map(traced)
             .map_err(|e| format!("pipe sweep failed: {e}"));
     }
 
     let mut parts = Vec::with_capacity(built.faces.len());
     for face in &built.faces {
         let placed = transformed(model, face, place)
-            .map_err(|e| format!("placing the pipe profile failed: {e}"))?
-            .shape;
+            .map(traced)
+            .map_err(|e| format!("placing the pipe profile failed: {e}"))?;
         let part = make_pipe_shell_with(
             model,
             &placed,
@@ -474,8 +476,9 @@ fn pipe_from(
             SKIN_TOLERANCE,
             tol(),
         )
+        .map(traced)
         .map_err(|e| format!("pipe sweep failed: {e}"))?;
-        parts.push(part.shape);
+        parts.push(part);
     }
     fuse_all(model, parts)
 }

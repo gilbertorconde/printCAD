@@ -785,7 +785,14 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 let tool = ops::sweep::build_tool(&mut model, base.as_ref(), profile, kind)
                     .map_err(&err)?;
                 let built = building.take();
-                tool_names = Some(naming::tool_names(&model, &tool, tag, profile, &built));
+                tool_names = Some(naming::tool_names(
+                    &model,
+                    &tool,
+                    tag,
+                    profile,
+                    &built,
+                    naming::Walls::One,
+                ));
                 tool_snapshot = ToolSnapshot::of(solid_op, *op, None);
                 keep(&tool, *op);
 
@@ -841,7 +848,14 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 )
                 .map_err(&err)?;
                 let built = building.take();
-                tool_names = Some(naming::tool_names(&model, &tool, tag, profile, &built));
+                tool_names = Some(naming::tool_names(
+                    &model,
+                    &tool,
+                    tag,
+                    profile,
+                    &built,
+                    naming::Walls::One,
+                ));
                 tool_snapshot = ToolSnapshot::of(solid_op, *op, Some(tool.clone()));
                 keep(&tool, *op);
 
@@ -893,7 +907,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 // they were lofted from, as the kernel's record says.
                 tool_names = Some(match sections.first() {
                     Some(first) if !*closed => {
-                        naming::tool_names(&model, &tool, tag, first, &built)
+                        naming::tool_names(&model, &tool, tag, first, &built, naming::Walls::One)
                     }
                     _ => tool_names_fresh(&model, &tool, tag),
                 });
@@ -910,10 +924,21 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 sections,
                 op,
             } => {
+                let building = naming::ToolBuild::start();
                 let tool =
                     ops::loft_pipe::pipe_tool(&mut model, profile, spine, frame, *corner, sections)
                         .map_err(&err)?;
-                tool_names = Some(tool_names_fresh(&model, &tool, tag));
+                let built = building.take();
+                // Its walls are named after the profile's segments they
+                // were swept from, as the kernel's record says.
+                tool_names = Some(naming::tool_names(
+                    &model,
+                    &tool,
+                    tag,
+                    profile,
+                    &built,
+                    naming::Walls::Along,
+                ));
                 tool_snapshot = ToolSnapshot::of(solid_op, *op, None);
                 keep(&tool, *op);
 
@@ -927,6 +952,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 sections,
                 op,
             } => {
+                let building = naming::ToolBuild::start();
                 let tool = ops::loft_pipe::pipe_through_tool(
                     &mut model,
                     base.as_ref(),
@@ -937,7 +963,20 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                     sections,
                 )
                 .map_err(&err)?;
-                tool_names = Some(tool_names_fresh(&model, &tool, tag));
+                let built = building.take();
+                // A sketch's walls are named after its segments, as a
+                // pipe's are; a face's afresh.
+                tool_names = Some(match profile {
+                    kernel_api::LoftSection::Profile(profile) => naming::tool_names(
+                        &model,
+                        &tool,
+                        tag,
+                        profile,
+                        &built,
+                        naming::Walls::Along,
+                    ),
+                    _ => tool_names_fresh(&model, &tool, tag),
+                });
                 tool_snapshot = ToolSnapshot::of(solid_op, *op, Some(tool.clone()));
                 keep(&tool, *op);
 

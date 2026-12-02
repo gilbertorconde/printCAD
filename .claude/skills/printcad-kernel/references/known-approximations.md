@@ -9,10 +9,15 @@
   feature's walls after the sketch elements they were swept from, which
   the sketcher's profiles carry as `ProfileWire::names`, traced through
   the kernel's record of the tool's build (`naming::ToolBuild`) where it
-  has one (prisms, tapered prisms, revolutions, smooth lofts) and by the
-  segment's middle lying on the wall where it does not (ruled lofts,
-  helices, whose walls one segment makes turn after turn, spline
-  segments); its ends after
+  has one (prisms, tapered prisms, revolutions, smooth lofts, pipes) and
+  by the segment's middle lying on the wall where it does not (ruled
+  lofts, helices, whose walls one segment makes turn after turn, spline
+  segments, a pipe through further sections, whose wall is one face,
+  ogeom-rs#1441); a pipe's segment sweeps a piece of wall per leg,
+  numbered in the order the kernel built them (`naming::Walls::Along`;
+  an extended corner whose angle changes is built of other pieces,
+  renumbering those after it), and its ends are the faces the kernel marks `SWEEP_BOTTOM` and
+  `SWEEP_TOP`; other tools' ends after
   where they stand; other new faces by surface kind and facing; a face a
   later op splits, trims or merges after the faces the kernel's history
   says it came from (every `Built.history` an op's kernel calls return
