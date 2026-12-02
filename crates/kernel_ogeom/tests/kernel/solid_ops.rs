@@ -3511,6 +3511,35 @@ fn an_up_to_shape_offset_moves_the_stop_along_the_sweep() {
     assert_volume(&ops, 4000.0 - 800.0, "a pocket 8 deep");
 }
 
+/// A tapered up-to-shape pocket draws its walls in as it digs and ends on
+/// the picked face, its offset short of it: a frustum down to 2 above the
+/// block's floor.
+#[test]
+fn a_tapered_up_to_shape_pocket_draws_in_down_to_its_stop() {
+    let mut pocket = extrude_on(
+        plane_at_z(10.0),
+        vec![rect_wire(5.0, 5.0, 15.0, 15.0)],
+        ExtrudeTermination::UpToShape {
+            faces: vec![probe([10.0, 10.0, 0.0], [0.0, 0.0, -1.0])],
+            offset: -2.0,
+        },
+        true,
+        BooleanOp::Cut,
+    );
+    if let SolidOp::Sweep {
+        kind: SweepKind::Extrude { taper_deg, .. },
+        ..
+    } = &mut pocket
+    {
+        *taper_deg = -10.0;
+    }
+    // A 10 × 10 square drawn in by tan 10° a side over each of 8 deep.
+    let (top, depth) = (10.0f64, 8.0f64);
+    let bottom = top - 2.0 * depth * 10f64.to_radians().tan();
+    let frustum = depth / 3.0 * (top * top + bottom * bottom + top * bottom);
+    assert_volume(&[block(), pocket], 4000.0 - frustum, "a tapered pocket");
+}
+
 /// A flat face of the solid, hole and all, extruded as a profile: out of
 /// the material as a pad, into it as a pocket.
 #[test]
