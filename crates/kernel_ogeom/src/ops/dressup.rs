@@ -14,7 +14,7 @@ use ogeom::fillet::{BlendRefusal, BlendRequest, BlendSection, Chamfer, LawStatio
 use ogeom::geom::Curve3d as _;
 use ogeom::math::{Direction, Plane, Point, Vector};
 use ogeom::offset::{
-    Join, apply_draft, make_thick_solid_with, move_faces, offset_faces, offset_shape,
+    Join, Walls, apply_draft, make_thick_solid_sided, move_faces, offset_faces, offset_shape,
 };
 use ogeom::topo::{EdgeRepr, Model, NodeData, Shape, ShapeType, ancestors_of, explore_unique};
 
@@ -1930,7 +1930,8 @@ pub fn remove_faces(
 
 /// Hollow `solid` into walls `value` thick, opened at the faces named,
 /// inward or outward (`side`), or both ways at once when `side` is `None`:
-/// the inward and outward walls fused along the solid's own faces.
+/// one wall `value` to each side of the solid's faces, the rim at each
+/// opening one face from the outer wall to the inner.
 pub fn thickness(
     model: &mut Model,
     solid: &Shape,
@@ -1940,32 +1941,6 @@ pub fn thickness(
     side: Option<bool>,
     join: ThicknessJoin,
 ) -> Result<Shape, String> {
-    let Some(inward) = side else {
-        let inner = thickness(
-            model,
-            solid,
-            value,
-            open_face_points,
-            open_face_names,
-            Some(true),
-            join,
-        )?;
-        let outer = thickness(
-            model,
-            solid,
-            value,
-            open_face_points,
-            open_face_names,
-            Some(false),
-            join,
-        )?;
-        return ogeom::boolean::fuse(model, &inner, &outer, tol())
-            .map(|b| {
-                crate::naming::record(&b.history);
-                b.shape
-            })
-            .map_err(|e| format!("joining the two sides' walls failed: {e}"));
-    };
     let mut removed = Vec::with_capacity(open_face_points.len());
     for (i, p) in open_face_points.iter().enumerate() {
         removed.push(face_named_or_nearest(
@@ -1975,14 +1950,18 @@ pub fn thickness(
             *p,
         )?);
     }
-    // Positive thickness hollows inward; negative builds the walls outward
-    // around the solid.
-    let signed = if inward { value } else { -value };
+    // Inward hollows behind the faces, outward walls the solid round, and
+    // no side stands `value` each way.
+    let walls = match side {
+        Some(true) => Walls::behind(value),
+        Some(false) => Walls::ahead(value),
+        None => Walls::split(value, value),
+    };
     let join = match join {
         ThicknessJoin::Arc => Join::Arc,
         ThicknessJoin::Intersection => Join::Intersection,
     };
-    make_thick_solid_with(model, solid, &removed, signed, join, tol())
+    make_thick_solid_sided(model, solid, &removed, walls, join, tol())
         .map(|b| {
             crate::naming::record(&b.history);
             b.shape

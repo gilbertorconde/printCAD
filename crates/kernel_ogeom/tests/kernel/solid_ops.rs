@@ -4083,6 +4083,33 @@ mod heavy {
     }
 }
 
+/// A thickness on both sides of the block's faces, opened at its top: the
+/// walls 1 mm each way, from a box 2 mm larger to one 2 mm smaller, and the
+/// rim at the opening one face from the outer wall to the inner, so the
+/// solid has five outer faces, five inner ones and the rim.
+#[test]
+fn a_thickness_on_both_sides_leaves_one_rim_at_its_opening() {
+    let built = chain(&[
+        block(),
+        SolidOp::Thickness {
+            value: 1.0,
+            open_faces: vec![[10.0, 10.0, 10.0]],
+            open_face_names: Vec::new(),
+            inward: true,
+            join: kernel_api::ThicknessJoin::Intersection,
+            both_sides: true,
+        },
+    ]);
+    let want = 22.0 * 22.0 * 11.0 - 18.0 * 18.0 * 9.0;
+    let got = volume(&built.brep_blob);
+    assert!((got - want).abs() < 1e-6 * want, "{got}, want {want}");
+    assert_eq!(
+        count_shapes(&built.brep_blob, ogeom::topo::ShapeType::Face),
+        11
+    );
+    assert!(is_sound(&built.brep_blob));
+}
+
 /// A thickness that opens no face hollows the block into a sealed shell:
 /// inward, the block less a box 2 mm smaller each way; outward, a box
 /// 2 mm larger less the block, which becomes the cavity; both ways, the
