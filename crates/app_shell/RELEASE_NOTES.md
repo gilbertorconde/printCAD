@@ -4,6 +4,44 @@ Each release is a `## <version>` heading, its topics `### <topic>`, and one
 bullet per change. The start page's What's new shows these, the running
 version first.
 
+## 0.20.0
+
+### Design
+- Loft from flat faces alone, no sketch needed; a face facing down winds with the sections beside it instead of twisting the loft.
+- Pipes, pads, pockets, revolutions, lofts, plane cuts, wraps and threads name their faces from how the kernel built them, so picks on them hold through more edits. Some of these faces carry new names, so a pick on one in an older file may need picking again.
+- Thread is cut by the kernel's own thread, and its round faces and bores measure exactly.
+- Up-to-shape pads and to-first or to-last stop exactly on the faces they reach.
+- Rib thickens along the sketch's normal; Thickness on both sides builds in one step.
+- Path patterns turn their copies smoothly along the path.
+- Surface paths, rails and boundaries chain curves from separate sketches.
+- Tangent chains stop at corners where smooth edges meet; refused rounds and bevels name the edges at fault.
+- A fresh solid's narrow faces are named apart from their wide neighbours.
+
+### Sketcher
+- Edits on large sketches cost what they change: a 1600-element script runs in a fraction of a second instead of seconds, and drags and conflicting edits are faster.
+- Offset any chain of lines and arcs through the kernel, closed or open.
+- Notes on sketches: on an element, a constraint or dimension, or a point of the plane.
+
+### Mesh
+- Meshes for display, STL and 3MF come from the kernel's own face meshes: watertight, exact in f64, cached between rebuilds.
+- 3MF colours follow each face exactly; mesh pieces join whatever their winding; intersection repair is more reliable.
+- Scan fits land on a solid's exact faces, and free-form fits grow over smooth regions.
+
+### Measure and inspect
+- Distances, sections, edges, face areas and mesh health are read from the exact shape, not a mesh.
+
+### Files and documents
+- Two copies of the app opening one document share one document server.
+- A failed script or agent run takes back only its own edits, and the feature being edited stays open.
+
+### Scripts, agents and the assistant
+- Queued chat messages can be reordered, edited in place, removed or sent now.
+- doc.faces and doc.edges list every name a face carries; face names cross as strings, and whole numbers stay exact.
+- design.loft takes faces as its sections.
+
+### Kernel
+- Built on ogeom 0.22 and its later fixes (main at e9546f5).
+
 ## 0.19.0
 
 ### Design
