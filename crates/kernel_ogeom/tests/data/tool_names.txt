@@ -375,9 +375,18 @@ pipe with a hole: 99 40 203 4900c09ece9cb083
 pipe with a hole: 100 0 201 46d78811407a2ec9
 pipe with a hole: 120 0 160 a6b3515bc901d788
 pipe with a hole: 200 0 200 017999c66530b3fc
+pipe through a section: -16 0 89 cdeeecd7da37e67d
+pipe through a section: 0 -16 89 37f2acbe1d1ecfa0
 pipe through a section: 0 0 0 d2ff6496fab0eb65
-pipe through a section: 0 0 89 022a157393cbbf77
 pipe through a section: 0 0 200 017999c66530b3fc
+pipe through a section: 0 16 89 26e5a14a09626fb1
+pipe through a section: 16 0 89 022a157393cbbf77
+pipe through a section down an arc: 0 0 0 d2ff6496fab0eb65
+pipe through a section down an arc: 18 0 65 cdeeecd7da37e67d
+pipe through a section down an arc: 30 -16 58 37f2acbe1d1ecfa0
+pipe through a section down an arc: 30 16 58 26e5a14a09626fb1
+pipe through a section down an arc: 43 0 51 022a157393cbbf77
+pipe through a section down an arc: 100 0 100 017999c66530b3fc
 pipe along a block's edges: -200 -153 -3 2bace47b392a3758
 pipe along a block's edges: -200 -140 10 2bace47b392a3758
 pipe along a block's edges: -200 2 51 cdeeecd7da37e67d

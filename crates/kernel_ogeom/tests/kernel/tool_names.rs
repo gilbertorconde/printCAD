@@ -530,8 +530,8 @@ fn pipe(spine: Profile, corner: PipeCorner) -> Vec<SolidOp> {
 }
 
 /// Pipes: straight, round a corner turned each way, down an arc in the
-/// Frenet frame, with a hole, through a further section, and along a
-/// block's edges.
+/// Frenet frame, with a hole, through a further section straight and down an
+/// arc, and along a block's edges.
 fn pipes() -> Vec<(&'static str, Vec<SolidOp>)> {
     let straight = || path(&[[0.0, 0.0], [0.0, 20.0]]);
     let with = |f: &dyn Fn(&mut SolidOp), ops: Vec<SolidOp>| {
@@ -585,16 +585,14 @@ fn pipes() -> Vec<(&'static str, Vec<SolidOp>)> {
         ),
         (
             "pipe through a section",
-            with(
-                &|op| {
-                    if let SolidOp::Pipe { sections, .. } = op {
-                        *sections = vec![Profile {
-                            plane: plane(20.0),
-                            wires: vec![rect(-1.0, -1.0, 2.0, 2.0)],
-                        }];
-                    }
-                },
-                pipe(straight(), PipeCorner::Transformed),
+            through(straight(), plane(20.0), vec![rect(-1.0, -1.0, 2.0, 2.0)]),
+        ),
+        (
+            "pipe through a section down an arc",
+            through(
+                bend(10.0),
+                across(10.0, 10.0),
+                vec![rect(-1.0, -1.0, 2.0, 2.0)],
             ),
         ),
         ("pipe along a block's edges", pipe_along_edges()),
@@ -976,58 +974,241 @@ fn a_pipes_walls_keep_their_names_when_its_path_changes() {
     );
 }
 
-/// A pipe through a further section names its walls after the profile's
-/// sides and its ends as a plain pipe does, straight or round a corner:
-/// each name once.
-#[test]
-#[ignore = "kernel: make_pipe_sections traces no section edge to a wall and marks no cap (ogeom-rs#1441)"]
-fn a_pipe_through_a_section_names_its_walls_and_ends() {
+/// A quarter circle of radius `r` on [`upright`], from the origin up and
+/// over to `(r, r)`.
+fn bend(r: f64) -> Profile {
+    let h = std::f64::consts::FRAC_1_SQRT_2;
+    Profile {
+        plane: upright(),
+        wires: vec![ProfileWire::new(vec![ProfileSegment::Arc {
+            start: [0.0, 0.0],
+            mid: [r - r * h, r * h],
+            end: [r, r],
+        }])],
+    }
+}
+
+/// The plane square to a path on [`upright`] that ends at `(x, z)`
+/// running along X.
+fn across(x: f64, z: f64) -> ProfilePlane {
+    ProfilePlane {
+        origin: [x, 0.0, z],
+        x_axis: [0.0, 1.0, 0.0],
+        y_axis: [0.0, 0.0, 1.0],
+        normal: [1.0, 0.0, 0.0],
+    }
+}
+
+/// [`pipe`] down `spine` through one further section of `wires` on
+/// `plane`.
+fn through(spine: Profile, plane: ProfilePlane, wires: Vec<ProfileWire>) -> Vec<SolidOp> {
+    let mut ops = pipe(spine, PipeCorner::Transformed);
+    if let SolidOp::Pipe { sections, .. } = &mut ops[0] {
+        *sections = vec![Profile { plane, wires }];
+    }
+    ops
+}
+
+/// The names of a pipe of feature 1007 whose 4 mm square's walls are one
+/// face a side: the sides, then the start and the end.
+fn square_pipe_names() -> Vec<TopoName> {
     let feature = 1007;
     let mut want: Vec<TopoName> = (1..=4u8)
         .map(|i| naming::child(feature, &naming::name_of(&[i]).to_le_bytes()))
         .chain([&b"start"[..], b"end"].map(|end| naming::child(feature, end)))
         .collect();
     want.sort_unstable();
-    let through = |spine: Profile, section: Profile| {
-        let mut ops = pipe(spine, PipeCorner::Transformed);
-        if let SolidOp::Pipe { sections, .. } = &mut ops[0] {
-            *sections = vec![section];
-        }
-        ops
-    };
-    let across = ProfilePlane {
-        origin: [20.0, 0.0, 20.0],
-        x_axis: [0.0, 1.0, 0.0],
-        y_axis: [0.0, 0.0, 1.0],
-        normal: [1.0, 0.0, 0.0],
-    };
+    want
+}
+
+/// Every face's name, in order.
+fn names(ops: &[SolidOp]) -> Vec<TopoName> {
+    let mut got: Vec<TopoName> = faces(ops).into_iter().map(|(_, n)| n).collect();
+    got.sort_unstable();
+    got
+}
+
+/// A pipe through a further section names its walls after the profile's
+/// sides and its ends as a plain pipe does, straight or down an arc: each
+/// name once.
+#[test]
+fn a_pipe_through_a_section_names_its_walls_and_ends() {
+    let small = || vec![rect(-1.0, -1.0, 2.0, 2.0)];
     let cases = [
         (
             "straight",
+            through(path(&[[0.0, 0.0], [0.0, 20.0]]), plane(20.0), small()),
+        ),
+        (
+            "down an arc",
+            through(bend(10.0), across(10.0, 10.0), small()),
+        ),
+    ];
+    for (what, ops) in cases {
+        assert_eq!(names(&ops), square_pipe_names(), "{what}");
+    }
+}
+
+/// A pipe through a further section keeps its names when the section
+/// grows, shrinks or moves, or the path bends wider: the face bearing
+/// each name faces about as it did.
+#[test]
+fn a_pipe_through_a_section_keeps_its_names_when_the_section_or_path_changes() {
+    let alike =
+        |a: &[i64; 3], b: &[i64; 3]| a.iter().zip(b).map(|(a, b)| a * b).sum::<i64>() > 5000;
+    let base = through(
+        bend(10.0),
+        across(10.0, 10.0),
+        vec![rect(-1.0, -1.0, 2.0, 2.0)],
+    );
+    let edits = [
+        (
+            "section wider",
             through(
-                path(&[[0.0, 0.0], [0.0, 20.0]]),
-                Profile {
-                    plane: plane(20.0),
-                    wires: vec![rect(-1.0, -1.0, 2.0, 2.0)],
-                },
+                bend(10.0),
+                across(10.0, 10.0),
+                vec![rect(-1.5, -1.5, 3.0, 3.0)],
             ),
         ),
         (
-            "round a corner",
+            "section narrower",
             through(
-                path(&ELBOW),
-                Profile {
-                    plane: across,
-                    wires: vec![rect(-1.0, -1.0, 2.0, 2.0)],
-                },
+                bend(10.0),
+                across(10.0, 10.0),
+                vec![rect(-0.5, -0.5, 1.0, 1.0)],
+            ),
+        ),
+        (
+            "section moved",
+            through(
+                bend(10.0),
+                across(10.0, 10.0),
+                vec![rect(-0.5, -1.5, 2.0, 2.0)],
+            ),
+        ),
+        (
+            "path wider",
+            through(
+                bend(16.0),
+                across(16.0, 16.0),
+                vec![rect(-1.0, -1.0, 2.0, 2.0)],
+            ),
+        ),
+    ];
+    let before = measured(&base);
+    let mut wrong = Vec::new();
+    for (edit, ops) in edits {
+        let after = measured(&ops);
+        if after.len() != before.len() {
+            wrong.push(format!(
+                "{edit}: {} faces, {} before",
+                after.len(),
+                before.len()
+            ));
+        }
+        for (at, facing, name) in &before {
+            if !after.iter().any(|(_, f, n)| n == name && alike(f, facing)) {
+                wrong.push(format!("{edit}: {name:016x} facing {facing:?} at {at:?}"));
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "faces named otherwise:\n{}",
+        wrong.join("\n")
+    );
+}
+
+/// A pipe through a further section round a sharp corner is a sound
+/// solid.
+#[test]
+#[ignore = "kernel: make_pipe_sections leaves the two legs' rings unjoined at a sharp corner of the spine, a solid check calls invalid (ogeom-rs#1451)"]
+fn a_pipe_through_a_section_round_a_sharp_corner_is_sound() {
+    let ops = through(
+        path(&ELBOW),
+        across(20.0, 20.0),
+        vec![rect(-1.0, -1.0, 2.0, 2.0)],
+    );
+    let built = OgeomKernel::new()
+        .execute_solid_chain(
+            kernel_ogeom::ChainRequest::new(&ops, &TessellationSettings::default()).tags(&[1007]),
+        )
+        .expect("the pipe builds");
+    assert!(crate::common::is_sound(&built.brep_blob), "a sound solid");
+}
+
+/// A section that narrows down a path running straight into a tangent
+/// arc, or out of one, builds a wall a side named after it, as down the
+/// arc alone.
+#[test]
+#[ignore = "kernel: make_pipe_sections misses the skin tolerance down a line into a tangent arc, and builds one wall round the loop down an arc into a line (ogeom-rs#1454)"]
+fn a_pipe_through_a_section_names_its_walls_down_a_line_and_an_arc() {
+    use ProfileSegment::{Arc, Line};
+    let h = std::f64::consts::FRAC_1_SQRT_2;
+    let quarter = |[x, z]: [f64; 2]| Arc {
+        start: [x, z],
+        mid: [x + 10.0 - 10.0 * h, z + 10.0 * h],
+        end: [x + 10.0, z + 10.0],
+    };
+    let spine = |segments| Profile {
+        plane: upright(),
+        wires: vec![ProfileWire::new(segments)],
+    };
+    let up = Line {
+        start: [0.0, 0.0],
+        end: [0.0, 10.0],
+    };
+    let over = Line {
+        start: [10.0, 10.0],
+        end: [20.0, 10.0],
+    };
+    let small = || vec![rect(-1.0, -1.0, 2.0, 2.0)];
+    let cases = [
+        (
+            "line into arc",
+            through(
+                spine(vec![up, quarter([0.0, 10.0])]),
+                across(10.0, 20.0),
+                small(),
+            ),
+        ),
+        (
+            "arc into line",
+            through(
+                spine(vec![quarter([0.0, 0.0]), over]),
+                across(20.0, 10.0),
+                small(),
             ),
         ),
     ];
     for (what, ops) in cases {
-        let mut got: Vec<TopoName> = faces(&ops).into_iter().map(|(_, n)| n).collect();
-        got.sort_unstable();
-        assert_eq!(got, want, "{what}");
+        assert_eq!(names(&ops), square_pipe_names(), "{what}");
     }
+}
+
+/// A pipe through a further section with a hole names its bore after the
+/// hole and its far end as the end, down an arc too.
+#[test]
+#[ignore = "kernel: make_pipe_sections records no wall history and no start or end for sections with holes (ogeom-rs#1453)"]
+fn a_pipe_through_a_holed_section_names_its_bore_and_ends() {
+    let feature = 1007;
+    let mut want: Vec<TopoName> = square_pipe_names()
+        .into_iter()
+        .chain([naming::child(
+            feature,
+            &naming::name_of(b"circle").to_le_bytes(),
+        )])
+        .collect();
+    want.sort_unstable();
+    let mut ops = through(
+        bend(10.0),
+        across(10.0, 10.0),
+        vec![rect(-3.0, -3.0, 6.0, 6.0), circle([0.0, 0.0], 1.0)],
+    );
+    if let SolidOp::Pipe { profile: p, .. } = &mut ops[0] {
+        *p = profile(vec![rect(-4.0, -4.0, 8.0, 8.0), circle([0.0, 0.0], 2.0)]);
+    }
+    assert_eq!(names(&ops), want);
 }
 
 /// A ruled loft's walls are named after the first section's sides, run
