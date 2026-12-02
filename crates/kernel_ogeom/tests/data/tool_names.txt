@@ -193,6 +193,18 @@ loft: 0 0 0 d2ff6496fab0eb65
 loft: 0 0 100 017999c66530b3fc
 loft: 0 78 44 26e5a14a09626fb1
 loft: 78 0 44 022a157393cbbf77
+block cut by a slanted plane: -200 0 50 cdeeecd7da37e67d
+block cut by a slanted plane: -100 0 100 017999c66530b3fc
+block cut by a slanted plane: -73 -150 47 37f2acbe1d1ecfa0
+block cut by a slanted plane: -73 150 47 26e5a14a09626fb1
+block cut by a slanted plane: -50 0 0 d2ff6496fab0eb65
+block cut by a slanted plane: 50 0 50 bc1af3f928dc4a46
+smooth loft of three: -72 0 93 cdeeecd7da37e67d
+smooth loft of three: 0 -72 93 37f2acbe1d1ecfa0
+smooth loft of three: 0 0 0 d2ff6496fab0eb65
+smooth loft of three: 0 0 200 017999c66530b3fc
+smooth loft of three: 0 72 93 26e5a14a09626fb1
+smooth loft of three: 72 0 93 022a157393cbbf77
 loft of three: -100 0 50 cdeeecd7da37e67d
 loft of three: -100 0 150 1f94f40c88903d4d
 loft of three: 0 -100 50 37f2acbe1d1ecfa0

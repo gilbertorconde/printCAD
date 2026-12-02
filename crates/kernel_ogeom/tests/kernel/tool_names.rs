@@ -420,6 +420,22 @@ fn cases() -> Vec<(&'static str, Vec<SolidOp>)> {
         }],
     ));
     kinds.push((
+        "block cut by a slanted plane",
+        on_block(SolidOp::HalfSpace {
+            origin: [5.0, 0.0, 5.0],
+            normal: [-1.0, 0.0, -1.0],
+        }),
+    ));
+    kinds.push((
+        "smooth loft of three",
+        vec![SolidOp::Loft {
+            sections: vec![section(0.0, 20.0), section(10.0, 12.0), section(20.0, 16.0)],
+            ruled: false,
+            closed: false,
+            op: BooleanOp::NewSolid,
+        }],
+    ));
+    kinds.push((
         "loft of three",
         vec![SolidOp::Loft {
             sections: vec![section(0.0, 20.0), section(10.0, 20.0), section(20.0, 20.0)],
