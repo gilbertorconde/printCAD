@@ -7,9 +7,7 @@ use kernel_api::{
     ShapeProbe, TessellationSettings, TriMesh,
 };
 use ogeom::algo::{MedialGraph, linear_properties, medial_graph, volume_properties};
-use ogeom::algo::{
-    PointDistance, ProjectedCurve, distance_between_shapes, project_edge_onto_plane,
-};
+use ogeom::algo::{ProjectedCurve, distance_between_shapes, project_edge_onto_plane};
 use ogeom::core::Tolerances;
 use ogeom::geom::Curve3d as _;
 use ogeom::math::{Plane, Point, Vector};
@@ -566,7 +564,7 @@ impl KernelQueries for OgeomQueries {
         )
         .map_err(other)?;
         let plane = plane_of(plane)?;
-        face_section(&mut model, &root, &face, &plane)?
+        face_section(&mut model, &face, &plane)?
             .iter()
             .map(|edge| {
                 // A section edge lies in the plane: projecting it onto the
@@ -613,7 +611,7 @@ impl KernelQueries for OgeomQueries {
                     Reach::Pick,
                 )
                 .map_err(other)?;
-                face_section(&mut model, &root, &face, &plane)?
+                face_section(&mut model, &face, &plane)?
             }
             None => shape_section(&mut model, &root, &plane)?,
         };
@@ -859,7 +857,7 @@ pub(crate) fn project_on(
         // A section curve is found again whenever its solid changes, however far.
         let face =
             crate::probe::face_for(model, root, &crate::probe::at_point(near, 0), Reach::Any)?;
-        let curves = face_section(model, root, &face, &plane)
+        let curves = face_section(model, &face, &plane)
             .map_err(|e| e.to_string())?
             .iter()
             .map(|edge| {
@@ -884,69 +882,28 @@ fn plane_of(plane: &ProfilePlane) -> KernelResult<Plane> {
     crate::convert::plane_of(plane).map_err(other)
 }
 
-/// How far off the face a section edge may run and still be its, in mm.
-const ON_FACE_MM: f64 = 1e-4;
-
-/// The edges where `face` crosses `plane`: its solid sectioned by the half
-/// space the plane bounds, and of the section the edges that run on the
-/// face.
-fn face_section(
-    model: &mut Model,
-    root: &Shape,
-    face: &Shape,
-    plane: &Plane,
-) -> KernelResult<Vec<Shape>> {
-    let tol = tess::tolerances();
-    let solid = crate::ops::solids_of(model, root)
-        .into_iter()
-        .find(|solid| {
-            explore_unique(model, solid, ShapeType::Face)
-                .is_ok_and(|faces| faces.iter().any(|f| f.is_same(face)))
-        })
-        .ok_or_else(|| other("the face is on no solid"))?;
+/// The edges where `face` crosses `plane`, each trimmed to the face.
+fn face_section(model: &mut Model, face: &Shape, plane: &Plane) -> KernelResult<Vec<Shape>> {
     if misses(model, face, plane)? {
         return Ok(Vec::new());
     }
-    let edges = solid_section(model, &solid, plane)?;
-    let to_face = PointDistance::of(model, face, tol).map_err(other)?;
-    let mut on_face = Vec::new();
-    for edge in edges {
-        // Along the edge, away from its ends, where an edge of the next
-        // face would meet this one.
-        let mut runs_on = true;
-        for p in edge_samples(model, &edge, &[0.25, 0.5, 0.75])? {
-            let (gap, _) = to_face.nearest(p, tol).map_err(other)?;
-            runs_on &= gap <= ON_FACE_MM;
-        }
-        if runs_on {
-            on_face.push(edge);
-        }
-    }
-    Ok(on_face)
+    plane_section(model, face, plane)
 }
 
-/// The edges where `plane` crosses `root`: each of its solids sectioned by
-/// the half space the plane bounds, or, a shape with no solid, its faces
-/// cut by the plane.
+/// The edges where `plane` crosses the faces of `root`, each trimmed to
+/// the face it lies on, one along a seam or a shared edge kept once.
 fn shape_section(model: &mut Model, root: &Shape, plane: &Plane) -> KernelResult<Vec<Shape>> {
-    let tol = tess::tolerances();
     if misses(model, root, plane)? {
         return Ok(Vec::new());
     }
-    let solids = crate::ops::solids_of(model, root);
-    if solids.is_empty() {
-        let section = ogeom::boolean::section_face(model, root, plane, tol)
-            .map_err(|e| other(format!("the shape could not be cut by the plane: {e}")))?
-            .shape;
-        return explore_unique(model, &section, ShapeType::Edge).map_err(other);
-    }
-    let mut edges = Vec::new();
-    for solid in solids {
-        if !misses(model, &solid, plane)? {
-            edges.extend(solid_section(model, &solid, plane)?);
-        }
-    }
-    Ok(edges)
+    plane_section(model, root, plane)
+}
+
+fn plane_section(model: &mut Model, shape: &Shape, plane: &Plane) -> KernelResult<Vec<Shape>> {
+    let section = ogeom::boolean::section_face(model, shape, plane, tess::tolerances())
+        .map_err(|e| other(format!("the shape could not be cut by the plane: {e}")))?
+        .shape;
+    explore_unique(model, &section, ShapeType::Edge).map_err(other)
 }
 
 /// `plane` clear of the box round `shape`, so it crosses none of it.
@@ -962,27 +919,6 @@ fn misses(model: &Model, shape: &Shape, plane: &Plane) -> KernelResult<bool> {
         .collect();
     let reach = tol.confusion();
     Ok(sides.iter().all(|d| *d > reach) || sides.iter().all(|d| *d < -reach))
-}
-
-/// The edges where `solid`'s boundary crosses `plane`.
-fn solid_section(model: &mut Model, solid: &Shape, plane: &Plane) -> KernelResult<Vec<Shape>> {
-    let tol = tess::tolerances();
-    let frame = plane.frame();
-    let (origin, normal) = (frame.origin(), frame.z().vector());
-    let surface = ogeom::geom::PlaneSurface::over(*plane, (-1.0e6, 1.0e6), (-1.0e6, 1.0e6))
-        .map_err(|e| other(format!("the section plane: {e}")))?;
-    let cutter =
-        ogeom::algo::make_natural_face(model, ogeom::geom::SurfaceGeometry::Plane(surface))
-            .map_err(|e| other(format!("the section plane: {e}")))?
-            .shape;
-    let below = origin - normal;
-    let half = ogeom::algo::make_half_space(model, &cutter, below, tol)
-        .map_err(|e| other(format!("the section plane: {e}")))?
-        .shape;
-    let section = ogeom::boolean::section(model, solid, &half, tol)
-        .map_err(|e| other(format!("the solid could not be cut by the plane: {e}")))?
-        .shape;
-    explore_unique(model, &section, ShapeType::Edge).map_err(other)
 }
 
 /// How near two ends of section curves come and still be one point, mm:

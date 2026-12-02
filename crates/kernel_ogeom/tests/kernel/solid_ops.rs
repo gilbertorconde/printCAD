@@ -2440,6 +2440,90 @@ fn a_shape_cut_by_a_plane_gives_its_section_as_loops() {
     assert!(missed.is_empty(), "{missed:?}");
 }
 
+/// A plane along a round solid's seam keeps the curve on the seam: a
+/// cylinder cut through its axis comes to one closed loop round its
+/// outline, a torus cut across its middle to both its circles, the outer
+/// one on the tube's seam, whether the whole shape or its one round face
+/// is asked.
+#[test]
+fn a_plane_along_a_seam_keeps_the_curve_on_it() {
+    use kernel_api::{KernelQueries, ProjectedEdge};
+    let rod = chain(&[primitive(PrimitiveKind::Cylinder {
+        radius: 5.0,
+        height: 12.0,
+        angle_deg: 360.0,
+    })]);
+    let upright = ProfilePlane {
+        origin: [0.0, 0.0, 0.0],
+        x_axis: [1.0, 0.0, 0.0],
+        y_axis: [0.0, 0.0, 1.0],
+        normal: [0.0, -1.0, 0.0],
+    };
+    let runs = kernel_ogeom::QUERIES
+        .section(&rod.brep_blob, &upright, None)
+        .expect("the rod is cut");
+    let [run] = runs.as_slice() else {
+        panic!("{runs:?}");
+    };
+    assert!(run.closed, "{run:?}");
+    let length: f64 = run.curves.iter().map(|c| run_length(&c.points)).sum();
+    assert!((length - 44.0).abs() < 1e-6, "{length}");
+
+    let ring = chain(&[primitive(PrimitiveKind::Torus {
+        radius1: 8.0,
+        radius2: 2.0,
+        angle1_deg: 0.0,
+        angle2_deg: 0.0,
+        angle3_deg: 360.0,
+    })]);
+    let runs = kernel_ogeom::QUERIES
+        .section(&ring.brep_blob, &plane_at_z(0.0), None)
+        .expect("the ring is cut");
+    let radii = |curves: &[ProjectedEdge]| {
+        let mut turns: Vec<(f64, f64)> = Vec::new();
+        for curve in curves {
+            let ProjectedEdge::Circle {
+                centre,
+                radius,
+                range,
+            } = curve
+            else {
+                panic!("{curves:?}");
+            };
+            assert!(
+                centre[0].abs() < 1e-7 && centre[1].abs() < 1e-7,
+                "{curves:?}"
+            );
+            match turns.iter_mut().find(|(r, _)| (r - radius).abs() < 1e-7) {
+                Some((_, swept)) => *swept += range.1 - range.0,
+                None => turns.push((*radius, range.1 - range.0)),
+            }
+        }
+        turns.sort_by(|a, b| a.0.total_cmp(&b.0));
+        turns
+    };
+    assert_eq!(runs.len(), 2, "{runs:?}");
+    assert!(runs.iter().all(|run| run.closed), "{runs:?}");
+    let whole: Vec<ProjectedEdge> = runs
+        .iter()
+        .flat_map(|run| run.curves.iter().map(|c| c.curve.clone()))
+        .collect();
+    let face = kernel_ogeom::QUERIES
+        .section_face(&ring.brep_blob, [10.0, 0.0, 0.0], &plane_at_z(0.0))
+        .expect("the ring's face is cut");
+    for curves in [whole, face] {
+        let turns = radii(&curves);
+        assert_eq!(turns.len(), 2, "{curves:?}");
+        for ((radius, swept), want) in turns.iter().zip([6.0, 10.0]) {
+            assert!((radius - want).abs() < 1e-7, "{turns:?}");
+            assert!(
+                (swept - std::f64::consts::TAU).abs() < 1e-6,
+                "once round: {turns:?}"
+            );
+        }
+    }
+}
+
 /// A bored cube's top has two loops, its square first and then the bore's
 /// rim, each edge running on from the last; the bore's own face has its
 /// seam twice, once each way.
