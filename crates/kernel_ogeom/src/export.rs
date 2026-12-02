@@ -547,36 +547,10 @@ fn solid_triangles(
     }
     let tol = tess::tolerances();
     let deflection = tess::deflection_for(&model, &shape, detail);
-    let (whole, _, face_meshes) =
-        ogeom::mesh::triangulate_with_face_meshes(&model, &shape, deflection, None, tol)
-            .map_err(|e| fail(&e))?;
-    if !faces_wanted {
-        return Ok((whole, None));
-    }
-    // The weld splits, drops and seals triangles, so each one finds its
-    // face by the face mesh nearest its middle.
-    let mut drawn = Triangulation::new();
-    let mut face_of: Vec<u32> = Vec::new();
-    for (index, (_, piece)) in face_meshes.iter().enumerate() {
-        let piece = piece.as_ref().map_err(|e| fail(e))?;
-        drawn.append(piece);
-        face_of.resize(drawn.triangles.len(), index as u32);
-    }
-    let index = ogeom::mesh::Bvh::build(&drawn).map_err(|e| fail(&e))?;
-    let middles: Vec<Point> = whole
-        .triangles
-        .iter()
-        .map(|t| {
-            let [a, b, c] = t.map(|i| whole.positions[i as usize]);
-            Point::ORIGIN + ((a - Point::ORIGIN) + (b - Point::ORIGIN) + (c - Point::ORIGIN)) / 3.0
-        })
-        .collect();
-    let faces = index
-        .nearest_many(&middles, f64::INFINITY)
-        .into_iter()
-        .map(|hit| hit.map_or(0, |h| face_of[h.triangle as usize]))
-        .collect();
-    Ok((whole, Some(faces)))
+    let welded = ogeom::mesh::triangulate_with_faces(&model, &shape, deflection, None, tol)
+        .map_err(|e| fail(&e))?;
+    let faces = faces_wanted.then_some(welded.triangle_faces);
+    Ok((welded.mesh, faces))
 }
 
 /// Move a mesh's points and normals by a rigid row-major matrix.
@@ -930,5 +904,85 @@ mod tests {
         each.sort_unstable();
         each.dedup();
         assert_eq!(each.len(), 6, "every face has triangles");
+    }
+
+    /// A box with a round hole through it: every welded triangle is named
+    /// by the face it lies on, the hole's wall or one of the box's planes,
+    /// one name per triangle.
+    #[test]
+    fn a_box_with_a_hole_names_each_welded_triangle_by_its_face() {
+        use ogeom::math::{Direction, Frame, Point, Vector};
+        use ogeom::topo::{Filter, ShapeType, explore};
+        let tol = crate::tess::tolerances();
+        let mut model = ogeom::topo::Model::with_tolerances(tol);
+        let block = ogeom::algo::make_box(&mut model, Frame::WORLD, (10.0, 20.0, 30.0), tol)
+            .unwrap()
+            .shape;
+        let z = Direction::new(Vector::new(0.0, 0.0, 1.0), tol).unwrap();
+        let x = Direction::new(Vector::new(1.0, 0.0, 0.0), tol).unwrap();
+        let frame = Frame::new(Point::new(5.0, 10.0, -1.0), z, x, tol).unwrap();
+        let bore = ogeom::algo::make_cylinder(&mut model, frame, 3.0, 32.0, tol)
+            .unwrap()
+            .shape;
+        let solid = ogeom::boolean::cut(&mut model, &block, &bore, tol)
+            .unwrap()
+            .shape;
+        let faces = explore(&model, &solid, Filter::OfType(ShapeType::Face)).unwrap();
+        // Whether a point lies on each face's surface: the wall 3 from the
+        // hole's axis, a plane at its place across its axis.
+        let on_wall = |p: [f64; 3]| ((p[0] - 5.0).hypot(p[1] - 10.0) - 3.0).abs() < 1e-6;
+        let surfaces: Vec<Box<dyn Fn([f64; 3]) -> bool>> = faces
+            .iter()
+            .map(|face| {
+                let mesh = ogeom::mesh::triangulate(
+                    &model,
+                    face,
+                    ogeom::mesh::Deflection::for_tolerances(tol),
+                    tol,
+                )
+                .unwrap();
+                let points: Vec<[f64; 3]> = mesh.positions.iter().map(|p| p.to_array()).collect();
+                if points.iter().all(|p| on_wall(*p)) {
+                    return Box::new(on_wall) as Box<dyn Fn([f64; 3]) -> bool>;
+                }
+                let axis = (0..3)
+                    .find(|&k| points.iter().all(|p| (p[k] - points[0][k]).abs() < 1e-9))
+                    .expect("a plane across an axis");
+                let at = points[0][axis];
+                Box::new(move |p: [f64; 3]| (p[axis] - at).abs() < 1e-6)
+            })
+            .collect();
+        let blob = crate::tess::write_blob(&model, &solid).unwrap();
+        let mesh = kernel_api::TriMesh::default();
+        let body = super::ExportBody {
+            name: "holed".into(),
+            brep: Some(&blob),
+            transform: None,
+            mesh: &mesh,
+            finish: None,
+            scale: None,
+            rounds: None,
+            colors: None,
+        };
+        let (tri, named) = super::solid_triangles(
+            &body,
+            &blob,
+            &kernel_api::TessellationSettings::default(),
+            true,
+        )
+        .unwrap();
+        assert!(tri.is_closed());
+        let named = named.unwrap();
+        assert_eq!(named.len(), tri.triangles.len());
+        for (t, face) in tri.triangles.iter().zip(&named) {
+            for v in t {
+                let p = tri.positions[*v as usize].to_array();
+                assert!(surfaces[*face as usize](p), "{p:?} off face {face}");
+            }
+        }
+        let mut each = named.clone();
+        each.sort_unstable();
+        each.dedup();
+        assert_eq!(each.len(), faces.len(), "every face has triangles");
     }
 }
