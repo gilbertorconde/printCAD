@@ -449,7 +449,6 @@ mod heavy {
     /// with blend into round off the foot round's limit is the largest
     /// radius that builds under them.
     #[test]
-    #[ignore = "kernel: no limit reading takes the overflow options of rolling-ball corners (ogeom-rs#1236)"]
     fn the_rolling_ball_drag_limit_under_overflow_options_is_exact() {
         let base = bossed();
         let off = with(|o| o.blend_into_round = false);
@@ -478,7 +477,6 @@ mod heavy {
     /// its radius, the closed rim's start and end at once, stops at the
     /// largest that builds under them.
     #[test]
-    #[ignore = "kernel: no limit reading of a radius law takes the overflow options (ogeom-rs#1236)"]
     fn a_variable_round_s_drag_limit_under_overflow_options_is_exact() {
         let base = bossed();
         let off = with(|o| o.blend_into_round = false);

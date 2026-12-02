@@ -3,7 +3,7 @@
 
 use ogeom::algo::make_cylinder;
 use ogeom::core::Tolerances;
-use ogeom::fillet::fillet_edges;
+use ogeom::fillet::BlendRequest;
 use ogeom::math::{Direction, Frame, Point};
 use ogeom::topo::{EdgeRepr, Model, NodeData, ShapeType, explore_unique};
 
@@ -37,7 +37,9 @@ fn both_rims_of_a_cylinder_round_in_one_chain() {
         .shape;
     let rims = circles(&model, &cylinder);
     assert_eq!(rims.len(), 2, "a cylinder has two rims");
-    let rounded = fillet_edges(&mut model, &cylinder, &rims, 1.0, tol);
+    let rounded = BlendRequest::new()
+        .round(rims, 1.0)
+        .build(&mut model, &cylinder, tol);
     assert!(rounded.is_ok(), "{:?}", rounded.err());
 }
 
@@ -69,7 +71,9 @@ fn a_hole_rim_of_two_halves_rounds_in_one_chain() {
         })
         .collect();
     assert!(!rim.is_empty());
-    let rounded = fillet_edges(&mut model, &holed, &rim, 1.0, tol);
+    let rounded = BlendRequest::new()
+        .round(rim.iter().cloned(), 1.0)
+        .build(&mut model, &holed, tol);
     assert!(
         rounded.is_ok(),
         "{} rim edges: {:?}",

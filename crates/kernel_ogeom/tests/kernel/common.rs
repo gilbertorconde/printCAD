@@ -377,8 +377,13 @@ pub fn volume(blob: &[u8]) -> f64 {
     let measured: Vec<f64> = solids
         .iter()
         .filter_map(|solid| {
-            ogeom::algo::volume_properties(&model, solid, ogeom::mesh::Deflection::default(), tol)
-                .ok()
+            ogeom::algo::volume_properties(
+                &model,
+                solid,
+                ogeom::mesh::Deflection::for_tolerances(tol),
+                tol,
+            )
+            .ok()
         })
         .map(|v| v.mass)
         .collect();

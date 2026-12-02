@@ -872,9 +872,13 @@ mod tests {
         let planes: Vec<(usize, f64)> = faces
             .iter()
             .map(|face| {
-                let mesh =
-                    ogeom::mesh::triangulate(&model, face, ogeom::mesh::Deflection::default(), tol)
-                        .unwrap();
+                let mesh = ogeom::mesh::triangulate(
+                    &model,
+                    face,
+                    ogeom::mesh::Deflection::for_tolerances(tol),
+                    tol,
+                )
+                .unwrap();
                 let p = mesh.positions[0];
                 let q = mesh.positions[1..].iter();
                 let axis = (0..3)
