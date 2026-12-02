@@ -19,6 +19,9 @@ const SKIN_TOLERANCE: f64 = 1e-3;
 struct Section {
     outer: Shape,
     holes: Vec<Shape>,
+    /// The direction the outer wire winds counter-clockwise about; none
+    /// for a point.
+    facing: Option<Vector>,
 }
 
 fn single_region(model: &mut Model, prof: &Profile, what: &str) -> Result<Section, String> {
@@ -28,9 +31,13 @@ fn single_region(model: &mut Model, prof: &Profile, what: &str) -> Result<Sectio
         return Err(format!("{what} must enclose a single region"));
     }
     let group = groups.remove(0);
+    let facing = profile::plane_normal(&prof.plane)
+        .map_err(|e| format!("{what}: {e}"))?
+        .vector();
     Ok(Section {
         outer: group.outer.wire,
         holes: group.holes.into_iter().map(|h| h.wire).collect(),
+        facing: Some(facing),
     })
 }
 
@@ -80,15 +87,38 @@ pub fn loft_through_tool(
                 Section {
                     outer: model.add_vertex(ogeom::topo::VertexData::new(point(p))),
                     holes: Vec::new(),
+                    facing: None,
                 }
             }
         });
     }
+    wind_alike(&mut built);
     // The kernel closes to a point at the end: a first point goes last.
     if matches!(sections[0], LoftSection::Point(_)) {
         built.reverse();
     }
     loft_sections(model, built, ruled, closed)
+}
+
+/// Reverse each section that winds against the one before it, so every
+/// section winds the same way about the loft: the kernel pairs sections
+/// as their wires run. A face's boundary winds about its outward normal,
+/// so a face facing down winds against a sketch or a face facing up.
+fn wind_alike(sections: &mut [Section]) {
+    let mut before: Option<Vector> = None;
+    for section in sections {
+        let Some(facing) = section.facing else {
+            continue;
+        };
+        if before.is_some_and(|b| b.dot(facing) < 0.0) {
+            section.outer = section.outer.reversed();
+            for hole in &mut section.holes {
+                *hole = hole.reversed();
+            }
+            section.facing = Some(-facing);
+        }
+        before = section.facing;
+    }
 }
 
 /// The boundaries of the flat face of `base` the probe finds.
@@ -115,9 +145,17 @@ fn face_section(
     wires.sort_by(|a, b| b.0.total_cmp(&a.0));
     let mut wires = wires.into_iter().map(|(_, w)| w);
     let outer = wires.next().ok_or("the section's face has no boundary")?;
+    let (_, normal) =
+        super::sweep::face_plane(model, &face).ok_or("the section's face is not flat")?;
+    let outward = if face.orientation() == ogeom::topo::Orientation::Reversed {
+        normal.reversed()
+    } else {
+        normal
+    };
     Ok(Section {
         outer,
         holes: wires.collect(),
+        facing: Some(outward.vector()),
     })
 }
 

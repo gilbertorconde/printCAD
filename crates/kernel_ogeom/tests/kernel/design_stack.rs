@@ -5517,7 +5517,6 @@ fn a_bridge_layer_is_left_across_the_hole_under_its_counterbore() {
 /// A loft between two flat faces of the solid, one facing down: the top
 /// of a lower block and the bottom of an upper one, joined by a prism.
 #[test]
-#[ignore = "a downward face's boundary winds against the other section's, and the loft takes winding as given (#990)"]
 fn a_loft_joins_a_face_facing_down_to_one_facing_up() {
     use wb_design::LoftSection;
     let (mut doc, body, sketch) = setup(10.0, 20.0);
