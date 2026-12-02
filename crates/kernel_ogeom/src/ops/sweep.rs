@@ -7,17 +7,20 @@
 //! shape (a face borrowed from another body), each a long prism
 //! trimmed by the half-space of the target's surface: a plane's, or a
 //! curved face's whole surface, so a prism stops exactly on a cylinder, a
-//! sphere or a spline. A stop on several faces takes from a long prism what
-//! lies beyond each face along the sweep. A revolution stops on a flat face
-//! whose plane holds its axis, turning exactly as far as that plane.
+//! sphere or a spline. A stop on several faces is the kernel's prism up to
+//! faces, each line ending on the first face it meets as trimmed; the first
+//! or last face a ray or a turn meets is found exactly on the faces. A
+//! revolution stops on a flat face whose plane holds its axis, turning
+//! exactly as far as that plane.
 
 use kernel_api::{ExtrudeTermination, FaceProbe, Profile, RevolveTermination, SweepKind};
-use ogeom::algo::{make_natural_face, make_prism, make_prism_tapered, make_revolution};
-use ogeom::geom::{PlaneSurface, SurfaceGeometry, Transformable};
-use ogeom::math::{Axis, Direction, Plane, Point, Transform, Vector};
-use ogeom::mesh::{Deflection, triangulate_face};
-use ogeom::offset::make_revolution_until;
-use ogeom::topo::{Filter, Model, NodeData, Shape, ShapeType, explore};
+use ogeom::algo::{
+    Hit, curve_hit, make_natural_face, make_prism, make_prism_tapered, make_revolution,
+};
+use ogeom::geom::{CircleCurve, Curve, LineCurve, PlaneSurface, SurfaceGeometry, Transformable};
+use ogeom::math::{Axis, Circle, Direction, Frame, Plane, Point, Transform};
+use ogeom::offset::{make_prism_until, make_revolution_until};
+use ogeom::topo::{Model, NodeData, Shape};
 
 use super::{fuse_all, tol};
 use crate::convert::{array, point, vector};
@@ -506,9 +509,9 @@ fn base_stop_faces(
 }
 
 /// A prism from the profile in which every line of the sweep ends on the
-/// first of `stops` it meets: a prism long enough to pass them all (and
-/// the base solid, when there is one), less each face's shadow (the face
-/// swept on along the sweep), kept where it starts at the profile.
+/// first of `stops` it meets, as the faces are trimmed, `offset` past it
+/// along the sweep: the kernel's prism up to faces, one per region of the
+/// profile.
 fn up_to_shape(
     model: &mut Model,
     built: &BuiltProfile,
@@ -521,6 +524,33 @@ fn up_to_shape(
     if stops.is_empty() {
         return Err("pick the faces the extrusion stops at".into());
     }
+    if taper_deg.abs() > 1e-12 {
+        return tapered_up_to_shape(model, built, base, dir, stops, offset, taper_deg);
+    }
+    let limits: Vec<Shape> = stops.into_iter().map(|(face, _)| face).collect();
+    let mut parts = Vec::with_capacity(built.faces.len());
+    for face in &built.faces {
+        let part = make_prism_until(model, face, dir, &limits, offset, tol())
+            .map(kept)
+            .map_err(|e| format!("stopping the sweep at the stop faces failed: {e}"))?;
+        parts.push(part);
+    }
+    fuse_all(model, parts)
+}
+
+/// [`up_to_shape`] with a taper, which the kernel's prism up to faces does
+/// not take: a tapered prism long enough to pass every stop (and the base
+/// solid, when there is one), less each face's shadow (the face swept on
+/// along the sweep), kept where it starts at the profile.
+fn tapered_up_to_shape(
+    model: &mut Model,
+    built: &BuiltProfile,
+    base: Option<&Shape>,
+    dir: Direction,
+    stops: Vec<(Shape, Point)>,
+    offset: f64,
+    taper_deg: f64,
+) -> Result<Shape, String> {
     let centroid = profile::profile_centroid(model, built)?;
     let mut reach = 0.0f64;
     for shape in base.into_iter().chain(stops.iter().map(|(face, _)| face)) {
@@ -864,9 +894,9 @@ pub struct RayHit {
     pub face: Shape,
 }
 
-/// Nearest (or farthest) intersection of the ray with the base solid's
-/// faces, via each face's triangulation, which is close enough to the exact
-/// faces for termination queries.
+/// The first (or last) face of the base solid the ray from `origin`
+/// along `dir` meets, on the faces as trimmed, exactly (the kernel's
+/// `curve_hit`).
 pub fn ray_hit(
     model: &Model,
     base: &Shape,
@@ -874,40 +904,15 @@ pub fn ray_hit(
     dir: Direction,
     nearest: bool,
 ) -> Result<Option<RayHit>, String> {
-    let faces = explore(model, base, Filter::OfType(ShapeType::Face))
-        .map_err(|e| format!("exploring base faces: {e}"))?;
-    let mut best: Option<(f64, usize)> = None;
-    for (i, face) in faces.iter().enumerate() {
-        let Ok(tri) = triangulate_face(model, face, Deflection::default(), tol()) else {
-            continue;
-        };
-        for t in &tri.triangles {
-            let [a, b, c] = t.map(|i| tri.positions[i as usize]);
-            if let Some(w) = ray_triangle(origin, dir, a, b, c)
-                && w > 1e-6
-            {
-                let better = match best {
-                    None => true,
-                    Some((bw, _)) => {
-                        if nearest {
-                            w < bw
-                        } else {
-                            w > bw
-                        }
-                    }
-                };
-                if better {
-                    best = Some((w, i));
-                }
-            }
-        }
-    }
-    let Some((_, face_idx)) = best else {
-        return Ok(None);
-    };
-    Ok(Some(RayHit {
-        plane: face_plane(model, &faces[face_idx]),
-        face: faces[face_idx].clone(),
+    let reach = through_all_length(model, base, origin, dir)?;
+    let line = LineCurve::over(Axis::new(origin, dir), 0.0, reach)
+        .map_err(|e| format!("the ray from the profile: {e}"))?;
+    let which = if nearest { Hit::First } else { Hit::Last };
+    let hit = curve_hit(model, base, &Curve::Line(line), (1e-6, reach), which, tol())
+        .map_err(|e| format!("where the ray meets the solid: {e}"))?;
+    Ok(hit.map(|hit| RayHit {
+        plane: face_plane(model, &hit.face),
+        face: hit.face,
     }))
 }
 
@@ -1125,8 +1130,8 @@ struct CircleHit {
 }
 
 /// The first (or last) face of `base` the circle `from` runs about `axis`
-/// meets, turning the right-handed way about it, via each face's
-/// triangulation.
+/// meets, turning the right-handed way about it, on the faces as trimmed,
+/// exactly (the kernel's `curve_hit`).
 fn circle_hit(
     model: &Model,
     base: &Shape,
@@ -1137,61 +1142,27 @@ fn circle_hit(
     let a = axis.direction.vector();
     let centre = axis.location + a * (from - axis.location).dot(a);
     let radial = from - centre;
-    let radius = radial.magnitude();
-    if radius <= 1e-9 {
+    if radial.magnitude() <= 1e-9 {
         return Ok(None);
     }
-    let u = radial * (1.0 / radius);
-    let w = a.cross(u);
-    let on_circle = |angle: f64| centre + u * (radius * angle.cos()) + w * (radius * angle.sin());
-    let faces = explore(model, base, Filter::OfType(ShapeType::Face))
-        .map_err(|e| format!("exploring base faces: {e}"))?;
-    let mut best: Option<(f64, usize, Point)> = None;
-    for (i, face) in faces.iter().enumerate() {
-        let Ok(tri) = triangulate_face(model, face, Deflection::default(), tol()) else {
-            continue;
-        };
-        for t in &tri.triangles {
-            let [p0, p1, p2] = t.map(|i| tri.positions[i as usize]);
-            let n = (p1 - p0).cross(p2 - p0);
-            if n.magnitude() <= 1e-12 {
-                continue;
-            }
-            // n · (circle(θ) − p0) = 0 is A cos θ + B sin θ = D.
-            let (ca, cb) = (radius * n.dot(u), radius * n.dot(w));
-            let d = n.dot(p0 - centre);
-            let m = ca.hypot(cb);
-            if m <= 1e-12 || d.abs() > m {
-                continue;
-            }
-            let phase = cb.atan2(ca);
-            let spread = (d / m).clamp(-1.0, 1.0).acos();
-            for angle in [phase - spread, phase + spread] {
-                let angle = angle.rem_euclid(TAU);
-                if !(1e-6..=TAU - 1e-6).contains(&angle) {
-                    continue;
-                }
-                let q = on_circle(angle);
-                if !in_triangle(q, p0, p1, p2, n) {
-                    continue;
-                }
-                let better = best.is_none_or(|(b, ..)| if first { angle < b } else { angle > b });
-                if better {
-                    best = Some((angle, i, q));
-                }
-            }
-        }
-    }
-    Ok(best.map(|(_, i, point)| CircleHit {
-        face: faces[i].clone(),
-        point,
+    let start = Direction::new(radial, tol()).map_err(|e| e.to_string())?;
+    let circle = Frame::new(centre, axis.direction, start, tol())
+        .and_then(|frame| Circle::new(frame, radial.magnitude(), tol()))
+        .map_err(|e| format!("the circle the profile turns on: {e}"))?;
+    let which = if first { Hit::First } else { Hit::Last };
+    let hit = curve_hit(
+        model,
+        base,
+        &Curve::Circle(CircleCurve::new(circle)),
+        (1e-6, TAU - 1e-6),
+        which,
+        tol(),
+    )
+    .map_err(|e| format!("where the turn meets the solid: {e}"))?;
+    Ok(hit.map(|hit| CircleHit {
+        face: hit.face,
+        point: hit.point,
     }))
-}
-
-/// Whether `q`, on the plane of triangle `a b c` (normal `n`), lies in it.
-fn in_triangle(q: Point, a: Point, b: Point, c: Point, n: Vector) -> bool {
-    let inside = |p: Point, s: Point| (s - p).cross(q - p).dot(n) >= -1e-9 * n.dot(n);
-    inside(a, b) && inside(b, c) && inside(c, a)
 }
 
 /// World-space axis from a sketch-plane (uv point, uv direction) pair.
