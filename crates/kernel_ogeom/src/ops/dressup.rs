@@ -10,12 +10,7 @@ use kernel_api::{
     ChamferCorner, ChamferSpec, EdgeSelection, FilletCorner, Overflow, RoundDistances,
     RoundProfile, ThicknessJoin,
 };
-use ogeom::fillet::{
-    Blend, BlendRefusal, BlendSizing, Chamfer, LawSize, LawStation, blend_edges_overflow,
-    blend_limit, blend_seat, chamfer_edges_checked, chamfer_edges_overflow,
-    fillet_edge_distances_overflow, fillet_edges_corner_checked, fillet_edges_corner_overflow,
-    fillet_edges_variable_overflow,
-};
+use ogeom::fillet::{BlendRefusal, BlendRequest, BlendSection, Chamfer, LawStation, Vary};
 use ogeom::geom::Curve3d as _;
 use ogeom::math::{Direction, Plane, Point, Vector};
 use ogeom::offset::{
@@ -254,29 +249,23 @@ pub fn fillet(
     if let Some(distances) = distances {
         let chain = edge_chain(model, solid, edges, follow_tangent, "fillet")?;
         let faces = reference_faces(model, solid, &chain, distances.flip)?;
-        let rounds: Vec<(Shape, Blend)> = chain
-            .into_iter()
-            .zip(faces)
-            .map(|(edge, face)| {
-                let round = Blend::RoundDistances {
-                    face,
-                    on_face: radius,
-                    on_other: distances.other,
-                    profile: profile(distances.profile),
-                };
-                (edge, round)
-            })
-            .collect();
-        // Rounds alone: the chamfer corner the call takes is never used.
-        let built = blend_edges_overflow(
-            model,
-            solid,
-            &rounds,
-            ogeom::fillet::ChamferCorner::Facet,
-            kernel_overflow(overflow),
-            tol(),
-        )
-        .map_err(|e| format!("fillet with two distances failed: {e}"))?;
+        let rounds =
+            chain
+                .into_iter()
+                .zip(faces)
+                .fold(BlendRequest::new(), |request, (edge, face)| {
+                    let round = BlendSection::RoundDistances {
+                        face,
+                        on_face: radius,
+                        on_other: distances.other,
+                        profile: profile(distances.profile),
+                    };
+                    request.edge(edge, round)
+                });
+        let built = rounds
+            .overflow(kernel_overflow(overflow))
+            .build(model, solid, tol())
+            .map_err(|e| format!("fillet with two distances failed: {e}"))?;
         crate::naming::record(&built.history);
         return Ok(built.shape);
     }
@@ -284,17 +273,8 @@ pub fn fillet(
     let chain = edge_chain(model, solid, edges, follow_tangent, "fillet")?;
     let pick =
         |picked: &[usize]| -> Vec<Shape> { picked.iter().map(|&i| chain[i].clone()).collect() };
-    // The checked call names the edges a refusal concerns, under every
-    // overflow behaviour; other options go through the call taking them,
-    // whose refusal the edges are tried apart for.
-    let asked = if overflow.is_default() {
-        fillet_edges_corner_checked(model, solid, &chain, radius, corner, tol())
-    } else {
-        round(model, solid, &chain, radius, corner, overflow).map_err(|error| BlendRefusal {
-            edges: Vec::new(),
-            error,
-        })
-    };
+    // The checked build names the edges a refusal concerns.
+    let asked = rounds(&chain, radius, corner, overflow).build_checked(model, solid, tol());
     match asked {
         Ok(built) => {
             crate::naming::record(&built.history);
@@ -318,7 +298,7 @@ pub fn fillet(
             refused,
             |m, picked| {
                 fillet_reading(m, solid, &pick(picked), corner, overflow, radius)
-                    .map(|r| r.per(radius))
+                    .map(|read| read.map(|r| r / radius))
             },
             |m, picked, share| {
                 round(m, solid, &pick(picked), radius * share, corner, overflow).map(|_| ())
@@ -343,9 +323,10 @@ pub fn variable_fillet(
 ) -> Result<Shape, String> {
     let run = variable_run(model, solid, variable, edges, follow_tangent)?;
     let law = radius_law(start, variable);
-    let built =
-        fillet_edges_variable_overflow(model, solid, &run, &law, kernel_overflow(overflow), tol());
-    match built {
+    let request = BlendRequest::new()
+        .chain(run, BlendSection::RoundLaw(law))
+        .overflow(kernel_overflow(overflow));
+    match request.build(model, solid, tol()) {
         Ok(built) => {
             crate::naming::record(&built.history);
             Ok(built.shape)
@@ -354,14 +335,10 @@ pub fn variable_fillet(
         Err(e) => {
             let mut message = format!("variable fillet failed: {e}");
             // The largest scale of every radius that builds, read by the
-            // kernel's own builds of the law under every overflow
-            // behaviour, so under other options told only where the law so
-            // scaled builds under them.
-            let scale = ogeom::fillet::largest_law_scale(model, solid, &run, &law, 1.0, tol());
+            // kernel's own builds of the law under its overflow options.
+            let scale = request.largest(model, solid, Vary::Scale, 1.0, tol());
             if let Ok(Some(scale)) = scale
                 && scale < 1.0
-                && (overflow.is_default()
-                    || law_builds(model, solid, &run, &law_scaled(&law, scale), overflow))
             {
                 let percent = (scale * 1000.0).floor() / 10.0;
                 message.push_str(&format!("; its radii fit at {percent} % of their size"));
@@ -404,88 +381,10 @@ fn radius_law(start: f64, variable: &kernel_api::VariableRadius) -> ogeom::fille
     }
 }
 
-/// `law` with every radius times `scale`.
-fn law_scaled(law: &ogeom::fillet::RadiusLaw, scale: f64) -> ogeom::fillet::RadiusLaw {
-    use ogeom::fillet::RadiusLaw;
-    match law {
-        RadiusLaw::Linear { start, end } => RadiusLaw::Linear {
-            start: start * scale,
-            end: end * scale,
-        },
-        RadiusLaw::Points(points) => {
-            RadiusLaw::Points(points.iter().map(|(s, r)| (*s, r * scale)).collect())
-        }
-    }
-}
-
-/// `law` with its point `at` (a linear law's start 0 and end 1) at
-/// `radius`; on a `closed` run its first and last points are one, and
-/// either sets both, as the kernel's reading frees them.
-fn law_with(
-    law: &ogeom::fillet::RadiusLaw,
-    at: usize,
-    radius: f64,
-    closed: bool,
-) -> ogeom::fillet::RadiusLaw {
-    use ogeom::fillet::RadiusLaw;
-    let last = match law {
-        RadiusLaw::Linear { .. } => 1,
-        RadiusLaw::Points(points) => points.len().saturating_sub(1),
-    };
-    let ends = closed && (at == 0 || at == last);
-    let set = |i: usize| i == at || (ends && (i == 0 || i == last));
-    match law {
-        RadiusLaw::Linear { start, end } => RadiusLaw::Linear {
-            start: if set(0) { radius } else { *start },
-            end: if set(1) { radius } else { *end },
-        },
-        RadiusLaw::Points(points) => RadiusLaw::Points(
-            points
-                .iter()
-                .enumerate()
-                .map(|(i, (s, r))| (*s, if set(i) { radius } else { *r }))
-                .collect(),
-        ),
-    }
-}
-
-/// Whether `run`, its edges end to end, closes on itself: no vertex of it
-/// ends one edge alone.
-fn closed_run(model: &Model, run: &[Shape]) -> bool {
-    let mut ends: Vec<(Shape, usize)> = Vec::new();
-    for edge in run {
-        let Ok(Some((a, b))) = ogeom::algo::edge_vertices(model, edge) else {
-            return false;
-        };
-        for vertex in [a, b] {
-            match ends.iter_mut().find(|(v, _)| v.is_same(&vertex)) {
-                Some((_, count)) => *count += 1,
-                None => ends.push((vertex, 1)),
-            }
-        }
-    }
-    !ends.is_empty() && ends.iter().all(|(_, count)| *count % 2 == 0)
-}
-
-/// Whether the round of `run` under `law` builds on `solid` reaching other
-/// geometry as `overflow` says, on a copy of `model`.
-fn law_builds(
-    model: &Model,
-    solid: &Shape,
-    run: &[Shape],
-    law: &ogeom::fillet::RadiusLaw,
-    overflow: Overflow,
-) -> bool {
-    let overflow = kernel_overflow(overflow);
-    fillet_edges_variable_overflow(&mut model.clone(), solid, run, law, overflow, tol()).is_ok()
-}
-
 /// The largest value the radius `at` of a variable fillet `op` builds at
 /// on `solid`, the others held, counted as [`kernel_api::SolidOp::law_radii`]
 /// counts them: the kernel's reading, confirmed by its builds of the whole
-/// law under every overflow behaviour. Under other options it holds where
-/// the law builds at it under them, and is `None` where it does not, the
-/// kernel reading no law under them. `None` too where every value short of
+/// law under the op's overflow options. `None` where every value short of
 /// the solid's diagonal builds, where none does, or for any other op.
 pub fn law_limit(model: &Model, solid: &Shape, op: &kernel_api::SolidOp, at: usize) -> Option<f64> {
     let kernel_api::SolidOp::Fillet {
@@ -503,20 +402,14 @@ pub fn law_limit(model: &Model, solid: &Shape, op: &kernel_api::SolidOp, at: usi
         crate::tess::guaranteed_bounds(model, solid).map(|(lo, hi)| (hi - lo).magnitude())?;
     let run = variable_run(&mut model.clone(), solid, variable, edges, *follow_tangent).ok()?;
     let law = radius_law(*radius, variable);
-    let sizing = BlendSizing::RoundLaw {
-        chain: &run,
-        law: &law,
-        size: LawSize::At(LawStation::Point(at)),
-    };
-    let limit = blend_limit(model, solid, &sizing, span, tol()).ok()?;
+    let limit = BlendRequest::new()
+        .chain(run, BlendSection::RoundLaw(law))
+        .overflow(kernel_overflow(*overflow))
+        .limit(model, solid, Vary::Law(LawStation::Point(at)), span, tol())
+        .ok()?;
     // A bound that builds leaves the radius free.
     limit.refused?;
-    let size = limit.size?;
-    (overflow.is_default() || {
-        let law = law_with(&law, at, size, closed_run(model, &run));
-        law_builds(model, solid, &run, &law, *overflow)
-    })
-    .then_some(size)
+    limit.size
 }
 
 /// `chain`'s edges as one run end to end, each the way the run goes: from
@@ -609,6 +502,19 @@ fn kernel_overflow(overflow: Overflow) -> ogeom::fillet::Overflow {
 
 /// The rounds of `edges` at `radius`, closed as `corner` says, reaching
 /// other geometry as `overflow` says.
+fn rounds(
+    edges: &[Shape],
+    radius: f64,
+    corner: ogeom::fillet::FilletCorner,
+    overflow: Overflow,
+) -> BlendRequest {
+    BlendRequest::new()
+        .round(edges.iter().cloned(), radius)
+        .round_corner(corner)
+        .overflow(kernel_overflow(overflow))
+}
+
+/// The rounds of `edges` at `radius` built on `solid`.
 fn round(
     model: &mut Model,
     solid: &Shape,
@@ -617,19 +523,26 @@ fn round(
     corner: ogeom::fillet::FilletCorner,
     overflow: Overflow,
 ) -> ogeom::core::OgeomResult<ogeom::algo::Built> {
-    fillet_edges_corner_overflow(
-        model,
-        solid,
-        edges,
-        radius,
-        corner,
-        kernel_overflow(overflow),
-        tol(),
-    )
+    rounds(edges, radius, corner, overflow).build(model, solid, tol())
 }
 
 /// The bevels `specs`, a vertex of three or more closed as `corner`
 /// says, reaching other geometry as `overflow` says.
+fn bevels(
+    specs: &[(Shape, Chamfer)],
+    corner: ogeom::fillet::ChamferCorner,
+    overflow: Overflow,
+) -> BlendRequest {
+    specs
+        .iter()
+        .fold(BlendRequest::new(), |request, (edge, spec)| {
+            request.edge(edge.clone(), spec.clone())
+        })
+        .chamfer_corner(corner)
+        .overflow(kernel_overflow(overflow))
+}
+
+/// The bevels `specs` built on `solid`.
 fn bevel(
     model: &mut Model,
     solid: &Shape,
@@ -637,14 +550,7 @@ fn bevel(
     corner: ogeom::fillet::ChamferCorner,
     overflow: Overflow,
 ) -> ogeom::core::OgeomResult<ogeom::algo::Built> {
-    chamfer_edges_overflow(
-        model,
-        solid,
-        specs,
-        corner,
-        kernel_overflow(overflow),
-        tol(),
-    )
+    bevels(specs, corner, overflow).build(model, solid, tol())
 }
 
 /// An automatic round of one edge too wide for a face beside it: each
@@ -669,18 +575,17 @@ fn auto_round(
     if on_face >= radius && on_other >= radius {
         return Ok(None);
     }
-    let built = fillet_edge_distances_overflow(
-        model,
-        solid,
-        edge,
-        &face,
+    let round = BlendSection::RoundDistances {
+        face,
         on_face,
         on_other,
-        ogeom::fillet::RoundProfile::Elliptical,
-        kernel_overflow(overflow),
-        tol(),
-    )
-    .map_err(|e| format!("fillet failed: {e}"))?;
+        profile: ogeom::fillet::RoundProfile::Elliptical,
+    };
+    let built = BlendRequest::new()
+        .edge(edge.clone(), round)
+        .overflow(kernel_overflow(overflow))
+        .build(model, solid, tol())
+        .map_err(|e| format!("fillet failed: {e}"))?;
     crate::naming::record(&built.history);
     Ok(Some(built.shape))
 }
@@ -688,12 +593,14 @@ fn auto_round(
 /// How far a round's contact goes on `face`, then on the edge's other
 /// face, before running off it.
 fn side_limits(model: &Model, solid: &Shape, edge: &Shape, face: &Shape) -> [Option<f64>; 2] {
-    let round = |on_face, on_other| BlendSizing::RoundDistances {
-        edge,
-        face,
-        on_face,
-        on_other,
-        profile: ogeom::fillet::RoundProfile::Elliptical,
+    let round = |on_face, on_other| {
+        let section = BlendSection::RoundDistances {
+            face: face.clone(),
+            on_face,
+            on_other,
+            profile: ogeom::fillet::RoundProfile::Elliptical,
+        };
+        BlendRequest::new().edge(edge.clone(), section)
     };
     sides_reach(model, solid, [round(1.0, SLIVER), round(SLIVER, 1.0)])
 }
@@ -715,11 +622,7 @@ fn chamfer_side_limits(
     sides_reach(
         model,
         solid,
-        legs.each_ref().map(|spec| BlendSizing::Chamfer {
-            edge,
-            spec,
-            corner: ogeom::fillet::ChamferCorner::Facet,
-        }),
+        legs.map(|spec| BlendRequest::new().edge(edge.clone(), spec)),
     )
 }
 
@@ -733,14 +636,15 @@ const SLIVER: f64 = 1e-5;
 /// distance kept at a sliver, so only its own face stops it. Read from the
 /// seats alone, building nothing. `None` where it runs on past the solid's
 /// size or the kernel cannot read it.
-fn sides_reach(model: &Model, solid: &Shape, sizings: [BlendSizing<'_>; 2]) -> [Option<f64>; 2] {
+fn sides_reach(model: &Model, solid: &Shape, sizings: [BlendRequest; 2]) -> [Option<f64>; 2] {
     let Some(span) =
         crate::tess::guaranteed_bounds(model, solid).map(|(lo, hi)| (hi - lo).magnitude())
     else {
         return [None, None];
     };
     sizings.map(|sizing| {
-        blend_seat(model, solid, &sizing, span, tol())
+        sizing
+            .seat(model, solid, Vary::Scale, span, tol())
             .ok()
             .flatten()
             .filter(|scale| *scale < span * (1.0 - 1e-9))
@@ -914,9 +818,8 @@ fn profile(profile: RoundProfile) -> ogeom::fillet::RoundProfile {
 /// meeting at a vertex, each edge of a failing group named with the
 /// group's reason. Then the largest share of the size at which the whole
 /// request builds, and each edge failing alone on its own: the share
-/// `largest` reads from the kernel, taken as it is where the kernel's own
-/// builds of the request confirmed it, else only where a build at it
-/// holds, and not told where the kernel cannot read it. The whole
+/// `largest` reads from the kernel, confirmed by its own builds of the
+/// request, and not told where the kernel cannot read it. The whole
 /// request's is the least of its failing edges' (alone, or together
 /// where none fails alone) where it builds there, and is read for the
 /// whole request only where it does not. Every try runs on its own copy
@@ -929,7 +832,7 @@ fn refusal(
     solid: &Shape,
     chain: &[Shape],
     refused: BlendRefusal,
-    largest: impl Fn(&Model, &[usize]) -> Option<Reading>,
+    largest: impl Fn(&Model, &[usize]) -> Option<Option<f64>>,
     build: impl Fn(&mut Model, &[usize], f64) -> ogeom::core::OgeomResult<()>,
 ) -> Result<Refusal, String> {
     let BlendRefusal {
@@ -987,10 +890,7 @@ fn refusal(
     }
     let sized = |picked: &[usize]| -> Result<Option<f64>, String> {
         match largest(model, picked) {
-            Some(Reading::Built(Some(share))) if share < 1.0 => Ok(Some(share)),
-            Some(Reading::Seated(Some(share))) if share < 1.0 => {
-                Ok(attempt(picked, share)?.is_none().then_some(share))
-            }
+            Some(Some(share)) if share < 1.0 => Ok(Some(share)),
             // None fits, the kernel cannot read it, or it reads that the
             // asked size builds, which it did not.
             _ => Ok(None),
@@ -1192,34 +1092,10 @@ fn failing_edge(
     }
 }
 
-/// The kernel's reading of the largest size a fillet or chamfer builds at,
-/// up to a bound.
-#[derive(Debug, Clone, Copy)]
-enum Reading {
-    /// Confirmed by the kernel's own builds of the request: every size it
-    /// probed up to this one builds, and one a ten-thousandth above it is
-    /// refused. `None` where none builds.
-    Built(Option<f64>),
-    /// Confirmed by the kernel's builds under every overflow behaviour,
-    /// where the request asks other options the kernel reads no limit
-    /// under (rolling-ball corners), which a build under them has to
-    /// confirm. `None` where none builds.
-    Seated(Option<f64>),
-}
-
-impl Reading {
-    /// The reading as a share of `size`.
-    fn per(self, size: f64) -> Self {
-        match self {
-            Reading::Built(read) => Reading::Built(read.map(|r| r / size)),
-            Reading::Seated(read) => Reading::Seated(read.map(|r| r / size)),
-        }
-    }
-}
-
 /// The largest radius up to `up_to` at which a round of `edges` closed as
-/// `corner` says and reaching other geometry as `overflow` says builds,
-/// read by the kernel; `None` where it cannot read it.
+/// `corner` says and reaching other geometry as `overflow` says builds:
+/// the kernel's reading, confirmed by its own builds of the request, the
+/// inner `None` where none builds. `None` where the kernel cannot read it.
 fn fillet_reading(
     model: &Model,
     solid: &Shape,
@@ -1227,30 +1103,18 @@ fn fillet_reading(
     corner: ogeom::fillet::FilletCorner,
     overflow: Overflow,
     up_to: f64,
-) -> Option<Reading> {
-    let (sizing, confirmed) = match corner {
-        ogeom::fillet::FilletCorner::Setback => (
-            BlendSizing::RoundsOverflow {
-                edges,
-                overflow: kernel_overflow(overflow),
-            },
-            true,
-        ),
-        _ => (BlendSizing::Rounds { edges, corner }, overflow.is_default()),
-    };
-    let limit = blend_limit(model, solid, &sizing, up_to, tol()).ok()?;
-    Some(if confirmed {
-        Reading::Built(limit.size)
-    } else {
-        Reading::Seated(limit.size)
-    })
+) -> Option<Option<f64>> {
+    // At a radius of one the reading's scale is the radius.
+    rounds(edges, 1.0, corner, overflow)
+        .largest(model, solid, Vary::Scale, up_to, tol())
+        .ok()
 }
 
 /// The largest share up to `up_to` of the bevels `specs` asks, each taken
 /// that share of the way, at which they build together closed as `corner`
 /// says and reaching other geometry as `overflow` says: the kernel's
-/// reading, confirmed by its builds of the whole request. `None` where the
-/// kernel cannot read it.
+/// reading, confirmed by its builds of the whole request, the inner `None`
+/// where none builds. `None` where the kernel cannot read it.
 fn chamfer_reading(
     model: &Model,
     solid: &Shape,
@@ -1258,19 +1122,15 @@ fn chamfer_reading(
     corner: ogeom::fillet::ChamferCorner,
     overflow: Overflow,
     up_to: f64,
-) -> Option<Reading> {
-    let (specs, per) = one_measure(model, solid, specs)?;
-    let sizing = BlendSizing::Chamfers {
-        specs: &specs,
-        corner,
-        overflow: kernel_overflow(overflow),
-    };
-    let limit = blend_limit(model, solid, &sizing, up_to * per, tol()).ok()?;
-    Some(Reading::Built(limit.size.map(|m| m / per)))
+) -> Option<Option<f64>> {
+    let specs = one_measure(model, solid, specs)?;
+    bevels(&specs, corner, overflow)
+        .largest(model, solid, Vary::Scale, up_to, tol())
+        .ok()
 }
 
 /// `specs` spelled so that one measure scales them all, as the kernel
-/// reads several bevels, with that measure at a share of one. Bevels of
+/// reads several bevels. Bevels of
 /// one spelling share it (the distance, or the scale of two distances);
 /// an automatic chamfer mixing equal bevels with bevels of two distances
 /// takes each equal one as two equal distances. `None` where the
@@ -1279,7 +1139,7 @@ fn one_measure(
     model: &Model,
     solid: &Shape,
     specs: &[(Shape, Chamfer)],
-) -> Option<(Vec<(Shape, Chamfer)>, f64)> {
+) -> Option<Vec<(Shape, Chamfer)>> {
     let measure = |spec: &Chamfer| match spec {
         Chamfer::Symmetric(d) => *d,
         Chamfer::Distances { .. } => 1.0,
@@ -1292,9 +1152,9 @@ fn one_measure(
         .iter()
         .all(|(_, spec)| same_kind(spec) && (measure(spec) - per).abs() <= per * 1e-12)
     {
-        return Some((specs.to_vec(), per));
+        return Some(specs.to_vec());
     }
-    let scaled = specs
+    specs
         .iter()
         .map(|(edge, spec)| {
             let spec = match spec {
@@ -1308,8 +1168,7 @@ fn one_measure(
             };
             Some((edge.clone(), spec))
         })
-        .collect::<Option<Vec<_>>>()?;
-    Some((scaled, 1.0))
+        .collect::<Option<Vec<_>>>()
 }
 
 /// The kernel's spelling of how a chamfer closes its corners.
@@ -1594,15 +1453,18 @@ pub fn chamfer(
         }
         Err(error) => error,
     };
-    // The facet's checked call names the specs a refusal concerns where
+    // The facet's checked build names the specs a refusal concerns where
     // the engine's own bevels refuse too; else the edges are tried apart.
     let blamed = match corner {
-        ChamferCorner::Facet if !matches!(error, ogeom::core::OgeomError::Cancelled) => {
-            chamfer_edges_checked(&mut model.clone(), solid, &specs, tol())
-                .err()
-                .map(|refused| refused.edges)
-                .unwrap_or_default()
-        }
+        ChamferCorner::Facet if !matches!(error, ogeom::core::OgeomError::Cancelled) => bevels(
+            &specs,
+            ogeom::fillet::ChamferCorner::Facet,
+            Overflow::default(),
+        )
+        .build_checked(&mut model.clone(), solid, tol())
+        .err()
+        .map(|refused| refused.edges)
+        .unwrap_or_default(),
         _ => Vec::new(),
     };
     Err(refusal(
@@ -1770,11 +1632,10 @@ pub fn size_limit(model: &Model, solid: &Shape, op: &kernel_api::SolidOp) -> Lim
 /// [`size_limit`]'s first size for an op of one size: the largest first
 /// size `op`, a fillet or chamfer of one size, builds at on `solid` (a
 /// fillet's radius, a chamfer's distance; with two distances, the first at
-/// their common scale): the kernel's reading, confirmed by its own builds of the request under its
-/// overflow options; a rolling-ball fillet under options other than the
-/// default is read under every behaviour and holds only where a build
-/// under its own holds there. `None` where every size short of the
-/// solid's diagonal builds, where none does, or for any other op.
+/// their common scale): the kernel's reading, confirmed by its own builds
+/// of the request under its overflow options. `None` where every size
+/// short of the solid's diagonal builds, where none does, or for any other
+/// op.
 fn largest_size(model: &Model, solid: &Shape, op: &kernel_api::SolidOp) -> Option<f64> {
     let span =
         crate::tess::guaranteed_bounds(model, solid).map(|(lo, hi)| (hi - lo).magnitude())?;
@@ -1791,16 +1652,9 @@ fn largest_size(model: &Model, solid: &Shape, op: &kernel_api::SolidOp) -> Optio
         } => {
             let chain = edge_chain(&mut model, solid, edges, *follow_tangent, "fillet").ok()?;
             let corner = kernel_corner(*corner);
-            match fillet_reading(&model, solid, &chain, corner, *overflow, span)? {
-                Reading::Built(read) => below_span(read?),
-                // Read with every behaviour on: it holds where a build
-                // under the asked ones does.
-                Reading::Seated(read) => {
-                    let read = read?;
-                    round(&mut model.clone(), solid, &chain, read, corner, *overflow).ok()?;
-                    below_span(read)
-                }
-            }
+            below_span(fillet_reading(
+                &model, solid, &chain, corner, *overflow, span,
+            )??)
         }
         kernel_api::SolidOp::Chamfer {
             spec,
@@ -1823,9 +1677,8 @@ fn largest_size(model: &Model, solid: &Shape, op: &kernel_api::SolidOp) -> Optio
             }
             let corner = kernel_chamfer_corner(*corner);
             let bound = span / first;
-            let (Reading::Built(share) | Reading::Seated(share)) =
-                chamfer_reading(&model, solid, &specs, corner, *overflow, bound)?;
-            below_span(share? * first)
+            let share = chamfer_reading(&model, solid, &specs, corner, *overflow, bound)??;
+            below_span(share * first)
         }
         _ => None,
     }

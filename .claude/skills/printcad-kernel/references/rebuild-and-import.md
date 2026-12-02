@@ -39,32 +39,30 @@ drag there. A slow reading (a round whose seat does not bracket its
 limit, tens of builds of the request) never holds the preview: it shows
 in under a second and the limit follows.
 
-**How a limit is read.** The kernel's readings (`blend_limit`, and the
-`largest_*` functions over it) are confirmed by its own builds of the
+**How a limit is read.** The kernel's readings (`BlendRequest::limit`,
+`largest` and `seat`) are confirmed by its own builds of the
 request: every size probed below builds and one 1e-4 above is refused.
-`dressup.rs` reads each under the op's own options: a fillet with setback
-corners `BlendSizing::RoundsOverflow` (the op's `Overflow`), with
-rolling-ball corners `BlendSizing::Rounds`; a chamfer of any number of
-edges `BlendSizing::Chamfers` (its corner and `Overflow`, every bevel
-built together, so bevels meeting along a ridge or over a face's far side
-count; `one_measure` spells an automatic chamfer's mixed bevels as two
-distances so one scale reads them); each radius of a variable fillet
-`law_limit` (`LawSize::At`; `SizeLimit::law` holds one `LawLimit` per
-radius under `SolidOp::law_limit_key`, the op with that radius left out,
-so a radius's limit holds while it alone is dragged; the chain cache
-keeps them by that key). Each reading is one exact answer; no halving
-search is left. What remains (ogeom-rs#1236): the kernel reads rolling-ball
-corners and radius laws under every overflow behaviour only, so under
-other options (`Reading::Seated`, `law_limit`, a variable fillet's "fits
-at %" note) the reading holds where one build under the op's options
-does there, and there is no limit or note where it does not. A refusal's
+`dressup.rs` reads each under the op's own options, each as the
+kernel's `BlendRequest` that builds it (`rounds`, `bevels`) read with
+`limit`, `largest` or `seat`: a fillet's rounds with its corner and
+`Overflow`; a chamfer of any number of edges with its corner and
+`Overflow`, every bevel built together, so bevels meeting along a ridge
+or over a face's far side count (`one_measure` spells an automatic
+chamfer's mixed bevels as two distances so one scale reads them); each
+radius of a variable fillet `law_limit` (`Vary::Law`; `SizeLimit::law`
+holds one `LawLimit` per radius under `SolidOp::law_limit_key`, the op
+with that radius left out, so a radius's limit holds while it alone is
+dragged; the chain cache keeps them by that key). Each reading is one
+exact answer, confirmed by the kernel's builds under the op's own
+options; no halving search is left. A refusal's
+A refusal's
 "X mm fits" is the same reading; the whole request's is the least of its
 failing edges' (alone, or together where none fails alone) confirmed by
 one build, read for the whole request only where that build fails, and
 not told where the kernel cannot read it. Each reading costs the kernel
 at least eight builds of the request (about twenty where the seat does
 not bracket the limit). Each face's own reach (`sides_reach`, for two
-distances and automatic sizes) is `blend_seat`, the seat alone with no
+distances and automatic sizes) is the request's `seat`, the seat alone with no
 builds (milliseconds: the corpus bracket's automatic round's limit went
 from about 20 s to 5 ms in a debug build); an automatic round reads it
 only once the plain round is refused, an automatic bevel on every build.

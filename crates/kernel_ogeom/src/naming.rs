@@ -719,24 +719,37 @@ pub(crate) fn tool_names(
         };
         naming::child(feature, end)
     };
-    let name_face = |f: &mut NamedFace| -> Vec<TopoName> {
-        if let Some((at, n)) = crate::ops::sweep::face_plane(model, &f.face)
-            && n.vector().cross(normal).magnitude() < 1e-3
-        {
-            return vec![end((at - origin).dot(normal), chord_of(model, &f.face))];
-        }
+    let swept_of = |face: &Shape| -> Vec<(usize, usize)> {
         let mut swept: Vec<(usize, usize)> = if histories.is_empty() {
             Vec::new()
         } else {
-            ancestors(&f.face, &histories)
+            ancestors(face, &histories)
                 .iter()
                 .filter_map(|shape| by_edge.get(&SameKey(shape.clone())).copied())
                 .collect()
         };
         swept.sort_unstable();
         swept.dedup();
+        swept
+    };
+    let faces = explore_unique(model, tool, ShapeType::Face).unwrap_or_default();
+    let traced: Vec<Vec<(usize, usize)>> = faces.iter().map(swept_of).collect();
+    // A segment the record traces to several faces (a helix's wall, turn
+    // after turn) names none of them by the record: the one holding the
+    // segment's middle takes its name below, the rest are named afresh.
+    let mut faces_of_segment: HashMap<(usize, usize), usize> = HashMap::new();
+    for segment in traced.iter().flatten() {
+        *faces_of_segment.entry(*segment).or_default() += 1;
+    }
+    let name_face = |f: &mut NamedFace, swept: &[(usize, usize)]| -> Vec<TopoName> {
+        if let Some((at, n)) = crate::ops::sweep::face_plane(model, &f.face)
+            && n.vector().cross(normal).magnitude() < 1e-3
+        {
+            return vec![end((at - origin).dot(normal), chord_of(model, &f.face))];
+        }
         let walls: Vec<TopoName> = swept
             .iter()
+            .filter(|segment| faces_of_segment.get(segment).copied() == Some(1))
             .filter_map(|&(w, s)| segments.get(w)?.get(s))
             .filter(|(_, at)| at.is_some())
             .map(|(name, _)| wall(*name))
@@ -760,14 +773,13 @@ pub(crate) fn tool_names(
                 .collect(),
         }
     };
-    let faces = explore_unique(model, tool, ShapeType::Face).unwrap_or_default();
     let mut map = NameMap {
         faces: Vec::with_capacity(faces.len()),
         index: HashMap::with_capacity(faces.len()),
     };
-    for face in faces {
+    for (face, swept) in faces.into_iter().zip(&traced) {
         let mut named = NamedFace::new(face.clone());
-        named.names = name_face(&mut named);
+        named.names = name_face(&mut named, swept);
         named.names.retain(|n| *n != 0);
         map.index.entry(SameKey(face)).or_insert(map.faces.len());
         map.faces.push(named);
