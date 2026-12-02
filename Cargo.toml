@@ -94,7 +94,7 @@ usvg = { version = "0.48", default-features = false }
 tiny-skia = "0.12"
 rustc-hash = "2.1"
 rayon = "1.12"
-ogeom = { git = "https://github.com/gilbertorconde/ogeom-rs", rev = "966d0dfa28ea94f771073583008b125c1543b791" }
+ogeom = { git = "https://github.com/gilbertorconde/ogeom-rs", rev = "cb9bfeefd03bde52705e1650894c7f64c2fe9092" }
 sixdof = { version = "0.2", features = ["magellan"] }
 mlua = { version = "0.12", features = ["lua54", "vendored", "serde"] }
 # Published for workbench packages under these names; `exhaustive` lets the

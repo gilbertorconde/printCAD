@@ -12,8 +12,14 @@
   has one (prisms, tapered prisms, revolutions, lofts, pipes) and
   by the segment's middle lying on the wall where it does not (helices,
   whose walls one segment makes turn after turn, spline segments, a pipe
-  through further sections, whose wall is one face, ogeom-rs#1441); a
-  loft's walls take the first section's names; a pipe's segment sweeps
+  through further sections with holes, ogeom-rs#1453, whose far end is
+  then named afresh down a curved path); a loft's walls take the first
+  section's names, as do a pipe's through further sections (a wall per
+  side where every section has as many sides and the strips hold the
+  tolerance, else one wall round the loop bearing every side's name; a
+  tapering section down a line into a tangent arc is refused,
+  ogeom-rs#1454, and round a sharp corner the solid is unsound,
+  ogeom-rs#1451); a pipe's segment sweeps
   a piece of wall per leg, a ruled loft's one per run between sections,
   numbered in the order the kernel built them (`naming::Walls::Along`;
   an extended corner whose angle changes is built of other pieces,
