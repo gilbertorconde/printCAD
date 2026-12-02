@@ -679,7 +679,7 @@ pub enum BodyEdit {
 /// How the print layout lies a part on the bed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrintOn {
-    /// On its largest flat face with nothing below it, as the layout finds.
+    /// On the largest face it stands steady on, as the layout finds.
     Auto,
     /// Unturned, as modelled, its lowest point on the bed.
     AsModelled,

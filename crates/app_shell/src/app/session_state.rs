@@ -343,6 +343,8 @@ pub(crate) struct HostTools {
     pub print_layout_shown: bool,
     /// The print layout shown while its task is open.
     pub print_layout: Option<crate::app::print_layout::ShownLayout>,
+    /// The kernel's rests for the meshes this tab's layouts laid out.
+    pub print_rests: std::cell::RefCell<doc_render::print_layout::RestCache>,
 }
 
 /// Bodies the kernel worker and the tab's threads are working on.

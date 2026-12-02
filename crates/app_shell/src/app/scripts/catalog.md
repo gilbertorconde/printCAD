@@ -1094,8 +1094,8 @@ Nothing moves: the layout is where export (`file.export{layout = true}`) and
 the slicer put the copies. `transform` is the rigid row-major 4×4 matrix from
 the body's own frame to the bed; `min` and `max` are the copy's bounds there.
 
-A part rests on its largest flat face that has the whole part on one side;
-among faces of nearly that area, the one leaving it lowest. Parts too wide for
+A part rests on the largest face it stands steady on, its centre of mass over
+what it stands on; among those of one area, the one leaving it lowest. Parts too wide for
 the bed go on a plate of their own and are named in `too_big`; plates after
 the first lie beside it along X.
 

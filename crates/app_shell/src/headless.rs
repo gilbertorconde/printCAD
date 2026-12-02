@@ -511,6 +511,8 @@ impl Headless {
                         &self.document,
                         &parts,
                         &LayoutSettings::of(&settings::PrintingSettings::default()),
+                        &kernel_ogeom::QUERIES,
+                        &mut doc_render::print_layout::RestCache::default(),
                     )
                 });
                 let folder = draft.per_body.then(|| path.clone());
