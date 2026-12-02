@@ -77,9 +77,12 @@
   picks the kernel resolves through `EdgeSelection::Picked`.
 - "Through all" derives its length from the base solid's bounding box.
   Up to face (`ExtrudeTermination::UpToFace`, the base's face nearest the
-  pick), to first and to last trim a long prism by the half-space of the
-  target face's whole surface, pushed out by the offset along an offset
-  surface, so flat and curved targets alike stop exactly on the face.
+  pick), to first and to last trim a long prism by the half-space of a
+  flat target's plane; a curved target is the kernel's prism up to faces
+  (`make_prism_until_tapered`) on a natural face of its whole surface,
+  pushed out by the offset along an offset surface, so it stops exactly on
+  the surface. Up to shape is the same kernel call on the picked faces,
+  tapered or not; every face of these tools is named from its history.
 - Helix: the height + turns + growth mode sends `SweepKind::Helix` its
   turns and growth per turn (in place of the cone angle); at height 0 it
   is a flat spiral. A subtractive helix with "keep inside" is

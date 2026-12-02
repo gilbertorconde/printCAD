@@ -4,11 +4,12 @@
 //! Terminations: blind prisms, through-all lengths derived from the base
 //! bounding box, and stops on a plane, on a face of the base (picked, or
 //! the first or last a ray from the profile meets) or on a face of another
-//! shape (a face borrowed from another body), each a long prism
-//! trimmed by the half-space of the target's surface: a plane's, or a
-//! curved face's whole surface, so a prism stops exactly on a cylinder, a
-//! sphere or a spline. A stop on several faces is the kernel's prism up to
-//! faces, each line ending on the first face it meets as trimmed; the first
+//! shape (a face borrowed from another body). A plane stop is a long prism
+//! trimmed by the plane's half-space; a curved face stops the kernel's
+//! prism up to faces on its whole surface, so a prism stops exactly on a
+//! cylinder, a sphere or a spline. A stop on several faces is the kernel's
+//! prism up to faces, each line ending on the first face it meets as
+//! trimmed, tapered or not; the first
 //! or last face a ray or a turn meets is found exactly on the faces. A
 //! revolution stops on a flat face whose plane holds its axis, turning
 //! exactly as far as that plane.
@@ -19,7 +20,7 @@ use ogeom::algo::{
 };
 use ogeom::geom::{CircleCurve, Curve, LineCurve, PlaneSurface, SurfaceGeometry, Transformable};
 use ogeom::math::{Axis, Circle, Direction, Frame, Plane, Point, Transform};
-use ogeom::offset::{make_prism_until, make_revolution_until};
+use ogeom::offset::{make_prism_until_tapered, make_revolution_until};
 use ogeom::topo::{Model, NodeData, Shape};
 
 use super::{fuse_all, tol};
@@ -405,11 +406,9 @@ fn extrude_one_side(
                 },
                 None => None,
             };
-            match (base, target) {
-                (Some(base), Some(face)) => {
-                    up_to_face(model, built, base, dir, &face, *offset, taper_deg)
-                }
-                _ => {
+            match target {
+                Some(face) => up_to_face(model, built, dir, &face, *offset, taper_deg),
+                None => {
                     let plane_normal = Direction::new(vector(normal), tol())
                         .map_err(|_| "target face normal is (near) zero".to_string())?;
                     let plane_point = at + plane_normal.vector() * *offset;
@@ -428,7 +427,7 @@ fn extrude_one_side(
             })?;
             match hit.plane {
                 Some((p, n)) => up_to_plane(model, built, dir, p, n, taper_deg),
-                None => up_to_face(model, built, base, dir, &hit.face, 0.0, taper_deg),
+                None => up_to_face(model, built, dir, &hit.face, 0.0, taper_deg),
             }
         }
         ExtrudeTermination::UpToShape { faces, offset } => {
@@ -436,7 +435,7 @@ fn extrude_one_side(
                 "an up-to-shape extrusion needs existing material to stop at".to_string()
             })?;
             let stops = base_stop_faces(model, base, faces)?;
-            up_to_shape(model, built, Some(base), dir, stops, *offset, taper_deg)
+            up_to_shape(model, built, dir, stops, *offset, taper_deg)
         }
         ExtrudeTermination::UpToShapeOf {
             faces,
@@ -469,7 +468,7 @@ fn extrude_one_side(
                     stops.push((face, at));
                 }
             }
-            up_to_shape(model, built, base, dir, stops, *offset, taper_deg)
+            up_to_shape(model, built, dir, stops, *offset, taper_deg)
         }
         ExtrudeTermination::UpToFaceOf {
             shape,
@@ -489,7 +488,7 @@ fn extrude_one_side(
                     at.x, at.y, at.z
                 )
             })?;
-            up_to_face(model, built, &other, dir, &face, *offset, taper_deg)
+            up_to_face(model, built, dir, &face, *offset, taper_deg)
         }
     }
 }
@@ -518,12 +517,10 @@ fn base_stop_faces(
 
 /// A prism from the profile in which every line of the sweep ends on the
 /// first of `stops` it meets, as the faces are trimmed, `offset` past it
-/// along the sweep: the kernel's prism up to faces, one per region of the
-/// profile.
+/// along the sweep, its walls leaning by `taper_deg`.
 fn up_to_shape(
     model: &mut Model,
     built: &BuiltProfile,
-    base: Option<&Shape>,
     dir: Direction,
     stops: Vec<(Shape, Point)>,
     offset: f64,
@@ -532,110 +529,34 @@ fn up_to_shape(
     if stops.is_empty() {
         return Err("pick the faces the extrusion stops at".into());
     }
-    if taper_deg.abs() > 1e-12 {
-        return tapered_up_to_shape(model, built, base, dir, stops, offset, taper_deg);
-    }
     let limits: Vec<Shape> = stops.into_iter().map(|(face, _)| face).collect();
-    let mut parts = Vec::with_capacity(built.faces.len());
-    for face in &built.faces {
-        let part = make_prism_until(model, face, dir, &limits, offset, tol())
-            .map(kept)
-            .map_err(|e| format!("stopping the sweep at the stop faces failed: {e}"))?;
-        parts.push(part);
-    }
-    fuse_all(model, parts)
+    prism_until(model, built, dir, &limits, offset, taper_deg)
+        .map_err(|e| format!("stopping the sweep at the stop faces failed: {e}"))
 }
 
-/// [`up_to_shape`] with a taper, which the kernel's prism up to faces does
-/// not take: a tapered prism long enough to pass every stop (and the base
-/// solid, when there is one), less each face's shadow (the face swept on
-/// along the sweep), kept where it starts at the profile.
-fn tapered_up_to_shape(
+/// The kernel's prism up to faces, one per region of the profile, its
+/// walls leaning by `taper_deg`: every line of the sweep ends on the
+/// first of `limits` it meets, `offset` past it along the sweep.
+fn prism_until(
     model: &mut Model,
     built: &BuiltProfile,
-    base: Option<&Shape>,
     dir: Direction,
-    stops: Vec<(Shape, Point)>,
+    limits: &[Shape],
     offset: f64,
     taper_deg: f64,
 ) -> Result<Shape, String> {
-    let centroid = profile::profile_centroid(model, built)?;
-    let mut reach = 0.0f64;
-    for shape in base.into_iter().chain(stops.iter().map(|(face, _)| face)) {
-        reach = reach.max(through_all_length(model, shape, centroid, dir)?);
+    if taper_deg.abs() >= 89.9 {
+        return Err("taper angle must be below 90 degrees".into());
     }
-    let reach = reach + offset.abs();
-    let mut tool = prism_solid(model, built, dir, reach, taper_deg)?;
-    for (face, at) in &stops {
-        // A flat face the sweep runs along stops none of it.
-        if face_plane(model, face).is_some_and(|(_, n)| n.dot(dir).abs() <= 1e-9) {
-            continue;
-        }
-        let ahead = tess::guaranteed_bounds(model, face).is_some_and(|(lo, hi)| {
-            [lo.x, hi.x].iter().any(|&x| {
-                [lo.y, hi.y].iter().any(|&y| {
-                    [lo.z, hi.z]
-                        .iter()
-                        .any(|&z| (Point::new(x, y, z) - centroid).dot(dir.vector()) > 1e-6)
-                })
-            })
-        });
-        if !ahead {
-            return Err(format!(
-                "the stop face at ({:.1}, {:.1}, {:.1}) lies behind the profile",
-                at.x, at.y, at.z
-            ));
-        }
-        let mut stop = ogeom::algo::copied(model, face)
+    let taper = taper_deg.to_radians();
+    let mut parts = Vec::with_capacity(built.faces.len());
+    for face in &built.faces {
+        let part = make_prism_until_tapered(model, face, dir, taper, limits, offset, tol())
             .map(kept)
-            .map_err(|e| format!("copying a stop face failed: {e}"))?;
-        if offset != 0.0 {
-            let shift = Transform::translation(dir.vector() * offset);
-            stop = ogeom::algo::transformed(model, &stop, shift)
-                .map(kept)
-                .map_err(|e| format!("moving a stop face by its offset failed: {e}"))?;
-        }
-        let shadow = make_prism(model, &stop, dir.vector() * (2.0 * reach), tol())
-            .map(kept)
-            .map_err(|e| format!("sweeping a stop face on failed: {e}"))?;
-        tool = ogeom::boolean::cut(model, &tool, &shadow, tol())
-            .map(kept)
-            .map_err(|e| format!("stopping the sweep at a stop face failed: {e}"))?;
-        tool = super::normalized(model, tool);
+            .map_err(|e| e.to_string())?;
+        parts.push(part);
     }
-    starting_at_profile(model, tool, centroid, dir)
-}
-
-/// The pieces of `trimmed` the profile starts: a curved stop can leave a
-/// long prism coming back out beyond it.
-fn starting_at_profile(
-    model: &mut Model,
-    trimmed: Shape,
-    centroid: Point,
-    dir: Direction,
-) -> Result<Shape, String> {
-    let trimmed = super::normalized(model, trimmed);
-    let starting: Vec<Shape> = super::solids_of(model, &trimmed)
-        .into_iter()
-        .filter(|piece| {
-            tess::guaranteed_bounds(model, piece).is_some_and(|(lo, hi)| {
-                // The piece's nearest corner along the sweep: at the profile
-                // for a piece the profile starts.
-                let mut nearest = f64::MAX;
-                for &x in &[lo.x, hi.x] {
-                    for &y in &[lo.y, hi.y] {
-                        for &z in &[lo.z, hi.z] {
-                            nearest =
-                                nearest.min((Point::new(x, y, z) - centroid).dot(dir.vector()));
-                        }
-                    }
-                }
-                nearest <= 1e-3
-            })
-        })
-        .collect();
-    super::wrap_pieces(model, starting)
-        .map_err(|_| "the sweep does not reach the target face".to_string())
+    fuse_all(model, parts)
 }
 
 fn up_to_plane(
@@ -695,7 +616,7 @@ pub(crate) fn face_at(
 }
 
 /// A face's whole surface, where the face sits, as a face of its own:
-/// what a half-space needs to trim by the surface beyond the face's edges.
+/// a limit that stops the sweep on the surface beyond the face's edges.
 /// `offset` pushes it out along the face's outward normal.
 fn whole_surface(model: &mut Model, face: &Shape, offset: f64) -> Result<Shape, String> {
     let node = model
@@ -733,14 +654,12 @@ fn whole_surface(model: &mut Model, face: &Shape, offset: f64) -> Result<Shape, 
         .shape)
 }
 
-/// A prism from the profile stopped on `face`'s surface: long enough to
-/// pass it, trimmed by the surface's half-space on the profile's side, and
-/// kept only where it starts at the profile (a curved surface can let the
-/// long prism back out beyond it).
+/// A prism from the profile stopped on `face`'s surface: a plane's, or a
+/// curved face's whole surface, each line of the sweep ending where it
+/// first meets it.
 fn up_to_face(
     model: &mut Model,
     built: &BuiltProfile,
-    base: &Shape,
     dir: Direction,
     face: &Shape,
     offset: f64,
@@ -756,17 +675,9 @@ fn up_to_face(
         let point = point + outward.vector() * offset;
         return up_to_plane(model, built, dir, point, outward, taper_deg);
     }
-    let centroid = profile::profile_centroid(model, built)?;
-    let reach = through_all_length(model, base, centroid, dir)? + offset.abs();
-    let long_prism = prism_solid(model, built, dir, reach, taper_deg)?;
     let surface = whole_surface(model, face, offset)?;
-    let half = ogeom::algo::make_half_space(model, &surface, centroid, tol())
-        .map_err(|e| format!("the target surface's half-space: {e}"))?
-        .shape;
-    let trimmed = ogeom::boolean::common(model, &long_prism, &half, tol())
-        .map(kept)
-        .map_err(|e| format!("trimming the sweep at the target face failed: {e}"))?;
-    starting_at_profile(model, trimmed, centroid, dir)
+    prism_until(model, built, dir, &[surface], 0.0, taper_deg)
+        .map_err(|e| format!("stopping the sweep at the target face failed: {e}"))
 }
 
 /// Keep only the material on `keep_point`'s side of the plane.
