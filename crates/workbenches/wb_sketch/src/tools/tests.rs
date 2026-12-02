@@ -2400,14 +2400,13 @@ fn selected_rectangle(sketch: &mut Sketch) -> HashSet<Uuid> {
         .collect()
 }
 
-/// The offset tool alone, and with the kernel offsetting closed chains:
-/// a rectangle's copies come out the same either way.
-const KERNELS: [Option<&'static dyn kernel_api::KernelQueries>; 2] =
-    [None, Some(&kernel_ogeom::QUERIES)];
+/// The kernel the offset tool copies chains of lines and arcs with.
+const KERNEL: Option<&'static dyn kernel_api::KernelQueries> = Some(&kernel_ogeom::QUERIES);
 
 #[test]
 fn an_offset_outward_can_round_its_corners() {
-    for kernel in KERNELS {
+    {
+        let kernel = KERNEL;
         let (mut sketch, mut state) = fresh();
         let selected = selected_rectangle(&mut sketch);
         let w = With {
@@ -2437,7 +2436,8 @@ fn an_offset_outward_can_round_its_corners() {
 
 #[test]
 fn an_inward_offset_does_not_round_its_corners() {
-    for kernel in KERNELS {
+    {
+        let kernel = KERNEL;
         let (mut sketch, mut state) = fresh();
         let selected = selected_rectangle(&mut sketch);
         let w = With {
@@ -2451,7 +2451,8 @@ fn an_inward_offset_does_not_round_its_corners() {
 
 #[test]
 fn an_offset_to_both_sides_replacing_the_original() {
-    for kernel in KERNELS {
+    {
+        let kernel = KERNEL;
         let (mut sketch, mut state) = fresh();
         let selected = selected_rectangle(&mut sketch);
         let w = With {
@@ -2481,7 +2482,8 @@ fn an_offset_to_both_sides_replacing_the_original() {
 
 #[test]
 fn a_linked_offset_follows_its_dimension() {
-    for kernel in KERNELS {
+    {
+        let kernel = KERNEL;
         let (mut sketch, mut state) = fresh();
         let selected = selected_rectangle(&mut sketch);
         for g in sketch.geometry.clone() {
@@ -2556,7 +2558,7 @@ fn a_closed_offset_that_closes_a_neck_splits_into_two_loops() {
     let (mut sketch, mut state) = fresh();
     let selected = selected_neck(&mut sketch);
     let w = With {
-        kernel: KERNELS[1],
+        kernel: KERNEL,
         ..With::new(
             &offset_params(|p| {
                 p.offset_distance = 1.5;
@@ -2596,43 +2598,146 @@ fn a_closed_offset_that_closes_a_neck_splits_into_two_loops() {
 }
 
 /// A sharp corner between a line and an arc, where the copies part: the
-/// kernel meets only straight sides there, and the copy is worked out as
-/// it is without one.
+/// side's copy and the arc's run on to where they meet.
 #[test]
-fn a_sharp_offset_past_an_arc_corner_is_the_same_with_the_kernel() {
-    let copy = |kernel| {
-        let (mut sketch, mut state) = fresh();
-        let [a, b, c, d] =
-            [(0.0, 0.0), (10.0, 0.0), (10.0, 5.0), (0.0, 5.0)].map(|(x, y)| pt(&mut sketch, x, y));
-        let centre = pt(&mut sketch, 5.0, 0.0);
-        let radius = (25.0f64 + 25.0).sqrt();
-        let selected: HashSet<Uuid> = [
-            line_between(&mut sketch, a, b),
-            line_between(&mut sketch, b, c),
-            sketch.add_geometry(GeometryElement::Arc(Arc::new(centre, c, d, radius))),
-            line_between(&mut sketch, d, a),
-        ]
-        .into_iter()
-        .collect();
-        let w = With {
-            kernel,
-            ..With::new(&offset_params(|_| ()), &selected, 0.5)
-        };
-        let fx = w.click(&mut state, &mut sketch, "sketch.offset", (5.0, -3.0));
-        assert!(fx.changed, "{:?}", fx.log);
-        let mut at: Vec<(i64, i64)> = all_points(&sketch)
-            .into_iter()
-            .map(|p| {
-                (
-                    (p.position.x * 1e6).round() as i64,
-                    (p.position.y * 1e6).round() as i64,
-                )
-            })
-            .collect();
-        at.sort_unstable();
-        (lines(&sketch), arcs(&sketch), at)
+fn a_sharp_offset_past_an_arc_corner_runs_both_on_to_their_meeting() {
+    let (mut sketch, mut state) = fresh();
+    let [a, b, c, d] =
+        [(0.0, 0.0), (10.0, 0.0), (10.0, 5.0), (0.0, 5.0)].map(|(x, y)| pt(&mut sketch, x, y));
+    let centre = pt(&mut sketch, 5.0, 0.0);
+    let radius = (25.0f64 + 25.0).sqrt();
+    let selected: HashSet<Uuid> = [
+        line_between(&mut sketch, a, b),
+        line_between(&mut sketch, b, c),
+        sketch.add_geometry(GeometryElement::Arc(Arc::new(centre, c, d, radius))),
+        line_between(&mut sketch, d, a),
+    ]
+    .into_iter()
+    .collect();
+    let w = With {
+        kernel: KERNEL,
+        ..With::new(&offset_params(|_| ()), &selected, 0.5)
     };
-    assert_eq!(copy(KERNELS[0]), copy(KERNELS[1]));
+    let fx = w.click(&mut state, &mut sketch, "sketch.offset", (5.0, -3.0));
+    assert!(fx.changed, "{:?}", fx.log);
+    assert_eq!((lines(&sketch), arcs(&sketch)), (6, 2), "no joins");
+    // The side x = 11 meets the arc's copy, radius √50 + 1 about (5, 0).
+    let y = ((radius + 1.0).powi(2) - 36.0).sqrt();
+    assert!(has_point(&sketch, 11.0, y) && has_point(&sketch, -1.0, y));
+    assert!(has_point(&sketch, 11.0, -1.0) && has_point(&sketch, -1.0, -1.0));
+}
+
+/// An open L, (0, 0) to (10, 0) to (10, 8), its lines selected.
+fn selected_l(sketch: &mut Sketch) -> HashSet<Uuid> {
+    let [a, b, c] = [(0.0, 0.0), (10.0, 0.0), (10.0, 8.0)].map(|(x, y)| pt(sketch, x, y));
+    [line_between(sketch, a, b), line_between(sketch, b, c)]
+        .into_iter()
+        .collect()
+}
+
+/// An open chain copies to the click's side only: inside the L's turn
+/// the copies meet sharp, their ends square off the L's.
+#[test]
+fn an_open_chain_copies_to_the_side_of_the_click() {
+    let (mut sketch, mut state) = fresh();
+    let selected = selected_l(&mut sketch);
+    let w = With {
+        kernel: KERNEL,
+        ..With::new(
+            &offset_params(|p| {
+                p.offset_distance = 2.0;
+                p.offset_linked = true;
+            }),
+            &selected,
+            0.5,
+        )
+    };
+    let fx = w.click(&mut state, &mut sketch, "sketch.offset", (6.0, 3.0));
+    assert!(fx.changed, "{:?}", fx.log);
+    assert_eq!(lines(&sketch), 4);
+    for (x, y) in [(0.0, 2.0), (8.0, 2.0), (8.0, 8.0)] {
+        assert!(has_point(&sketch, x, y), "no point at ({x}, {y})");
+    }
+    let pairs = sketch.constraints.iter().find_map(|c| match &c.kind {
+        ConstraintKind::Offset { pairs, .. } => Some(pairs.len()),
+        _ => None,
+    });
+    assert_eq!(pairs, Some(2));
+    converged(&mut sketch);
+}
+
+/// Outside the L's turn, round: a quarter arc about the corner closes
+/// the gap, tangent to both copies.
+#[test]
+fn an_open_chain_rounds_the_corner_it_parts_at() {
+    let (mut sketch, mut state) = fresh();
+    let selected = selected_l(&mut sketch);
+    let w = With {
+        kernel: KERNEL,
+        ..With::new(
+            &offset_params(|p| {
+                p.offset_distance = 2.0;
+                p.offset_round = true;
+            }),
+            &selected,
+            0.5,
+        )
+    };
+    let fx = w.click(&mut state, &mut sketch, "sketch.offset", (5.0, -3.0));
+    assert!(fx.changed, "{:?}", fx.log);
+    assert_eq!((lines(&sketch), arcs(&sketch)), (4, 1));
+    for (x, y) in [(0.0, -2.0), (10.0, -2.0), (12.0, 0.0), (12.0, 8.0)] {
+        assert!(has_point(&sketch, x, y), "no point at ({x}, {y})");
+    }
+    let tangents = sketch
+        .constraints
+        .iter()
+        .filter(|c| matches!(c.kind, ConstraintKind::Tangent { .. }))
+        .count();
+    assert_eq!(tangents, 2);
+    converged(&mut sketch);
+}
+
+/// A neck whose walls line up across it, shrunk past half its height:
+/// two loops, each block's square 1.5 in, every copy held to its
+/// original.
+#[test]
+fn a_neck_whose_walls_line_up_shrinks_into_two_squares() {
+    let (mut sketch, mut state) = fresh();
+    let corners = [
+        (0.0, 0.0),
+        (10.0, 0.0),
+        (10.0, 4.0),
+        (14.0, 4.0),
+        (14.0, 0.0),
+        (24.0, 0.0),
+        (24.0, 10.0),
+        (14.0, 10.0),
+        (14.0, 6.0),
+        (10.0, 6.0),
+        (10.0, 10.0),
+        (0.0, 10.0),
+    ];
+    let ids: Vec<Uuid> = corners
+        .iter()
+        .map(|&(x, y)| pt(&mut sketch, x, y))
+        .collect();
+    let selected: HashSet<Uuid> = (0..ids.len())
+        .map(|k| line_between(&mut sketch, ids[k], ids[(k + 1) % ids.len()]))
+        .collect();
+    let w = With {
+        kernel: KERNEL,
+        ..With::new(&offset_params(|p| p.offset_distance = 1.5), &selected, 0.5)
+    };
+    let fx = w.click(&mut state, &mut sketch, "sketch.offset", (5.0, 5.0));
+    assert!(fx.changed, "{:?}", fx.log);
+    // Each square's side toward the neck is two copies on one line, one
+    // of each neck wall's side beyond the neck.
+    assert_eq!(lines(&sketch), 12 + 12);
+    for (x, y) in [(1.5, 1.5), (8.5, 8.5), (15.5, 1.5), (22.5, 8.5)] {
+        assert!(has_point(&sketch, x, y), "no corner at ({x}, {y})");
+    }
+    assert_eq!(crate::profile::extract_wires(&sketch).unwrap().len(), 3);
 }
 
 /// Distance from `p` to the ellipse of radii `a` and `b/a = 0.5` about the
