@@ -13,7 +13,7 @@ use std::path::Path;
 
 use kernel_api::{
     ImportReport, ImportedBody, ImportedModel, KernelError, KernelResult, LengthUnit,
-    MeshSolidResult, TessellationSettings, TriMesh,
+    MeshSolidResult, PointMatch, TessellationSettings, TriMesh,
 };
 use ogeom::algo::{
     MeshSolid, MeshSolidOptions, refine_solid, single_precision_quantum, solid_from_mesh,
@@ -249,7 +249,24 @@ fn scene_pieces(meshes: Vec<ogeom::io::ImportedMesh>, stem: &str, srgb: bool) ->
 /// The render mesh of a triangle mesh: every triangle flat-shaded and
 /// welded to its neighbours where their normals agree within the crease
 /// angle, the outline where they do not, and at the mesh's own holes.
+/// Corners at one spot (`SAME_POINT`) are one, and a triangle too thin to
+/// have a normal is left out.
 pub fn display_mesh(tri: &Triangulation, paint: &Paint) -> TriMesh {
+    drawn(tri, paint, crate::mesh_intake::SAME_POINT, false)
+}
+
+/// The render mesh of a mesh history's answer: as [`display_mesh`], but
+/// every triangle the kernel made is kept, slivers too, and only corners
+/// at the very same coordinates are one (`HISTORY_POINT`), so a mesh the
+/// kernel left whole (a repair that crosses itself nowhere) stays whole
+/// once drawn, saved or exported.
+pub(crate) fn history_mesh(tri: &Triangulation) -> TriMesh {
+    drawn(tri, &Paint::None, crate::mesh_intake::HISTORY_POINT, true)
+}
+
+/// The render mesh of `tri`, corners joined by `weld`; `slivers` keeps a
+/// triangle with no normal, drawn with none.
+fn drawn(tri: &Triangulation, paint: &Paint, weld: PointMatch, slivers: bool) -> TriMesh {
     let mut mesh = TriMesh::default();
     let mut vertex_face = Vec::with_capacity(tri.triangles.len() * 3);
     let mut face_normals = Vec::with_capacity(tri.triangles.len());
@@ -258,10 +275,13 @@ pub fn display_mesh(tri: &Triangulation, paint: &Paint) -> TriMesh {
         let [a, b, c] = t.map(|i| tri.positions[i as usize]);
         let n = (b - a).cross(c - a);
         let len = n.magnitude();
-        if len <= 1e-12 {
+        let n = if len > 1e-12 {
+            [(n.x / len) as f32, (n.y / len) as f32, (n.z / len) as f32]
+        } else if slivers {
+            [0.0; 3]
+        } else {
             continue;
-        }
-        let n = [(n.x / len) as f32, (n.y / len) as f32, (n.z / len) as f32];
+        };
         let face = face_normals.len() as u32;
         face_normals.push(n);
         let base = mesh.positions.len() as u32;
@@ -286,8 +306,9 @@ pub fn display_mesh(tri: &Triangulation, paint: &Paint) -> TriMesh {
         &vertex_face,
         &face_normals,
         CREASE_DEG.to_radians().cos(),
+        weld,
     );
-    mesh.edges = crease_outline(&mesh);
+    mesh.edges = crease_outline(&mesh, weld);
     if !coloured {
         mesh.colors.clear();
     }
@@ -297,10 +318,10 @@ pub fn display_mesh(tri: &Triangulation, paint: &Paint) -> TriMesh {
 /// The edges only one welded triangle uses, each drawn once: at a crease
 /// the two sides keep their own vertices, so the same edge comes back from
 /// each side, and one copy is enough. The sides' corners are matched as
-/// the weld matched them (`SAME_POINT`), which kept
-/// them apart only for their normals.
-fn crease_outline(mesh: &TriMesh) -> Vec<u32> {
-    let key = |i: u32| crate::mesh_intake::SAME_POINT.key(mesh.positions[i as usize]);
+/// the weld matched them (`weld`), which kept them apart only for their
+/// normals.
+fn crease_outline(mesh: &TriMesh, weld: PointMatch) -> Vec<u32> {
+    let key = |i: u32| weld.key(mesh.positions[i as usize]);
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
     for pair in tess::extract_boundary_edges(&mesh.indices)

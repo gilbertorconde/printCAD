@@ -44,7 +44,7 @@ pub(crate) fn build(start: &TriMesh, ops: &[MeshOp]) -> KernelResult<MeshChainAn
             }
         }
     }
-    answer.mesh = crate::mesh::display_mesh(&mesh.to_triangulation(), &crate::mesh::Paint::None);
+    answer.mesh = crate::mesh::history_mesh(&mesh.to_triangulation());
     let at = source_positions(&mesh, &sources);
     answer.sources = answer
         .mesh

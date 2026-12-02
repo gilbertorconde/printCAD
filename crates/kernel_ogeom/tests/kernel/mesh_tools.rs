@@ -413,41 +413,65 @@ fn overlapping_cubes_repair_into_their_union() {
     assert!((volume - 1875.0).abs() < 1e-6);
 }
 
+/// A cube of side `size` and its copy turned by `turn` radians about a
+/// slanted axis through their shared corner.
+fn cube_and_turned_copy(size: f32, turn: f32) -> TriMesh {
+    let axis = [0.267_261_24_f32, 0.534_522_5, 0.801_783_7];
+    let (s, c) = turn.sin_cos();
+    let rotate = |p: [f32; 3]| -> [f32; 3] {
+        let d = axis[0] * p[0] + axis[1] * p[1] + axis[2] * p[2];
+        let x = [
+            axis[1] * p[2] - axis[2] * p[1],
+            axis[2] * p[0] - axis[0] * p[2],
+            axis[0] * p[1] - axis[1] * p[0],
+        ];
+        std::array::from_fn(|k| p[k] * c + x[k] * s + axis[k] * d * (1.0 - c))
+    };
+    let mut both = cube([0.0; 3], [size; 3]);
+    let other = cube([0.0; 3], [size; 3]);
+    let base = both.positions.len() as u32;
+    both.indices.extend(other.indices.iter().map(|i| i + base));
+    both.positions
+        .extend(other.positions.into_iter().map(rotate));
+    both
+}
+
+/// The turn of the `step`th case of the turned-copy family.
+fn turn_of(step: u16) -> f32 {
+    0.0007 * f32::from(step) + 0.00001
+}
+
 /// A cube and its copy turned a little about a slanted axis through
 /// their shared corner cross in slivers whose new corners no `f32` holds;
 /// resolved in double precision and then rounded, these turns cross
-/// again. The repaired mesh, kept in single precision, is closed and
-/// crosses itself nowhere.
+/// again, and the smallest turns leave slivers thinner than any weld
+/// grid. The history's output, kept in single precision with every
+/// triangle and corner the repair made, is closed and crosses itself
+/// nowhere, at a 10 mm cube and at a 0.01 mm one.
 #[test]
 fn a_cube_and_its_turned_copy_repair_into_a_mesh_whole_in_single_precision() {
-    let axis = [0.267_261_24_f32, 0.534_522_5, 0.801_783_7];
-    for step in [37_u16, 323, 394] {
-        let turn = 0.0007 * f32::from(step) + 0.00001;
-        let (s, c) = turn.sin_cos();
-        let rotate = |p: [f32; 3]| -> [f32; 3] {
-            let d = axis[0] * p[0] + axis[1] * p[1] + axis[2] * p[2];
-            let x = [
-                axis[1] * p[2] - axis[2] * p[1],
-                axis[2] * p[0] - axis[0] * p[2],
-                axis[0] * p[1] - axis[1] * p[0],
-            ];
-            std::array::from_fn(|k| p[k] * c + x[k] * s + axis[k] * d * (1.0 - c))
-        };
-        let mut both = cube([0.0; 3], [10.0; 3]);
-        let other = cube([0.0; 3], [10.0; 3]);
-        let base = both.positions.len() as u32;
-        both.indices.extend(other.indices.iter().map(|i| i + base));
-        both.positions
-            .extend(other.positions.into_iter().map(rotate));
+    for (size, step) in [
+        (10.0, 1_u16),
+        (10.0, 2),
+        (10.0, 3),
+        (10.0, 37),
+        (10.0, 323),
+        (10.0, 394),
+        (0.01, 1),
+        (0.01, 5),
+    ] {
+        let turn = turn_of(step);
+        let both = cube_and_turned_copy(size, turn);
         assert!(!QUERIES.self_intersections(&both).unwrap().is_empty());
         let answer = built(&both, MeshOp::RepairIntersections);
-        assert_eq!(edges(&answer.mesh).1, 0, "closed at turn {turn}");
+        assert_eq!(edges(&answer.mesh).1, 0, "closed at {size} mm, turn {turn}");
         assert!(
             QUERIES.self_intersections(&answer.mesh).unwrap().is_empty(),
-            "crosses at turn {turn}"
+            "crosses at {size} mm, turn {turn}"
         );
+        let cube = f64::from(size).powi(3);
         let v = volume(&answer.mesh);
-        assert!(v > 1000.0 && v < 2000.0, "{v} at turn {turn}");
+        assert!(v > cube && v < 2.0 * cube, "{v} at {size} mm, turn {turn}");
     }
 }
 

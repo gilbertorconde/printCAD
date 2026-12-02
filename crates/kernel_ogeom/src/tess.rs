@@ -387,7 +387,13 @@ fn mesh_faces(
         let threshold = f64::from(detail.weld_angle_threshold_deg.max(0.0))
             .to_radians()
             .cos() as f32;
-        weld_vertices(&mut mesh, &vertex_face, &face_normals, threshold);
+        weld_vertices(
+            &mut mesh,
+            &vertex_face,
+            &face_normals,
+            threshold,
+            crate::mesh_intake::SAME_POINT,
+        );
     }
 
     // The outline is the kernel's own edges, each drawn to the chord the
@@ -701,7 +707,7 @@ pub(crate) fn face_surface(model: &Model, face: &Shape, facing: [f32; 3]) -> Fac
     }
 }
 
-/// Merge vertices at one point (the crate's `SAME_POINT`) whose colors match exactly and whose owning
+/// Merge vertices at one point (by `weld`) whose colors match exactly and whose owning
 /// faces' normals agree within the angle threshold; vertex normals average
 /// across the merged set so smooth surfaces shade smoothly while hard CAD
 /// edges stay crisp. Returns the old→new index remap.
@@ -710,13 +716,14 @@ pub fn weld_vertices(
     vertex_face: &[u32],
     face_normals: &[[f32; 3]],
     angle_cos_threshold: f32,
+    weld: kernel_api::PointMatch,
 ) -> Vec<u32> {
     let old_vertex_count = mesh.positions.len();
     if mesh.colors.len() != old_vertex_count {
         mesh.colors.resize(old_vertex_count, WHITE);
     }
 
-    let key_of = |p: &[f32; 3]| crate::mesh_intake::SAME_POINT.key(*p);
+    let key_of = |p: &[f32; 3]| weld.key(*p);
 
     struct BucketEntry {
         canonical_index: u32,
@@ -854,7 +861,13 @@ mod tests {
         let vertex_face = [0u32, 0, 0, 1];
         let face_normals = [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0]];
         let threshold = 30f32.to_radians().cos();
-        let remap = weld_vertices(&mut mesh, &vertex_face, &face_normals, threshold);
+        let remap = weld_vertices(
+            &mut mesh,
+            &vertex_face,
+            &face_normals,
+            threshold,
+            crate::mesh_intake::SAME_POINT,
+        );
         assert_eq!(remap[1], remap[2], "same-face duplicates weld");
         assert_ne!(remap[1], remap[3], "hard edge stays split");
         assert_eq!(mesh.positions.len(), 3);
