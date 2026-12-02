@@ -904,10 +904,11 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                     .map_err(&err)?;
                 let built = building.take();
                 // Its walls are named after the first section's segments
-                // they were lofted from, as the kernel's record says.
+                // they were lofted from, a ruled loft's run after run, and
+                // its ends after the kernel's roles, as its record says.
                 tool_names = Some(match sections.first() {
                     Some(first) if !*closed => {
-                        naming::tool_names(&model, &tool, tag, first, &built, naming::Walls::One)
+                        naming::tool_names(&model, &tool, tag, first, &built, naming::Walls::Along)
                     }
                     _ => tool_names_fresh(&model, &tool, tag),
                 });

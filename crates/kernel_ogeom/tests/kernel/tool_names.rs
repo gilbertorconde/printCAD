@@ -450,8 +450,42 @@ fn cases() -> Vec<(&'static str, Vec<SolidOp>)> {
             op: BooleanOp::NewSolid,
         }],
     ));
+    kinds.push((
+        "ruled loft of three",
+        ruled_loft(&[(0.0, 20.0), (10.0, 12.0), (20.0, 16.0)]),
+    ));
+    kinds.push((
+        "ruled loft of circles",
+        vec![SolidOp::Loft {
+            sections: [(0.0, 10.0), (10.0, 6.0), (20.0, 8.0)]
+                .map(|(z, r)| Profile {
+                    plane: plane(z),
+                    wires: vec![circle([0.0, 0.0], r)],
+                })
+                .to_vec(),
+            ruled: true,
+            closed: false,
+            op: BooleanOp::NewSolid,
+        }],
+    ));
     kinds.extend(pipes());
     kinds
+}
+
+/// A ruled loft through squares centred on the Z axis, each `(z, width)`.
+fn ruled_loft(sections: &[(f64, f64)]) -> Vec<SolidOp> {
+    vec![SolidOp::Loft {
+        sections: sections
+            .iter()
+            .map(|&(z, w)| Profile {
+                plane: plane(z),
+                wires: vec![rect(-w / 2.0, -w / 2.0, w, w)],
+            })
+            .collect(),
+        ruled: true,
+        closed: false,
+        op: BooleanOp::NewSolid,
+    }]
 }
 
 /// The plane a pipe's path is drawn on: X across, Z up.
@@ -994,4 +1028,68 @@ fn a_pipe_through_a_section_names_its_walls_and_ends() {
         got.sort_unstable();
         assert_eq!(got, want, "{what}");
     }
+}
+
+/// A ruled loft's walls are named after the first section's sides, run
+/// after run between its sections (the first run's wall the side's name,
+/// the second's that name's child 1), and its ends after the kernel's
+/// start and end, so a section that grows, shrinks or moves names every
+/// face alike: the face bearing each name faces about as it did and
+/// stands on the same run.
+#[test]
+fn a_ruled_lofts_walls_keep_their_names_when_a_section_changes() {
+    let feature = 1007;
+    let side = |i: u8| naming::child(feature, &naming::name_of(&[i]).to_le_bytes());
+    let mut want: Vec<TopoName> = (1..=4u8)
+        .flat_map(|i| [side(i), naming::child(side(i), &1u32.to_le_bytes())])
+        .chain([&b"start"[..], b"end"].map(|end| naming::child(feature, end)))
+        .collect();
+    want.sort_unstable();
+    let base = [(0.0, 20.0), (10.0, 12.0), (20.0, 16.0)];
+    let edits: [(&str, [(f64, f64); 3]); 4] = [
+        ("middle wider", [(0.0, 20.0), (10.0, 18.0), (20.0, 16.0)]),
+        ("middle raised", [(0.0, 20.0), (14.0, 12.0), (20.0, 16.0)]),
+        ("top narrower", [(0.0, 20.0), (10.0, 12.0), (24.0, 6.0)]),
+        ("first narrower", [(0.0, 14.0), (10.0, 12.0), (20.0, 16.0)]),
+    ];
+    // Which run a face stands on: below the middle section or above it.
+    let run = |at: &[i64; 3], sections: &[(f64, f64)]| at[2] as f64 / 10.0 > sections[1].0;
+    let alike =
+        |a: &[i64; 3], b: &[i64; 3]| a.iter().zip(b).map(|(a, b)| a * b).sum::<i64>() > 5000;
+    let before = measured(&ruled_loft(&base));
+    let mut got: Vec<TopoName> = before.iter().map(|(_, _, n)| *n).collect();
+    got.sort_unstable();
+    assert_eq!(got, want, "the loft's names");
+    // A section of one closed edge is traced alike.
+    let circles = cases()
+        .into_iter()
+        .find(|(case, _)| *case == "ruled loft of circles")
+        .unwrap()
+        .1;
+    let round = naming::child(feature, &naming::name_of(b"circle").to_le_bytes());
+    let mut want: Vec<TopoName> = [round, naming::child(round, &1u32.to_le_bytes())]
+        .into_iter()
+        .chain([&b"start"[..], b"end"].map(|end| naming::child(feature, end)))
+        .collect();
+    want.sort_unstable();
+    let mut got: Vec<TopoName> = faces(&circles).into_iter().map(|(_, n)| n).collect();
+    got.sort_unstable();
+    assert_eq!(got, want, "the circles' names");
+    let mut wrong = Vec::new();
+    for (edit, sections) in edits {
+        let after = measured(&ruled_loft(&sections));
+        for (at, facing, name) in &before {
+            let kept = after.iter().any(|(a, f, n)| {
+                n == name && alike(f, facing) && run(a, &sections) == run(at, &base)
+            });
+            if !kept {
+                wrong.push(format!("{edit}: {name:016x} facing {facing:?} at {at:?}"));
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "walls named otherwise:\n{}",
+        wrong.join("\n")
+    );
 }
