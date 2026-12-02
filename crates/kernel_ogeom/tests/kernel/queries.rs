@@ -684,6 +684,132 @@ fn points_moved_off_a_reference_fit_back_onto_it() {
     }
 }
 
+/// Points exactly on part of a ball, turned and moved by a known motion,
+/// fit back onto its exact face below any meshing's chord: the residual
+/// at rounding and the centre back where it was.
+#[test]
+fn points_on_a_ball_fit_back_onto_its_exact_face() {
+    use kernel_api::{DistanceTarget, PrimitiveKind, RegisterRequest};
+    let solid = super::common::chain(&[super::common::primitive(PrimitiveKind::Sphere {
+        radius: 10.0,
+        angle1_deg: -90.0,
+        angle2_deg: 90.0,
+        angle3_deg: 360.0,
+    })]);
+    // A patch on one side, so no symmetry of the sampling evens out a
+    // chord's error.
+    let mut points: Vec<[f64; 3]> = Vec::new();
+    for i in 0..12 {
+        for k in 0..20 {
+            let lat = (-20.0 + 6.0 * f64::from(i)).to_radians();
+            let lon = (7.0 * f64::from(k) + 1.3 * f64::from(i)).to_radians();
+            points.push([
+                10.0 * lat.cos() * lon.cos(),
+                10.0 * lat.cos() * lon.sin(),
+                10.0 * lat.sin(),
+            ]);
+        }
+    }
+    let (c, s) = (0.3f64.cos(), 0.3f64.sin());
+    let shift = [2.0, -1.0, 0.5];
+    let moved: Vec<[f64; 3]> = points
+        .iter()
+        .map(|p| {
+            [
+                c * p[0] - s * p[1] + shift[0],
+                s * p[0] + c * p[1] + shift[1],
+                p[2] + shift[2],
+            ]
+        })
+        .collect();
+    let fit = QUERIES
+        .register(
+            DistanceTarget::Shape(&solid.brep_blob),
+            &RegisterRequest {
+                points: moved,
+                ..RegisterRequest::default()
+            },
+        )
+        .expect("register");
+    let m = fit.transform;
+    let centre: [f64; 3] = std::array::from_fn(|r| {
+        m[r][0] * shift[0] + m[r][1] * shift[1] + m[r][2] * shift[2] + m[r][3]
+    });
+    assert!(fit.rms < 1e-9, "rms {}", fit.rms);
+    assert!(
+        centre.iter().all(|c| c.abs() < 1e-9),
+        "centre at {centre:?}"
+    );
+    assert_eq!(fit.free.len(), 3, "a ball turns every way");
+}
+
+/// Points exactly on a cylinder's round wall and caps, turned and moved by
+/// a known motion, fit back onto the solid's faces below any meshing's
+/// chord: the motion recovered to a nanometre, up to a turn about the
+/// axis.
+#[test]
+#[ignore = "kernel: icp_onto_shape's median cutoff drops the caps once the wall fits exactly (ogeom-rs#1430)"]
+fn points_on_a_round_solid_fit_back_onto_its_exact_faces() {
+    use kernel_api::{DistanceTarget, PrimitiveKind, RegisterRequest};
+    let solid = super::common::chain(&[super::common::primitive(PrimitiveKind::Cylinder {
+        radius: 10.0,
+        height: 30.0,
+        angle_deg: 360.0,
+    })]);
+    // Rings round the wall, a ring on each cap, and the caps' middles
+    // (the wall alone could turn about its axis and slide along it).
+    let mut points: Vec<[f64; 3]> = Vec::new();
+    for ring in 0..6 {
+        for k in 0..24 {
+            let a = (f64::from(k) + 0.25 * f64::from(ring)) / 24.0 * std::f64::consts::TAU;
+            points.push([10.0 * a.cos(), 10.0 * a.sin(), 2.0 + 5.0 * f64::from(ring)]);
+        }
+    }
+    for z in [0.0, 30.0] {
+        for k in 0..12 {
+            let a = f64::from(k) / 12.0 * std::f64::consts::TAU;
+            points.push([6.0 * a.cos(), 6.0 * a.sin(), z]);
+        }
+        points.push([0.0, 0.0, z]);
+        points.push([8.0, 0.0, z]);
+    }
+    let (c, s) = (0.2f64.cos(), 0.2f64.sin());
+    let moved: Vec<[f64; 3]> = points
+        .iter()
+        .map(|p| {
+            [
+                c * p[0] - s * p[2] + 1.5,
+                p[1] - 0.75,
+                s * p[0] + c * p[2] + 0.5,
+            ]
+        })
+        .collect();
+    let fit = QUERIES
+        .register(
+            DistanceTarget::Shape(&solid.brep_blob),
+            &RegisterRequest {
+                points: moved.clone(),
+                ..RegisterRequest::default()
+            },
+        )
+        .expect("register");
+    // The solid turns freely about its own axis: each point comes back
+    // to its height and its distance from the axis.
+    let m = fit.transform;
+    let worst = points
+        .iter()
+        .zip(&moved)
+        .map(|(p, q)| {
+            let b: [f64; 3] =
+                std::array::from_fn(|r| m[r][0] * q[0] + m[r][1] * q[1] + m[r][2] * q[2] + m[r][3]);
+            let round = |v: [f64; 3]| v[0].hypot(v[1]);
+            (b[2] - p[2]).abs().max((round(b) - round(*p)).abs())
+        })
+        .fold(0.0, f64::max);
+    assert!(fit.rms < 1e-9, "rms {}", fit.rms);
+    assert!(worst < 1e-9, "off by {worst}");
+}
+
 /// A plate reads its thickness through its face and its length across
 /// it, as a solid and as its triangles; past the reach, unmeasured.
 #[test]

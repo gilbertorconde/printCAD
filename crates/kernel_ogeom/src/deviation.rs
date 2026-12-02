@@ -1,11 +1,10 @@
 //! Signed distances from measured points to a reference surface, and the
 //! rigid motion that fits them onto it: the surface a mesh's own triangles,
-//! or a solid's own faces, measured exactly. The fit runs on a solid meshed
-//! finely enough that the meshing is far below what is measured.
+//! or a solid's own faces, measured exactly.
 
 use kernel_api::{
-    DistanceRequest, DistanceTarget, FreeMotion, KernelError, KernelResult, LinearDeflectionMode,
-    RegisterRequest, Registration, TessellationSettings, ThicknessRequest, TriMesh,
+    DistanceRequest, DistanceTarget, FreeMotion, KernelError, KernelResult, RegisterRequest,
+    Registration, ThicknessRequest, TriMesh,
 };
 use ogeom::algo::distance::{self, DistanceOptions};
 use ogeom::algo::register::{self, Icp, Starts};
@@ -16,10 +15,6 @@ use ogeom::mesh::Bvh;
 use crate::convert::{array, point, vector};
 use crate::mesh_intake::{self, Degenerate, Weld};
 use crate::tess;
-
-/// A solid is meshed to a chord of this share of its bounding box's
-/// summed extents (0.01 mm on a 100 mm cube).
-const SHAPE_CHORD_SHARE: f32 = 0.01;
 
 /// The signed distance of each point to `target`, `NaN` where nothing lies
 /// within the request's reach.
@@ -49,8 +44,8 @@ pub(crate) fn signed_distance(
                 .map(|c| c.map(|c| c.distance))
                 .collect()
         }
-        DistanceTarget::Mesh(_) => {
-            let index = target_index(target)?;
+        DistanceTarget::Mesh(mesh) => {
+            let index = mesh_index(mesh)?;
             distance::to_mesh(&index, &points, normals, &options)
                 .map_err(failed)?
                 .into_iter()
@@ -93,13 +88,22 @@ const SEARCH_SAMPLES: usize = 2_000;
 /// And as the fit refined from its answer works on.
 const FIT_SAMPLES: usize = 60_000;
 
+/// What a fit runs on: a solid's exact faces, or a mesh's triangles.
+enum Onto {
+    Shape(Box<(ogeom::topo::Model, ogeom::topo::Shape)>),
+    Mesh(Bvh),
+}
+
 /// The rigid motion bringing the request's points best onto `target`.
 pub(crate) fn register(
     target: DistanceTarget<'_>,
     request: &RegisterRequest,
 ) -> KernelResult<Registration> {
     let failed = |e: ogeom::core::OgeomError| KernelError::InvalidInput(e.to_string());
-    let index = target_index(target)?;
+    let onto = match target {
+        DistanceTarget::Shape(blob) => Onto::Shape(Box::new(tess::read_blob(blob)?)),
+        DistanceTarget::Mesh(mesh) => Onto::Mesh(mesh_index(mesh)?),
+    };
     let points = points_of(&request.points);
     let normals = normals_of(&request.normals);
     let normals = (normals.len() == points.len()).then_some(normals.as_slice());
@@ -112,16 +116,18 @@ pub(crate) fn register(
         ..Icp::default()
     };
     let run = |starts: Starts, sample: usize| {
-        register::icp(
-            &points,
-            normals,
-            &index,
-            &Icp {
-                starts,
-                sample,
-                ..base.clone()
-            },
-        )
+        let opts = Icp {
+            starts,
+            sample,
+            ..base.clone()
+        };
+        match &onto {
+            Onto::Shape(target) => {
+                let (model, shape) = &**target;
+                register::icp_onto_shape(&points, normals, model, shape, &opts, tess::tolerances())
+            }
+            Onto::Mesh(index) => register::icp(&points, normals, index, &opts),
+        }
         .map_err(failed)
     };
     let start = if request.search {
@@ -188,8 +194,8 @@ pub(crate) fn thickness(
             thickness::thickness_of_shape(&model, &shape, &points, &normals, &options)
                 .map_err(failed)?
         }
-        DistanceTarget::Mesh(_) => {
-            let index = target_index(target)?;
+        DistanceTarget::Mesh(mesh) => {
+            let index = mesh_index(mesh)?;
             thickness::thickness(&index, &points, &normals, &options).map_err(failed)?
         }
     };
@@ -204,22 +210,8 @@ fn normals_of(normals: &[[f64; 3]]) -> Vec<Vector> {
     normals.iter().map(vector).collect()
 }
 
-/// `target`'s triangles, a solid meshed finely first, indexed for
-/// nearest-point queries: what the fit and a mesh's distances run on.
-fn target_index(target: DistanceTarget<'_>) -> KernelResult<Bvh> {
-    let meshed;
-    let mesh = match target {
-        DistanceTarget::Mesh(mesh) => mesh,
-        DistanceTarget::Shape(blob) => {
-            let detail = TessellationSettings {
-                linear_deflection_mode: LinearDeflectionMode::BboxScaled,
-                mesh_deviation: SHAPE_CHORD_SHARE,
-                ..TessellationSettings::default()
-            };
-            meshed = tess::tessellate_blob(blob, &[], &detail)?;
-            &meshed
-        }
-    };
+/// `mesh`'s triangles indexed for nearest-point queries.
+fn mesh_index(mesh: &TriMesh) -> KernelResult<Bvh> {
     Bvh::build(&crate::mesh_intake::welded(mesh)?)
         .map_err(|e| KernelError::InvalidInput(e.to_string()))
 }
