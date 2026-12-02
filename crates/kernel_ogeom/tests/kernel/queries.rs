@@ -1665,6 +1665,42 @@ fn a_tangent_chain_stops_at_a_slight_kink() {
     assert_eq!(chain, [bottom_side]);
 }
 
+/// An edge where a round meets a flat face tangentially has no crease
+/// anywhere, so it never fades: on NIST's CTC 1 part the floor edge of a
+/// round along y = 115 meets the next round's floor edge at a right angle,
+/// and its chain stops there.
+#[test]
+#[ignore = "kernel: tangent_chain_with tests fading on every edge of the solid up front, too slow for a click (ogeom-rs#1421)"]
+fn a_tangent_chain_stops_where_two_smooth_edges_turn_a_corner() {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data/nist_ctc_01_asme1_ap242-e1.stp");
+    let model = kernel_ogeom::OgeomKernel::new()
+        .import_step(&path, &kernel_api::TessellationSettings::default())
+        .expect("the part imports");
+    let body = &model.bodies[0];
+    let mesh = &body.mesh;
+    let along_floor = |e: u32| {
+        let mut points = mesh
+            .edges
+            .chunks(2)
+            .zip(&mesh.edge_ids)
+            .filter(|(_, id)| **id == e)
+            .flat_map(|(pair, _)| pair.iter().map(|&i| mesh.positions[i as usize]))
+            .peekable();
+        points.peek().is_some()
+            && points.all(|p| {
+                (p[1] - 115.0).abs() < 1e-3
+                    && (p[2] + 50.0).abs() < 1e-3
+                    && (-400.001..=-239.999).contains(&p[0])
+            })
+    };
+    let start = (0..mesh.edge_curves.len() as u32)
+        .find(|e| along_floor(*e))
+        .expect("the round's floor edge");
+    let chain = QUERIES.tangent_chain(&body.brep_blob, start).unwrap();
+    assert_eq!(chain, [start]);
+}
+
 /// The drawn mesh carries each edge's exact curve: the rounded box's arcs
 /// are circles of their radius a quarter turn long, its sides lines of
 /// their length, where the drawn arcs' chords fall short.
