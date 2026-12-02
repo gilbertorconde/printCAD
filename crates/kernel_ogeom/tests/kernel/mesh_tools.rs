@@ -413,6 +413,44 @@ fn overlapping_cubes_repair_into_their_union() {
     assert!((volume - 1875.0).abs() < 1e-6);
 }
 
+/// A cube and its copy turned a little about a slanted axis through
+/// their shared corner cross in slivers whose new corners no `f32` holds;
+/// resolved in double precision and then rounded, these turns cross
+/// again. The repaired mesh, kept in single precision, is closed and
+/// crosses itself nowhere.
+#[test]
+fn a_cube_and_its_turned_copy_repair_into_a_mesh_whole_in_single_precision() {
+    let axis = [0.267_261_24_f32, 0.534_522_5, 0.801_783_7];
+    for step in [37_u16, 323, 394] {
+        let turn = 0.0007 * f32::from(step) + 0.00001;
+        let (s, c) = turn.sin_cos();
+        let rotate = |p: [f32; 3]| -> [f32; 3] {
+            let d = axis[0] * p[0] + axis[1] * p[1] + axis[2] * p[2];
+            let x = [
+                axis[1] * p[2] - axis[2] * p[1],
+                axis[2] * p[0] - axis[0] * p[2],
+                axis[0] * p[1] - axis[1] * p[0],
+            ];
+            std::array::from_fn(|k| p[k] * c + x[k] * s + axis[k] * d * (1.0 - c))
+        };
+        let mut both = cube([0.0; 3], [10.0; 3]);
+        let other = cube([0.0; 3], [10.0; 3]);
+        let base = both.positions.len() as u32;
+        both.indices.extend(other.indices.iter().map(|i| i + base));
+        both.positions
+            .extend(other.positions.into_iter().map(rotate));
+        assert!(!QUERIES.self_intersections(&both).unwrap().is_empty());
+        let answer = built(&both, MeshOp::RepairIntersections);
+        assert_eq!(edges(&answer.mesh).1, 0, "closed at turn {turn}");
+        assert!(
+            QUERIES.self_intersections(&answer.mesh).unwrap().is_empty(),
+            "crosses at turn {turn}"
+        );
+        let v = volume(&answer.mesh);
+        assert!(v > 1000.0 && v < 2000.0, "{v} at turn {turn}");
+    }
+}
+
 /// A mesh that does not cross itself is left as it is by a repair, and an
 /// open one that does is refused with what to do first.
 #[test]
