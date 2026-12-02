@@ -5,23 +5,17 @@
 use kernel_api::{PathLayout, PatternPath, PatternStep, SolidOp};
 use ogeom::topo::{Model, Shape};
 
+use super::tol;
 use crate::profile::SegmentCurve;
 
 /// A row-major affine transform.
 pub type Mat4 = [[f64; 4]; 4];
-
-/// Samples a path is walked through, beside its stations, to carry an
-/// aligned copy's turn along it without twisting.
-const TRANSPORT_SAMPLES: u32 = 256;
 
 /// The most occurrences one path step makes.
 const MAX_ALONG: u32 = 10_000;
 
 /// A turn, as a row-major 3 × 3 matrix.
 type Turn = [[f64; 3]; 3];
-
-/// Where a station stands, and how the path has turned on the way there.
-type Place = ([f64; 3], Turn);
 
 const NO_TURN: Turn = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
@@ -146,9 +140,14 @@ fn along(
     solid: Option<&Shape>,
     layout: &PathLayout,
 ) -> Result<Vec<Mat4>, String> {
-    let (curves, placement): (Vec<SegmentCurve>, Option<ogeom::math::Transform>) =
+    let (curves, placement, shape): (Vec<SegmentCurve>, Option<ogeom::math::Transform>, Shape) =
         match &layout.path {
-            PatternPath::Wire { plane, wire } => (crate::profile::wire_curves(plane, wire)?, None),
+            PatternPath::Wire { plane, wire } => {
+                let shape = crate::profile::build_wire_edges(model, plane, wire, false)
+                    .map_err(|e| format!("the pattern's path: {e}"))?
+                    .wire;
+                (crate::profile::wire_curves(plane, wire)?, None, shape)
+            }
             PatternPath::Edge(probe) => {
                 let solid = solid.ok_or("a pattern along an edge needs a solid to find it on")?;
                 let edge = crate::probe::edge_near(
@@ -163,7 +162,13 @@ fn along(
                 .map_err(|e| format!("the pattern's path: {e}"))?;
                 let (curve, placement) =
                     crate::queries::edge_curve(model, &edge).map_err(|e| e.to_string())?;
-                (vec![curve], Some(placement))
+                // Walked as its curve runs, as the stations are.
+                let edge = if edge.orientation() == ogeom::topo::Orientation::Reversed {
+                    edge.reversed()
+                } else {
+                    edge
+                };
+                (vec![curve], Some(placement), edge)
             }
         };
     let frames = |at: &[f64]| {
@@ -171,49 +176,43 @@ fn along(
     };
     let whole = frames(&[])?;
     let walked = stations(whole.length, whole.closed, layout.count, layout.spacing)?;
-    // Walked from the start, every place a station or a sample, so a turn
-    // carried from one to the next stays small.
-    let mut asked: Vec<(f64, Option<usize>)> = walked
+    let on_path: Vec<f64> = walked
         .iter()
-        .enumerate()
-        .map(|(k, &w)| (w, Some(k)))
+        .map(|w| if layout.reversed { 1.0 - w } else { *w })
         .collect();
-    if layout.align {
-        asked.extend(
-            (0..=TRANSPORT_SAMPLES).map(|i| (f64::from(i) / f64::from(TRANSPORT_SAMPLES), None)),
-        );
-    }
-    asked.sort_by(|a, b| a.0.total_cmp(&b.0).then(b.1.is_some().cmp(&a.1.is_some())));
-    let on_path: Vec<f64> = asked
+    let points: Vec<[f64; 3]> = frames(&on_path)?.frames.iter().map(|f| f.point).collect();
+    // An aligned copy turns as the path's rotation-minimizing frame turns
+    // from the first station to its own, the frame a pipe along the path
+    // carries. Walked from the end, every tangent and binormal flips and
+    // the turn between two frames stays the same.
+    let turns: Vec<Turn> = if layout.align {
+        let found = ogeom::algo::rotation_minimizing_frames(model, &shape, &on_path, None, tol())
+            .map_err(|e| format!("the frames along the pattern's path: {e}"))?
+            .frames;
+        let axes = |f: &ogeom::algo::CurveFrame| -> Turn {
+            let t = f.tangent.vector();
+            let n = f.normal.vector();
+            let b = f.binormal();
+            [[t.x, n.x, b.x], [t.y, n.y, b.y], [t.z, n.z, b.z]]
+        };
+        let first = axes(&found[0]);
+        found
+            .iter()
+            .map(|f| {
+                let own = axes(f);
+                std::array::from_fn(|i| {
+                    std::array::from_fn(|j| (0..3).map(|k| own[i][k] * first[j][k]).sum())
+                })
+            })
+            .collect()
+    } else {
+        vec![NO_TURN; points.len()]
+    };
+    let start = points[0];
+    Ok(points[1..]
         .iter()
-        .map(|(w, _)| if layout.reversed { 1.0 - w } else { *w })
-        .collect();
-    let found = frames(&on_path)?.frames;
-    let sign = if layout.reversed { -1.0 } else { 1.0 };
-    let mut places: Vec<Option<Place>> = vec![None; walked.len()];
-    let mut turn = NO_TURN;
-    let mut last: Option<[f64; 3]> = None;
-    for ((_, station), frame) in asked.iter().zip(&found) {
-        let tangent = frame.tangent.map(|c| c * sign);
-        if let Some(before) = last {
-            turn = mul3(&arc(before, tangent), &turn);
-        }
-        last = Some(tangent);
-        if let Some(k) = station
-            && places[*k].is_none()
-        {
-            places[*k] = Some((frame.point, turn));
-        }
-    }
-    let places: Vec<Place> = places
-        .into_iter()
-        .map(|p| p.ok_or_else(|| "a station of the path was not reached".to_string()))
-        .collect::<Result<_, _>>()?;
-    let (start, _) = places[0];
-    Ok(places[1..]
-        .iter()
+        .zip(&turns[1..])
         .map(|(point, r)| {
-            let r = if layout.align { *r } else { NO_TURN };
             // Moved from the first station to its own, turned about it.
             let mut m = IDENTITY;
             for i in 0..3 {
@@ -225,50 +224,8 @@ fn along(
         .collect())
 }
 
-/// The shortest turn taking unit `a` to unit `b`.
-fn arc(a: [f64; 3], b: [f64; 3]) -> Turn {
-    let v = cross(a, b);
-    let c = dot(a, b);
-    if c <= -1.0 + 1e-12 {
-        // Turned right round: a half turn about any line square to `a`.
-        let helper = if a[0].abs() < 0.9 {
-            [1.0, 0.0, 0.0]
-        } else {
-            [0.0, 1.0, 0.0]
-        };
-        let n = cross(a, helper);
-        let len = dot(n, n).sqrt();
-        let n = n.map(|x| x / len);
-        return std::array::from_fn(|i| {
-            std::array::from_fn(|j| 2.0 * n[i] * n[j] - if i == j { 1.0 } else { 0.0 })
-        });
-    }
-    let k = 1.0 / (1.0 + c);
-    let skew = [[0.0, -v[2], v[1]], [v[2], 0.0, -v[0]], [-v[1], v[0], 0.0]];
-    let skew2 = mul3(&skew, &skew);
-    std::array::from_fn(|i| {
-        std::array::from_fn(|j| (if i == j { 1.0 } else { 0.0 }) + skew[i][j] + skew2[i][j] * k)
-    })
-}
-
 fn mul(a: &Mat4, b: &Mat4) -> Mat4 {
     std::array::from_fn(|i| std::array::from_fn(|j| (0..4).map(|k| a[i][k] * b[k][j]).sum()))
-}
-
-fn mul3(a: &Turn, b: &Turn) -> Turn {
-    std::array::from_fn(|i| std::array::from_fn(|j| (0..3).map(|k| a[i][k] * b[k][j]).sum()))
-}
-
-fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-
-fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
 #[cfg(test)]
@@ -342,6 +299,56 @@ mod tests {
         // Unaligned, the copies only move.
         let ts = along(&mut model, None, &layout(circle(10.0), 4, false)).unwrap();
         assert!(close(moved(&ts[1], [0.0; 3]), [-20.0, 0.0, 0.0]));
+    }
+
+    /// Along a flat path of a line, a quarter arc and a line, an aligned
+    /// copy turns about the plane's normal only, by the angle the tangent
+    /// has turned: the normal stays put and the start tangent lands on the
+    /// tangent at the copy's station, halfway round the arc and at the end.
+    #[test]
+    fn aligned_copies_along_a_flat_path_turn_only_in_its_plane() {
+        let h = std::f64::consts::FRAC_1_SQRT_2;
+        let path = PatternPath::Wire {
+            plane: ProfilePlane::default(),
+            wire: ProfileWire::new(vec![
+                ProfileSegment::Line {
+                    start: [0.0, 0.0],
+                    end: [10.0, 0.0],
+                },
+                ProfileSegment::Arc {
+                    start: [10.0, 0.0],
+                    mid: [10.0 + 10.0 * h, 10.0 - 10.0 * h],
+                    end: [20.0, 10.0],
+                },
+                ProfileSegment::Line {
+                    start: [20.0, 10.0],
+                    end: [20.0, 30.0],
+                },
+            ]),
+        };
+        let to_arc_middle = 10.0 + 2.5 * std::f64::consts::PI;
+        let mut l = layout(path, 2, true);
+        l.spacing = Some(to_arc_middle);
+        let mut model = Model::new();
+        let halfway = along(&mut model, None, &l).unwrap()[0];
+        l.spacing = None;
+        let end = along(&mut model, None, &l).unwrap()[0];
+        let turned = |m: &Mat4, v: [f64; 3]| -> [f64; 3] {
+            std::array::from_fn(|i| (0..3).map(|j| m[i][j] * v[j]).sum::<f64>())
+        };
+        let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-9);
+        for (m, tangent, at) in [
+            (
+                halfway,
+                [h, h, 0.0],
+                [10.0 + 10.0 * h, 10.0 - 10.0 * h, 0.0],
+            ),
+            (end, [0.0, 1.0, 0.0], [20.0, 30.0, 0.0]),
+        ] {
+            assert!(near(turned(&m, [0.0, 0.0, 1.0]), [0.0, 0.0, 1.0]), "{m:?}");
+            assert!(near(turned(&m, [1.0, 0.0, 0.0]), tangent), "{m:?}");
+            assert!(close(moved(&m, [0.0; 3]), at), "{m:?}");
+        }
     }
 
     /// Reversed, the path is walked from its end: along a line from 0 to
