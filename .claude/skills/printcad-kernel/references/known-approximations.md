@@ -105,13 +105,16 @@
   face's length by a turned clip (a cone over a run-out) and a 45° cone
   for a chamfer. Ribs (`SolidOp::Rib`, `ops/rib.rs`): a large slab per side
   of the chain (across the plane, its ends run on along their tangents; or
-  the chain thickened in the plane and swept along the normal), less the
+  the chain thickened in the plane by the kernel's `thicken_open_wire`,
+  flat ends and sharp corners, and swept along the normal), less the
   solid; the piece at the chain is kept where it stays well inside the
   slab's far side, so a side the solid does not close in adds nothing; a
   piece that leaks round walls shorter than the line is tried again with
   the run-ons cut off where the solid's vertices end along the line
   (exactly there: a slab a hair past them leaks round the floor, and one
-  flush separates cleanly).
+  flush separates cleanly). The kernel's `make_rib` would replace the
+  slabs but keeps only the smaller web where both sides close and stops
+  an in-plane web at the chain's ends over short walls (ogeom-rs#1427).
   `docs/HOLES.md` is the user guide. Fill patterns (`ops/fill.rs`): the
   region's edge is laid on its plane as the points of its edges, and a copy
   is whole inside where the convex hull of the original's outline (points

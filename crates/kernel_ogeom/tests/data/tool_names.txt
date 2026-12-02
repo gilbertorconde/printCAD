@@ -193,6 +193,89 @@ loft: 0 0 0 d2ff6496fab0eb65
 loft: 0 0 100 017999c66530b3fc
 loft: 0 78 44 26e5a14a09626fb1
 loft: 78 0 44 022a157393cbbf77
+rib across its plane: -200 0 10 474c898fe283dc41
+rib across its plane: -200 0 110 474c898fe283dc41
+rib across its plane: -180 -150 10 37f2acbe1d1ecfa0
+rib across its plane: -180 -150 110 8122f8bd82800a9c
+rib across its plane: -180 0 0 23ce5d4051236069
+rib across its plane: -180 0 200 2bace47b392a3758
+rib across its plane: -180 150 10 26e5a14a09626fb1
+rib across its plane: -180 150 110 7dd73b8b15d3eebd
+rib across its plane: -160 0 112 d946d1bff855fc0b
+rib across its plane: -130 0 120 efda5fb03087ff2a
+rib across its plane: 0 -150 10 37f2acbe1d1ecfa0
+rib across its plane: 0 -80 20 017999c66530b3fc
+rib across its plane: 0 -10 70 a64b55bc6eb20e65
+rib across its plane: 0 0 0 d2ff6496fab0eb65
+rib across its plane: 0 0 120 dbe807ea675df2c6
+rib across its plane: 0 10 70 b1ffc84d9391f22a
+rib across its plane: 0 80 20 017999c66530b3fc
+rib across its plane: 0 150 10 26e5a14a09626fb1
+rib across its plane: 130 0 120 3bed5be211283635
+rib across its plane: 160 0 112 750456722f5c6125
+rib across its plane: 180 -150 10 37f2acbe1d1ecfa0
+rib across its plane: 180 -150 110 3f28ed2214a55fd8
+rib across its plane: 180 0 0 53d332bc970655ed
+rib across its plane: 180 0 200 19c4d32412f1def4
+rib across its plane: 180 150 10 26e5a14a09626fb1
+rib across its plane: 180 150 110 937c99760250f709
+rib across its plane: 200 0 10 022a157393cbbf77
+rib across its plane: 200 0 110 1da4381cdc24a9cf
+rib along the normal: -200 0 10 474c898fe283dc41
+rib along the normal: -200 0 110 474c898fe283dc41
+rib along the normal: -180 -150 10 37f2acbe1d1ecfa0
+rib along the normal: -180 -150 110 8122f8bd82800a9c
+rib along the normal: -180 0 0 23ce5d4051236069
+rib along the normal: -180 0 200 2bace47b392a3758
+rib along the normal: -180 150 10 26e5a14a09626fb1
+rib along the normal: -180 150 110 7dd73b8b15d3eebd
+rib along the normal: -160 0 110 d946d1bff855fc0b
+rib along the normal: -60 0 70 6331cb31241611c5
+rib along the normal: -50 -100 70 a64b55bc6eb20e65
+rib along the normal: -50 0 120 efda5fb03087ff2a
+rib along the normal: -50 100 70 b1ffc84d9391f22a
+rib along the normal: -40 0 70 b1fba9e85499962a
+rib along the normal: 0 -150 10 37f2acbe1d1ecfa0
+rib along the normal: 0 0 0 d2ff6496fab0eb65
+rib along the normal: 0 150 10 26e5a14a09626fb1
+rib along the normal: 2 0 20 017999c66530b3fc
+rib along the normal: 160 0 110 750456722f5c6125
+rib along the normal: 180 -150 10 37f2acbe1d1ecfa0
+rib along the normal: 180 -150 110 3f28ed2214a55fd8
+rib along the normal: 180 0 0 53d332bc970655ed
+rib along the normal: 180 0 200 19c4d32412f1def4
+rib along the normal: 180 150 10 26e5a14a09626fb1
+rib along the normal: 180 150 110 937c99760250f709
+rib along the normal: 200 0 10 022a157393cbbf77
+rib along the normal: 200 0 110 1da4381cdc24a9cf
+rib along the normal round an arc: -200 0 10 474c898fe283dc41
+rib along the normal round an arc: -200 0 110 474c898fe283dc41
+rib along the normal round an arc: -180 -150 10 37f2acbe1d1ecfa0
+rib along the normal round an arc: -180 -150 110 8122f8bd82800a9c
+rib along the normal round an arc: -180 0 0 23ce5d4051236069
+rib along the normal round an arc: -180 0 200 2bace47b392a3758
+rib along the normal round an arc: -180 150 10 26e5a14a09626fb1
+rib along the normal round an arc: -180 150 110 7dd73b8b15d3eebd
+rib along the normal round an arc: -160 2 112 d946d1bff855fc0b
+rib along the normal round an arc: -80 -70 70 a64b55bc6eb20e65
+rib along the normal round an arc: -80 -50 70 b1ffc84d9391f22a
+rib along the normal round an arc: -16 -28 120 efda5fb03087ff2a
+rib along the normal round an arc: 0 -150 10 37f2acbe1d1ecfa0
+rib along the normal round an arc: 0 0 0 d2ff6496fab0eb65
+rib along the normal round an arc: 0 60 70 a9b8c1fe70d50bb8
+rib along the normal round an arc: 0 150 10 26e5a14a09626fb1
+rib along the normal round an arc: 1 2 20 017999c66530b3fc
+rib along the normal round an arc: 32 0 70 17657ff2d3c2e89e
+rib along the normal round an arc: 44 0 70 538d3d75aed72dd4
+rib along the normal round an arc: 160 0 110 750456722f5c6125
+rib along the normal round an arc: 180 -150 10 37f2acbe1d1ecfa0
+rib along the normal round an arc: 180 -150 110 3f28ed2214a55fd8
+rib along the normal round an arc: 180 0 0 53d332bc970655ed
+rib along the normal round an arc: 180 0 200 19c4d32412f1def4
+rib along the normal round an arc: 180 150 10 26e5a14a09626fb1
+rib along the normal round an arc: 180 150 110 937c99760250f709
+rib along the normal round an arc: 200 0 10 022a157393cbbf77
+rib along the normal round an arc: 200 0 110 1da4381cdc24a9cf
 loft of three: -100 0 50 cdeeecd7da37e67d
 loft of three: -100 0 150 1f94f40c88903d4d
 loft of three: 0 -100 50 37f2acbe1d1ecfa0
