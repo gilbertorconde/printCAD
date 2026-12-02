@@ -296,6 +296,27 @@ fn withheld_originals(ops_list: &[SolidOp]) -> Vec<bool> {
     withheld
 }
 
+/// Per op, whether a later [`SolidOp::Transform`],
+/// [`SolidOp::TransformCopies`] or [`SolidOp::Pattern`] names it among its
+/// originals: its copies need its tool.
+fn patterned_originals(ops_list: &[SolidOp]) -> Vec<bool> {
+    let mut patterned = vec![false; ops_list.len()];
+    for op in ops_list {
+        let originals = match op.inner() {
+            SolidOp::Transform { originals, .. }
+            | SolidOp::TransformCopies { originals, .. }
+            | SolidOp::Pattern { originals, .. } => originals,
+            _ => continue,
+        };
+        for &index in originals {
+            if let Some(slot) = patterned.get_mut(index) {
+                *slot = true;
+            }
+        }
+    }
+    patterned
+}
+
 /// The key of every prefix of a chain: `[k]` stands for its first `k`
 /// ops, one more entry than ops.
 fn prefix_keys(op_keys: &[u64]) -> Vec<u64> {
@@ -493,6 +514,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
     let mut names = NameMap::default();
     let mut tools: Vec<Option<ToolSnapshot>> = Vec::with_capacity(ops_list.len());
     let withheld = withheld_originals(ops_list);
+    let patterned = patterned_originals(ops_list);
     // The previewed feature: the body before it, after it, and its tools.
     let previewing = |index: usize| preview.as_ref().is_some_and(|r| r.contains(&index));
     let mut before: Option<Shape> = None;
@@ -1108,18 +1130,19 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
             }
             SolidOp::Thread { face, form } => {
                 let solid = base.ok_or_else(|| err("a thread needs an existing solid".into()))?;
-                let tool = ops::thread::tool(&mut model, &solid, face, form).map_err(&err)?;
-                tool_names = Some(tool_names_fresh(&model, &tool, tag));
-                tool_snapshot = ToolSnapshot::of(solid_op, BooleanOp::Cut, Some(tool.clone()));
-                keep(&tool, BooleanOp::Cut);
-                combine(
-                    &mut model,
-                    Some(&solid),
-                    tool,
-                    BooleanOp::Cut,
-                    withheld[index],
-                )
-                .map_err(&err)?
+                let threaded =
+                    ops::thread::threaded(&mut model, &solid, face, form).map_err(&err)?;
+                // The kernel cuts the thread whole; a pattern repeats the
+                // material it took away.
+                if patterned[index] || previewing(index) {
+                    let groove = ogeom::boolean::cut(&mut model, &solid, &threaded, ops::tol())
+                        .map_err(|e| err(format!("taking the thread's groove failed: {e}")))?
+                        .shape;
+                    tool_snapshot =
+                        ToolSnapshot::of(solid_op, BooleanOp::Cut, Some(groove.clone()));
+                    keep(&groove, BooleanOp::Cut);
+                }
+                if withheld[index] { solid } else { threaded }
             }
             SolidOp::Rib { profile, form } => {
                 let solid = base.ok_or_else(|| err("a rib needs an existing solid".into()))?;

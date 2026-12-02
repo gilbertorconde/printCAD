@@ -100,11 +100,13 @@
   and a STEP export's callouts (`export.rs::body_notes`) read. Drill points and
   counterdrill cones are kernel cone primitives cut at each centre.
 - Threads on a face (`SolidOp::Thread`, `kernel_ogeom/src/ops/thread.rs`):
-  the kernel finds the picked cylinder, its axis and its length (from the
-  face's triangulation), tells shaft from bore by its outward normal, and
-  cuts the same groove profile as a hole's along a helix, kept within the
-  face's length by a turned clip (a cone over a run-out) and a 45° cone
-  for a chamfer. Ribs (`SolidOp::Rib`, `ops/rib.rs`): a large slab per side
+  the app finds the picked cylinder, reads its length with the kernel's
+  `extent_along` to choose the starting end and clamp the length, and the
+  kernel's `make_thread` cuts the groove (a floor a pitch's eighth wide,
+  the land what the flanks leave of the pitch), side, run-out and chamfer
+  included. Its result carries the history the faces are named from; the
+  groove as a tool (`cut` of the solid less the threaded one) is taken only
+  for a pattern repeating the thread or its preview. Ribs (`SolidOp::Rib`, `ops/rib.rs`): a large slab per side
   of the chain (across the plane, its ends run on along their tangents; or
   the chain thickened in the plane by the kernel's `thicken_open_wire`,
   flat ends and sharp corners, and swept along the normal), less the

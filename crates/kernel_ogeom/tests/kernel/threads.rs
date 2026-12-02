@@ -427,4 +427,56 @@ mod heavy {
             "at the end it was picked nearer, into the shaft: {callout:?}"
         );
     }
+
+    /// A cut thread repeated with its shaft by a pattern cuts the same
+    /// groove into the copy: the two threaded shafts take twice what one
+    /// does.
+    #[test]
+    fn a_patterned_thread_cuts_its_groove_into_every_copy() {
+        use super::super::common::{Features, body_volume, registry, settle_as_host};
+        use core_document::Document;
+        let (r, h) = (3.0, 2.0);
+        let registry = registry();
+        let threaded = |copies: u32| {
+            let mut doc = Document::new("t");
+            let body = doc.create_body(Some("Bolts".into()));
+            let shaft = doc.add_in(
+                body,
+                "Shaft",
+                primitive_feature(
+                    PrimitiveKind::Cylinder {
+                        radius: r,
+                        height: h,
+                        angle_deg: 360.0,
+                    },
+                    [0.0; 3],
+                ),
+            );
+            let thread = doc.add_in(body, "Thread", thread_feature(r as f32, "M6", false));
+            if copies > 1 {
+                doc.add_in(
+                    body,
+                    "Pattern",
+                    wb_design::DesignFeature::LinearPattern {
+                        originals: vec![shaft, thread],
+                        axis: wb_design::PatternAxis::X,
+                        length: 10.0,
+                        occurrences: copies,
+                        spacing_mode: false,
+                        reversed: false,
+                        refine: false,
+                        boolean_tolerance: None,
+                        spacings: Vec::new(),
+                        skipped: Vec::new(),
+                    },
+                );
+            }
+            settle_as_host(&registry, &mut doc);
+            body_volume(&doc, body)
+        };
+        let one = threaded(1);
+        assert!(one < PI * r * r * h - 1.0, "the groove is cut: {one}");
+        let two = threaded(2);
+        assert!((two - 2.0 * one).abs() < 1e-6 * one, "{two} for {one} each");
+    }
 }
