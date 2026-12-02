@@ -6,7 +6,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use bench_api::{Frame, Widget};
-use core_document::rebuild::{BuildError, BuildPlan, RebuildJob};
+use core_document::rebuild::{BuildError, BuildPlan, PlanProbe, RebuildJob};
 use core_document::{
     ActionDescriptor, BenchBuild, BenchCommands, BenchFeatures, BenchOutput, BenchPanels,
     BenchParameters, BenchTools, BodyId, Chord, CommandArgs, CommandError, CommandResult,
@@ -91,6 +91,39 @@ struct Threads {
     /// Each feature's helices, drawn on the body's geometry of this
     /// revision.
     drawn: Option<(u64, HashMap<String, kernel_api::TriMesh>)>,
+}
+
+/// What a plan's cosmetic threads ask of the solid its `ops` ops build:
+/// each its round face, under the feature it belongs to.
+fn thread_probes(threads: &[bench_api::CosmeticThread], ops: usize) -> Vec<PlanProbe> {
+    threads
+        .iter()
+        .filter_map(|thread| {
+            Some(PlanProbe {
+                feature: crate::host::feature_id(&thread.feature).ok()?,
+                probe: kernel_api::ChainProbe {
+                    after_op: ops,
+                    probe: crate::geometry::thread_probe(thread),
+                },
+            })
+        })
+        .collect()
+}
+
+/// What the last build of `thread`'s body found of its round face.
+fn thread_answer(
+    document: &Document,
+    thread: &bench_api::CosmeticThread,
+) -> Option<kernel_api::ProbeAnswer> {
+    let feature = crate::host::feature_id(&thread.feature).ok()?;
+    match document
+        .derived()
+        .probed_references(feature)?
+        .answer(&crate::geometry::thread_probe(thread))?
+    {
+        Ok(answer) => Some(*answer),
+        Err(_) => None,
+    }
 }
 
 /// Load `package`, allowing it `granted` of what it asks for.
@@ -894,10 +927,12 @@ impl BenchFeatures for WasmWorkbench {
             return None;
         }
         if threads.drawn.as_ref().is_none_or(|(r, _)| *r != revision) {
-            let (mesh, _) = document.derived().local_geometry(body)?;
             let mut drawn: HashMap<String, kernel_api::TriMesh> = HashMap::new();
             for thread in &threads.declared {
-                let helix = crate::geometry::thread_helix(&mesh, thread);
+                let Some(answer) = thread_answer(document, thread) else {
+                    continue;
+                };
+                let helix = crate::geometry::thread_helix(&answer, thread);
                 if helix.len() < 2 {
                     continue;
                 }
@@ -1275,6 +1310,7 @@ impl BenchBuild for WasmWorkbench {
                             .collect();
                         match features {
                             Ok(op_features) if op_features.len() == ops.len() => Ok(BuildPlan {
+                                probes: thread_probes(&rebuild.threads, ops.len()),
                                 ops,
                                 op_features,
                                 ..BuildPlan::default()
@@ -1393,9 +1429,6 @@ impl BenchOutput for WasmWorkbench {
         let Some(body) = node.body else {
             return Vec::new();
         };
-        let Some((mesh, _)) = document.derived().local_geometry(body) else {
-            return Vec::new();
-        };
         let mut inner = self.inner();
         let threads = self.plan_threads(&mut inner, document, body);
         let feature = id.0.to_string();
@@ -1405,7 +1438,7 @@ impl BenchOutput for WasmWorkbench {
             .filter(|t| t.feature == feature)
             .filter_map(|thread| {
                 let designation = thread.designation.clone()?;
-                let face = crate::geometry::thread_face(&mesh, thread)?;
+                let face = crate::geometry::thread_face(&thread_answer(document, thread)?, thread)?;
                 Some(core_document::ThreadCallout {
                     feature: id,
                     body,

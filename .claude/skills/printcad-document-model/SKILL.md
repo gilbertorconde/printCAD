@@ -19,7 +19,10 @@ The invariants in `CLAUDE.md` still bind here; this skill never weakens one. The
   datum stands in the history (`BuildPlan::probes`, answered by
   `ChainRequest::probes`); the answers are derived state
   (`Derived::store_probe_answers`) that `datum::derive` folds into the
-  datum's values, so it and what is built on it follow the solid);
+  datum's values, so it and what is built on it follow the solid; a
+  measure a feature reads for what it draws, `ShapeProbe::RoundFace` and
+  `Bore`, is kept beside them, after its face probes, and one not found
+  sets no error, `ShapeProbe::measures`);
   `derived` (`Derived`, `DerivedMut`): the document's derived build
   state as one field: bodies' meshes (placed and in their own frame),
   shape snapshots and face colours, each feature's `BuildStatus` (error,

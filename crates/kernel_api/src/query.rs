@@ -293,6 +293,34 @@ pub enum ShapeProbe {
     },
     /// The solid's centre of mass and principal axes of inertia.
     Mass,
+    /// The face `Face` would find, which must lie on a circular cylinder:
+    /// the cylinder, and how far the solid's faces on it reach along its
+    /// axis, measured on their exact edges.
+    RoundFace {
+        point: [f64; 3],
+        normal: [f64; 3],
+        #[serde(default)]
+        name: TopoName,
+    },
+    /// How far a bore about the line through `origin` along `axis` (a unit
+    /// vector) runs along it: the reach of the solid's faces on cylinders
+    /// and cones about that line that lie within `radius` of it, measured
+    /// on their exact edges.
+    Bore {
+        origin: [f64; 3],
+        axis: [f64; 3],
+        radius: f64,
+    },
+}
+
+impl ShapeProbe {
+    /// Whether this asks a measure of the solid a feature reads (a round
+    /// face's or a bore's length) rather than a reference it stands on:
+    /// one not found leaves the feature without the measure, never fails
+    /// it.
+    pub fn measures(&self) -> bool {
+        matches!(self, ShapeProbe::RoundFace { .. } | ShapeProbe::Bore { .. })
+    }
 }
 
 /// What a solid answers to a [`ShapeProbe`], in the solid's own frame.
@@ -327,6 +355,21 @@ pub enum ProbeAnswer {
         centre: [f64; 3],
         axes: [[f64; 3]; 3],
     },
+    /// A round face's cylinder, about the line through `origin` along the
+    /// unit vector `axis`, the stretch `low..=high` of that line, from
+    /// `origin`, its faces cover, and whether the face faces the axis (a
+    /// bore's) rather than away from it (a shaft's).
+    RoundFace {
+        origin: [f64; 3],
+        axis: [f64; 3],
+        radius: f64,
+        low: f64,
+        high: f64,
+        facing_axis: bool,
+    },
+    /// The stretch `low..=high` of a bore's axis, from the probe's origin,
+    /// its faces cover.
+    Bore { low: f64, high: f64 },
 }
 
 /// The circle an edge runs round.

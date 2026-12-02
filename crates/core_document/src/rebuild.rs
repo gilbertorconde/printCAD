@@ -88,6 +88,16 @@ pub struct ProbedReferences {
     pub answers: Vec<Result<ProbeAnswer, String>>,
 }
 
+impl ProbedReferences {
+    /// What the build found for `probe`, when it asked it.
+    pub fn answer(&self, probe: &ShapeProbe) -> Option<&Result<ProbeAnswer, String>> {
+        self.probes
+            .iter()
+            .position(|p| p == probe)
+            .and_then(|at| self.answers.get(at))
+    }
+}
+
 /// The answers of a build, by the feature whose probes asked them.
 pub fn sort_answers(
     asked: &[PlanProbe],

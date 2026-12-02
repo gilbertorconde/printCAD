@@ -45,7 +45,7 @@ impl DesignWorkbench {
         {
             let (Some(designation), Some(seat)) = (
                 feature.cosmetic_thread(),
-                build::thread_seat(document, body, &feature),
+                build::thread_seat(document, id, &feature),
             ) else {
                 return Vec::new();
             };
@@ -117,7 +117,7 @@ impl DesignWorkbench {
             && feature.cosmetic_thread().is_some()
         {
             let body = node.body;
-            let mesh = build::cosmetic_thread_lines(document, body, &feature);
+            let mesh = build::cosmetic_thread_lines(document, id, &feature);
             return (!mesh.positions.is_empty()).then(|| core_document::PassiveGeometry {
                 revision: core_document::data_revision(&feature.to_json())
                     ^ body
@@ -132,7 +132,7 @@ impl DesignWorkbench {
         if let (Some(body), Some(feature @ DesignFeature::Thread { cosmetic: true, .. })) =
             (node.body, document.feature_as::<DesignFeature>(id))
         {
-            let mesh = build::thread_lines(document, body, &feature);
+            let mesh = build::thread_lines(document, id, &feature);
             return (!mesh.positions.is_empty()).then(|| core_document::PassiveGeometry {
                 revision: core_document::data_revision(&feature.to_json())
                     ^ document
@@ -269,7 +269,8 @@ impl DesignWorkbench {
                     | DesignFeature::Thread { .. }
             );
             let mut faces = feature.placing_faces_mut();
-            if probed.probes != asked || faces.len() != asked.len() {
+            // Measures a feature asks follow its face probes.
+            if probed.probes.get(..asked.len()) != Some(&asked[..]) || faces.len() != asked.len() {
                 return false;
             }
             let mut moved = false;

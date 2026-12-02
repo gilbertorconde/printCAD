@@ -3,9 +3,11 @@
 //! part way through a chain).
 
 use kernel_api::{FaceProbe, ProbeAnswer, ProbedCircle, ShapeProbe};
-use ogeom::algo::{PointDistance, project_on_curve, project_on_surface, volume_properties};
-use ogeom::geom::{Curve, Curve3d as _, Surface as _, Transformable as _};
-use ogeom::math::{Point, Vector};
+use ogeom::algo::{
+    PointDistance, extent_along, project_on_curve, project_on_surface, volume_properties,
+};
+use ogeom::geom::{Curve, Curve3d as _, Surface as _, SurfaceGeometry, Transformable as _};
+use ogeom::math::{Axis, Point, Vector};
 use ogeom::mesh::Deflection;
 use ogeom::topo::{EdgeRepr, Model, NodeData, Orientation, Shape, ShapeType, explore_unique};
 
@@ -43,7 +45,210 @@ pub fn answer(model: &mut Model, root: &Shape, probe: &ShapeProbe) -> Result<Pro
             along,
         } => edge(model, root, point, direction, faces, along),
         ShapeProbe::Mass => mass(model, root),
+        ShapeProbe::RoundFace {
+            point,
+            normal,
+            name,
+        } => round_face(
+            model,
+            root,
+            &FaceProbe {
+                point,
+                normal,
+                name,
+            },
+        ),
+        ShapeProbe::Bore {
+            origin,
+            axis,
+            radius,
+        } => bore(model, root, origin, axis, radius),
     }
+}
+
+/// A face's surface of revolution, placed: a circular cylinder, or a
+/// cone whose radius `z` along its axis from the axis's location is
+/// `reference + z * tan`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Round {
+    Cylinder {
+        axis: Axis,
+        radius: f64,
+    },
+    Cone {
+        axis: Axis,
+        reference: f64,
+        tan: f64,
+    },
+}
+
+impl Round {
+    fn axis(&self) -> Axis {
+        match *self {
+            Round::Cylinder { axis, .. } | Round::Cone { axis, .. } => axis,
+        }
+    }
+
+    /// The radius at the point `t` along `line` from its location, which
+    /// runs along this surface's axis.
+    fn radius_along(&self, line: Axis, t: f64) -> f64 {
+        match *self {
+            Round::Cylinder { radius, .. } => radius,
+            Round::Cone {
+                axis,
+                reference,
+                tan,
+            } => {
+                let at = line.location + line.direction.vector() * t;
+                let z = (at - axis.location).dot(axis.direction.vector());
+                (reference + z * tan).abs()
+            }
+        }
+    }
+}
+
+/// `face`'s surface when it is a circular cylinder or cone (through any
+/// trim), placed where the face stands.
+pub(crate) fn round_of(model: &Model, face: &Shape) -> Option<Round> {
+    let Some(NodeData::Face(data)) = model.node(face).map(|n| n.data()) else {
+        return None;
+    };
+    let mut surface = model.geometry().surface(data.surface);
+    let (frame, round) = loop {
+        match surface? {
+            SurfaceGeometry::Cylinder(c) => {
+                let c = c.cylinder();
+                break (
+                    c.frame(),
+                    Round::Cylinder {
+                        axis: c.frame().axis(),
+                        radius: c.radius(),
+                    },
+                );
+            }
+            SurfaceGeometry::Cone(c) => {
+                let c = c.cone();
+                break (
+                    c.frame(),
+                    Round::Cone {
+                        axis: c.frame().axis(),
+                        reference: c.reference_radius(),
+                        tan: c.half_angle().tan(),
+                    },
+                );
+            }
+            SurfaceGeometry::Trimmed(t) => surface = Some(t.basis()),
+            _ => return None,
+        }
+    };
+    let placement = face.transform(model.datums()).ok()?;
+    let axis = Axis {
+        location: placement.apply(frame.origin()),
+        direction: placement
+            .apply_direction(frame.z(), tess::tolerances())
+            .ok()?,
+    };
+    Some(match round {
+        Round::Cylinder { radius, .. } => Round::Cylinder { axis, radius },
+        Round::Cone { reference, tan, .. } => Round::Cone {
+            axis,
+            reference,
+            tan,
+        },
+    })
+}
+
+/// Whether `other` runs along the same line as `line`, either way, to
+/// within `slack` mm.
+fn coaxial(line: Axis, other: Axis, slack: f64) -> bool {
+    let (a, b) = (line.direction.vector(), other.direction.vector());
+    let off = other.location - line.location;
+    let square = off - a * off.dot(a);
+    a.cross(b).magnitude() <= 1e-6 && square.magnitude() <= slack
+}
+
+/// The stretch of `line`, from its location, that the faces of `root` on
+/// a surface of revolution about it cover, of those `keep` takes (given
+/// the surface and the face's own stretch); `None` when it takes none.
+fn reach_along(
+    model: &Model,
+    root: &Shape,
+    line: Axis,
+    slack: f64,
+    keep: impl Fn(&Round, f64, f64) -> bool,
+) -> Result<Option<(f64, f64)>, String> {
+    let faces = explore_unique(model, root, ShapeType::Face)
+        .map_err(|e| format!("exploring the solid failed: {e}"))?;
+    let mut reach: Option<(f64, f64)> = None;
+    for face in faces {
+        let Some(round) = round_of(model, &face) else {
+            continue;
+        };
+        if !coaxial(line, round.axis(), slack) {
+            continue;
+        }
+        let (low, high) = extent_along(model, &face, line, tess::tolerances())
+            .map_err(|e| format!("measuring a face along its axis failed: {e}"))?;
+        if keep(&round, low, high) {
+            reach = Some(reach.map_or((low, high), |(l, h)| (l.min(low), h.max(high))));
+        }
+    }
+    Ok(reach)
+}
+
+/// How far apart two lines or radii may be and still count as the same.
+fn round_slack(radius: f64) -> f64 {
+    1e-3 * radius.max(1.0)
+}
+
+fn round_face(model: &mut Model, root: &Shape, probe: &FaceProbe) -> Result<ProbeAnswer, String> {
+    let face = face_for(model, root, probe, Reach::Any)?;
+    let Some(Round::Cylinder { axis, radius }) = round_of(model, &face) else {
+        return Err("the face is not on a circular cylinder".into());
+    };
+    let slack = round_slack(radius);
+    let (low, high) = reach_along(model, root, axis, slack, |round, _, _| {
+        matches!(round, Round::Cylinder { radius: r, .. } if (r - radius).abs() <= slack)
+    })?
+    .ok_or("the round face has no extent along its axis")?;
+    let (on_face, outward) = outward_at(model, &face, point(probe.point))?;
+    let along = axis.direction.vector();
+    let off = on_face - axis.location;
+    let radial = off - along * off.dot(along);
+    Ok(ProbeAnswer::RoundFace {
+        origin: array(axis.location),
+        axis: array(along),
+        radius,
+        low,
+        high,
+        facing_axis: outward.dot(radial) < 0.0,
+    })
+}
+
+fn bore(
+    model: &mut Model,
+    root: &Shape,
+    origin: [f64; 3],
+    axis: [f64; 3],
+    radius: f64,
+) -> Result<ProbeAnswer, String> {
+    let tol = tess::tolerances();
+    let direction = ogeom::math::Direction::new(vector(axis), tol)
+        .map_err(|_| "the bore's axis has no direction".to_string())?;
+    if !(radius > 0.0 && radius.is_finite()) {
+        return Err("the bore's radius must be more than zero".into());
+    }
+    let line = Axis {
+        location: point(origin),
+        direction,
+    };
+    let slack = round_slack(radius);
+    let widest = radius * 1.01 + 1e-3;
+    let (low, high) = reach_along(model, root, line, slack, |round, low, high| {
+        round.radius_along(line, low) <= widest && round.radius_along(line, high) <= widest
+    })?
+    .ok_or_else(|| format!("the solid has no bore {:.3} mm across there", radius * 2.0))?;
+    Ok(ProbeAnswer::Bore { low, high })
 }
 
 fn face(model: &mut Model, root: &Shape, probe: &FaceProbe) -> Result<ProbeAnswer, String> {

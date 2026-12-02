@@ -3,10 +3,8 @@
 //! read from the feature.
 
 use kernel_api::{FaceProbe, FaceThread};
-use ogeom::geom::SurfaceGeometry;
-use ogeom::math::Axis;
 use ogeom::offset::{ThreadForm, make_thread};
-use ogeom::topo::{Model, NodeData, Shape};
+use ogeom::topo::{Model, Shape};
 
 use super::tol;
 use crate::convert::point;
@@ -61,7 +59,12 @@ pub fn threaded(
 
     let face = crate::probe::face_for(model, base, probe, crate::probe::Reach::Pick)?;
     let (on_face, _) = crate::probe::outward_at(model, &face, point(probe.point))?;
-    let axis = cylinder_axis(model, &face)?;
+    let Some(crate::probe::Round::Cylinder { axis, .. }) = crate::probe::round_of(model, &face)
+    else {
+        return Err(
+            "a thread goes on a cylindrical face: pick a shaft's or a bore's round face".into(),
+        );
+    };
     let (low, high) = ogeom::algo::extent_along(model, &face, axis, tol())
         .map_err(|e| format!("measuring the face's length failed: {e}"))?;
     let span = high - low;
@@ -89,32 +92,4 @@ pub fn threaded(
         .map_err(|e| format!("cutting the thread failed: {e}"))?;
     crate::naming::record(&built.history);
     Ok(built.shape)
-}
-
-/// The axis of a cylindrical face, placed.
-fn cylinder_axis(model: &Model, face: &Shape) -> Result<Axis, String> {
-    let Some(NodeData::Face(data)) = model.node(face).map(|n| n.data()) else {
-        return Err("the face holds no face data".into());
-    };
-    let mut surface = model.geometry().surface(data.surface);
-    let cylinder = loop {
-        match surface {
-            Some(SurfaceGeometry::Cylinder(c)) => break c.cylinder(),
-            Some(SurfaceGeometry::Trimmed(t)) => surface = Some(t.basis()),
-            _ => {
-                return Err(
-                    "a thread goes on a cylindrical face: pick a shaft's or a bore's round face"
-                        .into(),
-                );
-            }
-        }
-    };
-    let placement = face.transform(model.datums()).map_err(|e| e.to_string())?;
-    let frame = cylinder.frame();
-    Ok(Axis {
-        location: placement.apply(frame.origin()),
-        direction: placement
-            .apply_direction(frame.z(), tol())
-            .map_err(|e| e.to_string())?,
-    })
 }

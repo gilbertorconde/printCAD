@@ -222,6 +222,57 @@ pub fn datum_probes(
         .collect()
 }
 
+/// What the features of `body` measure of its solid for the threads they
+/// draw: a thread its face's cylinder, of the solid the features before
+/// it make; a hole through all, a mirror or a pattern each through bore
+/// it makes, of the solid it leaves. A feature left out of the build asks
+/// nothing. These come after the datums' probes, so a feature's face
+/// probes keep their places among its answers.
+pub fn measure_probes(
+    document: &Document,
+    body: BodyId,
+    plan: &BuildPlan,
+) -> Vec<core_document::PlanProbe> {
+    let seq_of = |id: &FeatureId| document.get_feature_meta(*id).map(|n| n.seq);
+    let left_out = |id: &FeatureId| {
+        plan.unbuilt.contains(id) || plan.failed.as_ref().is_some_and(|e| e.feature == Some(*id))
+    };
+    let mut asked = Vec::new();
+    for (id, feature) in design_features_of_body(document, body) {
+        let Some(seq) = seq_of(&id) else {
+            continue;
+        };
+        if left_out(&id) || document.get_feature_meta(id).is_some_and(|n| n.suppressed) {
+            continue;
+        }
+        let (probes, after_own) = match feature {
+            DesignFeature::Thread { .. } => (
+                super::threads::seat_probe(document, id)
+                    .into_iter()
+                    .collect(),
+                false,
+            ),
+            _ if feature.cosmetic_thread().is_some() || feature.originals().is_some() => {
+                if !plan.op_features.contains(&id) {
+                    continue;
+                }
+                (super::holes::bore_probes(document, body, id), true)
+            }
+            _ => continue,
+        };
+        let after_op = plan
+            .op_features
+            .iter()
+            .take_while(|f| seq_of(f).is_some_and(|s| s < seq || (after_own && s == seq)))
+            .count();
+        asked.extend(probes.into_iter().map(|probe| core_document::PlanProbe {
+            feature: id,
+            probe: kernel_api::ChainProbe { after_op, probe },
+        }));
+    }
+    asked
+}
+
 /// The Booleans and the Clone of `body`'s history that are not
 /// suppressed, each with the body whose solid it takes: a Boolean's tool,
 /// a Clone's source. The body builds after them and again when they do.

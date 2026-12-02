@@ -1,5 +1,6 @@
 //! What a package asks of a body's geometry (`geom.*` calls), and the
-//! cosmetic threads its plans declare, drawn on the faces they name.
+//! cosmetic threads its plans declare, drawn on the round faces the
+//! body's build measured for them.
 //!
 //! The kernel answers in the body's own frame; the names come from the
 //! body's mesh, which records each face's name and the two faces each
@@ -9,8 +10,8 @@
 use bench_api::{CosmeticThread, calls};
 use core_document::mesh_query::{nearest_on_segment, triangle_distance_sq};
 use core_document::{BodyPlacement, EdgeCircle, WorkbenchRuntimeContext};
-use glam::Vec3;
-use kernel_api::{FaceSurface, ProfilePlane, TriMesh};
+use glam::{DVec3, Vec3};
+use kernel_api::{ProbeAnswer, ProfilePlane, ShapeProbe, TriMesh};
 use serde_json::{Value, json};
 
 use crate::host::{body_id, str_arg};
@@ -324,69 +325,55 @@ pub(crate) struct ThreadFace {
     pub length: f32,
 }
 
-/// `thread`'s round face of `mesh` (both in the body's frame): the face
-/// found by name, else the one at its point, which must be a circular
-/// cylinder. `None` when it is not.
-pub(crate) fn thread_face(mesh: &TriMesh, thread: &CosmeticThread) -> Option<ThreadFace> {
-    let at = Vec3::from_array(thread.point.map(|v| v as f32));
-    let face = thread
-        .name
-        .and_then(|name| point_on_named(mesh, name, Some(at)))
-        .and_then(|p| nearest_face(mesh, p))
-        .or_else(|| nearest_face(mesh, at))?;
-    let Some(FaceSurface::Cylinder {
+/// What `thread` asks of its body's solid: its round face (found by name,
+/// else at its point), the face's cylinder and how far the faces on it
+/// reach along its axis.
+pub(crate) fn thread_probe(thread: &CosmeticThread) -> ShapeProbe {
+    ShapeProbe::RoundFace {
+        point: thread.point,
+        normal: [0.0; 3],
+        name: thread.name.unwrap_or(0),
+    }
+}
+
+/// `thread`'s round face as the solid answered [`thread_probe`] (both in
+/// the body's frame). `None` when the answer is not a round face's.
+pub(crate) fn thread_face(answer: &ProbeAnswer, thread: &CosmeticThread) -> Option<ThreadFace> {
+    let ProbeAnswer::RoundFace {
         origin,
         axis,
         radius,
-    }) = mesh.face_surfaces.get(face as usize).copied()
+        low,
+        high,
+        facing_axis,
+    } = *answer
     else {
         return None;
     };
-    let (origin, axis) = (Vec3::from(origin), Vec3::from(axis).normalize_or_zero());
-    if axis == Vec3::ZERO || radius <= 0.0 {
+    let (origin, axis) = (DVec3::from(origin), DVec3::from(axis).normalize_or_zero());
+    if axis == DVec3::ZERO || radius <= 0.0 || high <= low {
         return None;
     }
-    // How far along the axis the face runs, and which way it faces.
-    let (mut low, mut high) = (f32::INFINITY, f32::NEG_INFINITY);
-    let mut facing = 0.0;
-    for (t, f) in mesh.faces.iter().enumerate() {
-        if *f != face {
-            continue;
-        }
-        for k in 0..3 {
-            let i = mesh.indices[3 * t + k] as usize;
-            let p = Vec3::from(mesh.positions[i]);
-            let along = (p - origin).dot(axis);
-            low = low.min(along);
-            high = high.max(along);
-            if let Some(n) = mesh.normals.get(i) {
-                facing += Vec3::from(*n).dot((p - origin).reject_from_normalized(axis));
-            }
-        }
-    }
-    if high <= low {
-        return None;
-    }
-    let along = (at - origin).dot(axis);
+    let along = (DVec3::from(thread.point) - origin).dot(axis);
     let (start, into) = if along - low <= high - along {
         (low, axis)
     } else {
         (high, -axis)
     };
     Some(ThreadFace {
-        start: origin + axis * start,
-        into,
-        radius,
-        bore: facing < 0.0,
-        length: high - low,
+        start: (origin + axis * start).as_vec3(),
+        into: into.as_vec3(),
+        radius: radius as f32,
+        bore: facing_axis,
+        length: (high - low) as f32,
     })
 }
 
-/// `thread` as a helix over its round face of `mesh` (both in the body's
-/// frame, [`thread_face`]). Empty when it has no such face, or the thread
-/// has no pitch or length.
-pub(crate) fn thread_helix(mesh: &TriMesh, thread: &CosmeticThread) -> Vec<[f32; 3]> {
-    let Some(face) = thread_face(mesh, thread) else {
+/// `thread` as a helix over its round face as the solid answered
+/// [`thread_probe`] ([`thread_face`]). Empty when it has no such face, or
+/// the thread has no pitch or length.
+pub(crate) fn thread_helix(answer: &ProbeAnswer, thread: &CosmeticThread) -> Vec<[f32; 3]> {
+    let Some(face) = thread_face(answer, thread) else {
         return Vec::new();
     };
     let pitch = thread.pitch as f32;
@@ -425,6 +412,7 @@ pub(crate) fn thread_helix(mesh: &TriMesh, thread: &CosmeticThread) -> Vec<[f32;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kernel_api::FaceSurface;
 
     /// A tube's two round faces, as a mesh carries them: an outside of
     /// radius 5 facing out (face 0, named 11) and a bore of radius 3 facing
@@ -461,18 +449,31 @@ mod tests {
         (p[0] * p[0] + p[1] * p[1]).sqrt()
     }
 
+    /// The answer a tube's round face gives about the Z axis from z = 0
+    /// to 10: its bore of radius 3, facing the axis, or its outside of
+    /// radius 5.
+    fn tube_face(bore: bool) -> ProbeAnswer {
+        ProbeAnswer::RoundFace {
+            origin: [0.0; 3],
+            axis: [0.0, 0.0, 1.0],
+            radius: if bore { 3.0 } else { 5.0 },
+            low: 0.0,
+            high: 10.0,
+            facing_axis: bore,
+        }
+    }
+
     /// A thread on a bore is drawn just inside it, one helix of its pitch
     /// down the face from the end nearest its point; on a shank, just
     /// outside, and as long as asked.
     #[test]
     fn a_thread_winds_down_its_round_face_inside_a_bore_and_outside_a_shank() {
-        let mesh = tube();
         let bore = CosmeticThread {
             point: [3.0, 0.0, 9.0],
             pitch: 1.0,
             ..Default::default()
         };
-        let helix = thread_helix(&mesh, &bore);
+        let helix = thread_helix(&tube_face(true), &bore);
         assert_eq!(helix.len(), 10 * 24 + 1, "ten turns");
         assert!(helix.iter().all(|p| {
             let r = radius_of(p);
@@ -490,7 +491,7 @@ mod tests {
             length: 4.0,
             ..Default::default()
         };
-        let helix = thread_helix(&mesh, &shank);
+        let helix = thread_helix(&tube_face(false), &shank);
         assert!(
             helix
                 .iter()
@@ -501,17 +502,16 @@ mod tests {
     }
 
     /// A thread's face starts at the end nearest its point and runs along
-    /// the axis from there: where a bore's thread opens and which way it
-    /// goes in.
+    /// the axis from there, as long as the answer's stretch: where a
+    /// bore's thread opens and which way it goes in.
     #[test]
     fn a_thread_face_starts_at_the_end_nearest_its_point() {
-        let mesh = tube();
         let bore = CosmeticThread {
             point: [3.0, 0.0, 9.0],
             pitch: 1.0,
             ..Default::default()
         };
-        let face = thread_face(&mesh, &bore).expect("the bore is round");
+        let face = thread_face(&tube_face(true), &bore).expect("the bore is round");
         assert!(face.bore);
         assert!(face.start.distance(Vec3::new(0.0, 0.0, 10.0)) < 1e-5);
         assert!(face.into.distance(Vec3::NEG_Z) < 1e-6);
@@ -520,37 +520,40 @@ mod tests {
             point: [0.0, 5.0, 1.0],
             ..bore
         };
-        let face = thread_face(&mesh, &shank).expect("the outside is round");
+        let face = thread_face(&tube_face(false), &shank).expect("the outside is round");
         assert!(!face.bore);
         assert!(face.start.distance(Vec3::ZERO) < 1e-5 && face.into.distance(Vec3::Z) < 1e-6);
     }
 
-    /// A name finds its face wherever the point now lies; a face that is
-    /// not a cylinder, or no pitch, draws nothing.
+    /// A thread asks for its face by name and point; an answer that is
+    /// not a round face's, or no pitch, draws nothing.
     #[test]
-    fn a_thread_finds_its_face_by_name_and_draws_nothing_off_a_cylinder() {
-        let mut mesh = tube();
+    fn a_thread_asks_its_face_and_draws_nothing_off_a_round_one() {
         let named = CosmeticThread {
             point: [5.0, 0.0, 0.0],
             name: Some(22),
             pitch: 1.0,
             ..Default::default()
         };
-        assert!(
-            thread_helix(&mesh, &named)
-                .iter()
-                .all(|p| radius_of(p) < 3.0)
+        assert_eq!(
+            thread_probe(&named),
+            ShapeProbe::RoundFace {
+                point: [5.0, 0.0, 0.0],
+                normal: [0.0; 3],
+                name: 22
+            }
         );
         let flat = CosmeticThread {
             pitch: 0.0,
             ..named.clone()
         };
-        assert!(thread_helix(&mesh, &flat).is_empty());
-        mesh.face_surfaces[1] = FaceSurface::Plane {
-            origin: [0.0; 3],
+        assert!(thread_helix(&tube_face(true), &flat).is_empty());
+        let off_round = ProbeAnswer::Face {
+            point: [0.0; 3],
             normal: [0.0, 0.0, 1.0],
+            surface: FaceSurface::Other,
         };
-        assert!(thread_helix(&mesh, &named).is_empty());
+        assert!(thread_helix(&off_round, &named).is_empty());
     }
 
     /// A point finds the face its triangles pass nearest, and that face's

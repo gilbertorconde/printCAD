@@ -327,14 +327,20 @@ impl Derived {
 
     /// Keep what a build found of its features' references (`answers` to
     /// `asked`, in order). A feature whose reference was not found carries
-    /// the reason as its error, and keeps its references as they were.
+    /// the reason as its error, and keeps its references as they were; a
+    /// measure not found (`ShapeProbe::measures`) leaves it without one.
     pub fn store_probe_answers(
         &mut self,
         asked: &[rebuild::PlanProbe],
         answers: &[Result<kernel_api::ProbeAnswer, String>],
     ) {
         for (feature, references) in rebuild::sort_answers(asked, answers) {
-            if let Some(Err(e)) = references.answers.iter().find(|a| a.is_err()) {
+            let failed = references
+                .probes
+                .iter()
+                .zip(&references.answers)
+                .find(|(probe, answer)| !probe.measures() && answer.is_err());
+            if let Some((_, Err(e))) = failed {
                 self.set_feature_error(
                     feature,
                     Some(format!("what it stands on is not found: {e}")),

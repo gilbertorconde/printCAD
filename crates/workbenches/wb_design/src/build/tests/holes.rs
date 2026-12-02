@@ -122,7 +122,8 @@ fn a_cosmetic_thread_draws_a_helix_down_the_bore() {
     let holes = points_sketch(&mut doc, body, &[(3.0, 4.0)]);
     let mut hole = cosmetic_m6(holes, |h| *h.depth = 10.0);
     assert_eq!(hole.cosmetic_thread().as_deref(), Some("M6"));
-    let lines = cosmetic_thread_lines(&doc, Some(body), &hole);
+    let unadded = FeatureId(uuid::Uuid::nil());
+    let lines = cosmetic_thread_lines(&doc, unadded, &hole);
     assert_eq!(lines.edges.len() / 2, 10 * holes::THREAD_SEGMENTS_PER_TURN);
     let bore = f64::from(hole_diameter(&hole)) * 0.5;
     for p in &lines.positions {
@@ -135,7 +136,7 @@ fn a_cosmetic_thread_draws_a_helix_down_the_bore() {
     }
     set_hole(&mut hole, |h| *h.cosmetic_thread = false);
     assert!(
-        cosmetic_thread_lines(&doc, Some(body), &hole)
+        cosmetic_thread_lines(&doc, unadded, &hole)
             .positions
             .is_empty()
     );
@@ -203,7 +204,7 @@ fn copies_of_a_threaded_hole_are_threaded() {
     };
     let own = cosmetic_thread_lines(
         &doc,
-        Some(body),
+        hole,
         &DesignFeature::from_json(doc.feature_values(hole).unwrap()).unwrap(),
     );
     let copied = copied_thread_lines(&doc, body, copy);
@@ -249,13 +250,14 @@ fn a_copy_is_threaded_where_the_solid_shows_its_bore() {
     assert!(!bore_drawn(&kernel_api::TriMesh::default(), &bore, 1.25));
 }
 
-/// A cosmetic thread through all of an 8 mm plate stops at the plate's
-/// far side, though the plate is far wider than it is thick: at the
-/// bore's exit once the bore is cut, at the solid's far face along the
-/// hole before, and a thread depth longer than the hole stops there too.
+/// A cosmetic thread through all of an 8 mm plate asks the build how far
+/// its bore runs, of the solid the hole leaves, and stops where the build
+/// measured the bore leaving the plate, a thread depth longer than the
+/// hole there too; with no measure it draws nothing.
 #[test]
-fn a_cosmetic_thread_through_all_stops_where_the_hole_leaves_the_solid() {
-    let (mut doc, body, _) = doc_with_body_sketch();
+fn a_cosmetic_thread_through_all_stops_where_the_build_measured_its_bore() {
+    let (mut doc, body, base) = doc_with_body_sketch();
+    add(&mut doc, body, pad(base, 8.0), "Pad");
     let holes = points_sketch(&mut doc, body, &[(3.0, 4.0)]);
     let hole = |thread_depth: f32| {
         cosmetic_m6(holes, |h| {
@@ -264,49 +266,50 @@ fn a_cosmetic_thread_through_all_stops_where_the_hole_leaves_the_solid() {
             *h.thread_depth = thread_depth;
         })
     };
-    let plate = |bored: bool| {
-        let mut positions = Vec::new();
-        for corner in 0..8 {
-            positions.push([
-                if corner & 1 == 0 { -50.0 } else { 50.0 },
-                if corner & 2 == 0 { -50.0 } else { 50.0 },
-                if corner & 4 == 0 { -8.0 } else { 0.0 },
-            ]);
-        }
-        if bored {
-            for k in 0..16 {
-                let (sin, cos) = (std::f32::consts::TAU * k as f32 / 16.0).sin_cos();
-                for z in [0.0, -8.0] {
-                    positions.push([3.0 + 2.5 * cos, 4.0 + 2.5 * sin, z]);
-                }
-            }
-        }
-        core_document::ImportedGeometry {
-            mesh: std::sync::Arc::new(kernel_api::TriMesh {
-                positions,
-                ..Default::default()
-            }),
-            revision: 1,
-            bounds_mm: Some(([-50.0, -50.0, -8.0], [50.0, 50.0, 0.0])),
-            ..bare_geometry(None)
-        }
+    let id = add(&mut doc, body, hole(0.0), "Hole");
+    let plan = body_build_ops(&doc, body).unwrap();
+    let asked = measure_probes(&doc, body, &plan);
+    let bore = kernel_api::ShapeProbe::Bore {
+        origin: [3.0, 4.0, 0.0],
+        axis: [0.0, 0.0, -1.0],
+        radius: 2.5,
     };
-    for bored in [true, false] {
-        doc.derived_mut().set_imported_geometry(body, plate(bored));
-        for thread_depth in [0.0, 30.0] {
-            let lines = cosmetic_thread_lines(&doc, Some(body), &hole(thread_depth));
-            assert!(!lines.positions.is_empty());
-            let deepest = lines
-                .positions
-                .iter()
-                .map(|p| p[2])
-                .fold(f32::INFINITY, f32::min);
-            assert!(
-                (deepest + 8.0).abs() < 1e-3,
-                "bored {bored}, thread depth {thread_depth}: ends at {deepest}, not -8"
-            );
-            assert!(lines.positions.iter().all(|p| p[2] <= 1e-4));
-        }
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!((asked[0].feature, asked[0].probe.probe), (id, bore));
+    assert_eq!(
+        asked[0].probe.after_op,
+        plan.ops.len(),
+        "after the hole's cut"
+    );
+
+    assert!(
+        cosmetic_thread_lines(&doc, id, &hole(0.0))
+            .positions
+            .is_empty(),
+        "no measure, no thread"
+    );
+    doc.derived_mut().set_probed_references(
+        id,
+        core_document::ProbedReferences {
+            probes: vec![bore],
+            answers: vec![Ok(kernel_api::ProbeAnswer::Bore {
+                low: 0.0,
+                high: 8.0,
+            })],
+        },
+    );
+    for thread_depth in [0.0, 30.0] {
+        let lines = cosmetic_thread_lines(&doc, id, &hole(thread_depth));
+        let deepest = lines
+            .positions
+            .iter()
+            .map(|p| p[2])
+            .fold(f32::INFINITY, f32::min);
+        assert!(
+            (deepest + 8.0).abs() < 1e-5,
+            "thread depth {thread_depth}: ends at {deepest}, not -8"
+        );
+        assert!(lines.positions.iter().all(|p| p[2] <= 1e-4));
     }
 }
 

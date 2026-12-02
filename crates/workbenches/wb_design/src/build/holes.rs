@@ -196,7 +196,48 @@ pub(crate) struct Bore {
 pub(crate) fn threaded_bores_of(document: &Document, body: BodyId, id: FeatureId) -> Vec<Bore> {
     let features = design_features_of_body(document, body);
     let mut seen = Vec::new();
-    bores_of(document, body, &features, id, &mut seen)
+    bores_of(document, body, &features, id, &mut seen, true)
+}
+
+/// [`threaded_bores_of`] with every copy kept, whatever the solid shows.
+fn planned_bores_of(document: &Document, body: BodyId, id: FeatureId) -> Vec<Bore> {
+    let features = design_features_of_body(document, body);
+    let mut seen = Vec::new();
+    bores_of(document, body, &features, id, &mut seen, false)
+}
+
+/// What feature `id` of `body` asks of its solid for the threads it
+/// draws: the length of each bore of a hole through all that it makes
+/// (its own, or its copies of one).
+pub(crate) fn bore_probes(
+    document: &Document,
+    body: BodyId,
+    id: FeatureId,
+) -> Vec<kernel_api::ShapeProbe> {
+    let through = |hole: FeatureId| {
+        document
+            .feature_as::<DesignFeature>(hole)
+            .and_then(|h| match h {
+                DesignFeature::Hole {
+                    through_all: true, ..
+                } => Some(f64::from(hole_diameter(&h)) * 0.5),
+                _ => None,
+            })
+    };
+    planned_bores_of(document, body, id)
+        .into_iter()
+        .filter_map(|b| Some(bore_probe(b.mouth, b.into, through(b.hole)?)))
+        .collect()
+}
+
+/// The question how far a bore opening at `mouth`, running along `into`,
+/// `radius` across, runs through the solid.
+fn bore_probe(mouth: [f64; 3], into: [f64; 3], radius: f64) -> kernel_api::ShapeProbe {
+    kernel_api::ShapeProbe::Bore {
+        origin: mouth,
+        axis: into,
+        radius,
+    }
 }
 
 fn bores_of(
@@ -205,6 +246,7 @@ fn bores_of(
     features: &[(FeatureId, DesignFeature)],
     id: FeatureId,
     seen: &mut Vec<FeatureId>,
+    drawn_only: bool,
 ) -> Vec<Bore> {
     // A feature's history reads only what comes before it; `seen` is the
     // way down here, which guards a document whose originals point the
@@ -213,7 +255,7 @@ fn bores_of(
         return Vec::new();
     }
     seen.push(id);
-    let bores = bores_seen(document, body, features, id, seen);
+    let bores = bores_seen(document, body, features, id, seen, drawn_only);
     seen.pop();
     bores
 }
@@ -224,6 +266,7 @@ fn bores_seen(
     features: &[(FeatureId, DesignFeature)],
     id: FeatureId,
     seen: &mut Vec<FeatureId>,
+    drawn_only: bool,
 ) -> Vec<Bore> {
     let Some(at) = features.iter().position(|(f, _)| *f == id) else {
         return Vec::new();
@@ -258,9 +301,11 @@ fn bores_seen(
     };
     let source_bores: Vec<Bore> = sources
         .iter()
-        .flat_map(|source| bores_of(document, body, features, *source, seen))
+        .flat_map(|source| bores_of(document, body, features, *source, seen, drawn_only))
         .collect();
-    let solid = document.derived().local_geometry(body);
+    let solid = drawn_only
+        .then(|| document.derived().local_geometry(body))
+        .flatten();
     copies
         .iter()
         .zip(0u32..)
@@ -307,16 +352,17 @@ pub(super) fn bore_drawn(mesh: &kernel_api::TriMesh, bore: &Bore, radius: f64) -
 /// A cosmetic thread as lines in its body's frame: at every hole centre a
 /// helix of the thread's pitch, just inside the bore so the wall does not
 /// hide it, down the thread's length: the thread's own depth when set,
-/// never past the hole's end, which for a through hole is where the solid
-/// ends along it (`through_length`). Empty for a hole with no cosmetic
-/// thread.
+/// never past the hole's end, which for a through hole is where its bore's
+/// wall ends in the solid, as the last build of hole `id` measured it
+/// (`through_length`). Empty for a hole with no cosmetic thread, and a
+/// bore through all with no measure is not drawn.
 pub(crate) fn cosmetic_thread_lines(
     document: &Document,
-    body: Option<BodyId>,
+    id: FeatureId,
     feature: &DesignFeature,
 ) -> kernel_api::TriMesh {
     match threaded_bores(document, feature) {
-        Some(bores) => thread_lines(document, body, feature, bores),
+        Some(bores) => thread_lines(document, id, feature, bores),
         None => kernel_api::TriMesh::default(),
     }
 }
@@ -346,7 +392,7 @@ pub(crate) fn copied_thread_lines(
             across: bore.across,
             ..own
         };
-        let lines = thread_lines(document, Some(body), &hole, one);
+        let lines = thread_lines(document, id, &hole, one);
         let base = mesh.positions.len() as u32;
         mesh.positions.extend(lines.positions);
         mesh.normals.extend(lines.normals);
@@ -355,10 +401,11 @@ pub(crate) fn copied_thread_lines(
     mesh
 }
 
-/// [`cosmetic_thread_lines`] for the bores `bores` of hole `feature`.
+/// [`cosmetic_thread_lines`] for the bores `bores` of hole `feature`, a
+/// through bore's length as feature `asker` measured it.
 fn thread_lines(
     document: &Document,
-    body: Option<BodyId>,
+    asker: FeatureId,
     feature: &DesignFeature,
     bores: ThreadedBores,
 ) -> kernel_api::TriMesh {
@@ -377,15 +424,14 @@ fn thread_lines(
     if radius <= 0.0 || pitch <= 0.0 {
         return mesh;
     }
-    let solid = body.and_then(|b| document.derived().local_geometry(b));
     let (u, v) = (bores.across, cross3(into, bores.across));
     let turn = if bores.left_handed { -1.0 } else { 1.0 };
     for mouth in bores.mouths {
         let hole_length = if *through_all {
-            solid
-                .as_ref()
-                .and_then(|(mesh, bounds)| through_length(mesh, *bounds, mouth, into, bore))
-                .unwrap_or(20.0)
+            match through_length(document, asker, bore_probe(mouth, into, bore)) {
+                Some(length) => length,
+                None => continue,
+            }
         } else {
             f64::from(*depth)
         };
@@ -416,49 +462,22 @@ fn thread_lines(
     mesh
 }
 
-/// How far a through hole starting at `start` runs along `into` before it
-/// leaves the solid `mesh` (in the body's frame): to the deepest point of
-/// its bore's wall, the mesh's points within `bore` of its axis, or, with
-/// no bore cut there, to the far side of the solid's bounds.
+/// How far the bore `probe` asks of runs from its mouth before it leaves
+/// the solid, as the last build of feature `asker` measured its wall;
+/// `None` when it was not measured or runs nowhere into the solid.
 fn through_length(
-    mesh: &kernel_api::TriMesh,
-    bounds: Option<([f32; 3], [f32; 3])>,
-    start: [f64; 3],
-    into: [f64; 3],
-    bore: f64,
+    document: &Document,
+    asker: FeatureId,
+    probe: kernel_api::ShapeProbe,
 ) -> Option<f64> {
-    // How far along the axis a point lies, and how far off it.
-    let along = |p: [f64; 3]| {
-        let d: [f64; 3] = std::array::from_fn(|k| p[k] - start[k]);
-        let down = d[0] * into[0] + d[1] * into[1] + d[2] * into[2];
-        let off: [f64; 3] = std::array::from_fn(|k| d[k] - into[k] * down);
-        (
-            down,
-            (off[0] * off[0] + off[1] * off[1] + off[2] * off[2]).sqrt(),
-        )
-    };
-    let deepest = |far: Option<f64>, down: f64| Some(far.map_or(down, |f: f64| f.max(down)));
-    let reach = bore * 1.01 + 1e-3;
-    let wall = mesh
-        .positions
-        .iter()
-        .map(|p| along(p.map(f64::from)))
-        .filter(|(down, off)| *off <= reach && *down > 0.0)
-        .map(|(down, _)| down)
-        .fold(None, deepest);
-    if wall.is_some() {
-        return wall;
+    match document
+        .derived()
+        .probed_references(asker)?
+        .answer(&probe)?
+    {
+        Ok(kernel_api::ProbeAnswer::Bore { high, .. }) if *high > 0.0 => Some(*high),
+        _ => None,
     }
-    let (lo, hi) = bounds.or_else(|| mesh.bounds())?;
-    (0..8)
-        .map(|corner| {
-            along(std::array::from_fn(|k| {
-                f64::from(if corner >> k & 1 == 0 { lo[k] } else { hi[k] })
-            }))
-            .0
-        })
-        .fold(None, deepest)
-        .filter(|far| *far > 0.0)
 }
 
 pub(super) fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
