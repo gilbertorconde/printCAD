@@ -2098,3 +2098,85 @@ fn a_patch_network_fits_a_scan_in_one_shell() {
         }
     }
 }
+
+/// A rail of two lines drawn in separate sketches, the second starting
+/// `miss` mm past where the first ends.
+fn rail_sweep(miss: f64) -> Result<SolidBuildResult, kernel_api::ChainError> {
+    let arch = sketch(
+        plane([0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+        vec![arc([0.0, 0.0], [5.0, 3.0], [10.0, 0.0])],
+    );
+    build(vec![SurfaceOp::SweepTwoRails {
+        profile: vec![arch],
+        first_rail: vec![
+            line_3d([0.0, 0.0, 0.0], [0.0, 10.0, 0.0]),
+            line_3d([0.0, 10.0 + miss, 0.0], [0.0, 20.0, 0.0]),
+        ],
+        second_rail: vec![line_3d([10.0, 0.0, 0.0], [10.0, 20.0, 0.0])],
+    }])
+}
+
+/// Lines from separate sketches chain into one rail where they meet end
+/// to end, exactly or within the contract's join, as one sketch's lines
+/// do; a rail whose lines leave a gap is refused, the gap named.
+#[test]
+fn a_rail_of_curves_from_separate_sketches_chains_where_they_meet() {
+    for miss in [0.0, 5e-4] {
+        let result = rail_sweep(miss).unwrap_or_else(|e| panic!("miss {miss}: {e:?}"));
+        assert_eq!(census(&result), (1, 0), "miss {miss}");
+        let (lo, hi) = bounds(&result);
+        assert!(
+            lo[1].abs() < 1e-3 && (hi[1] - 20.0).abs() < 1e-3,
+            "miss {miss}: {lo:?} {hi:?}"
+        );
+    }
+    let why = rail_sweep(0.5).unwrap_err().message;
+    assert!(
+        why.contains("first rail") && why.contains("a gap of 0.5000 mm"),
+        "{why}"
+    );
+    assert!(why.contains("(0.0000, 10.0000, 0.0000)"), "{why}");
+}
+
+/// A box's front edge and a sketch's line going on from the edge's end
+/// at `miss` mm off its corner, swept along as one path.
+fn edge_and_line_sweep(miss: f64) -> Result<SolidBuildResult, kernel_api::ChainError> {
+    try_chain(&[
+        super::common::primitive(kernel_api::PrimitiveKind::Box {
+            length: 10.0,
+            width: 10.0,
+            height: 10.0,
+        }),
+        SolidOp::Surface(SurfaceOp::Sweep {
+            profile: vec![sketch(xy(0.0), vec![line([0.0, -2.0], [0.0, -4.0])])],
+            path: vec![
+                CurveSource::Edge(kernel_api::EdgeProbe {
+                    point: [5.0, 0.0, 0.0],
+                    direction: [-1.0, 0.0, 0.0],
+                    faces: [0, 0],
+                }),
+                line_3d([10.0, miss, 0.0], [20.0, miss, 0.0]),
+            ],
+            frame: Default::default(),
+        }),
+    ])
+}
+
+/// A path of a box's edge and a sketch's line starting on the edge's
+/// corner chains into one path, the line ending on the corner's vertex.
+#[test]
+fn a_path_of_a_body_edge_and_a_sketch_line_chains() {
+    let result = edge_and_line_sweep(0.0).unwrap();
+    let (_, hi) = bounds(&result);
+    assert!((hi[0] - 20.0).abs() < 1e-3, "{hi:?}");
+}
+
+/// The same path with the line starting within the contract's join of
+/// the corner but past the corner vertex's own tolerance chains too.
+#[test]
+#[ignore = "kernel: make_wire refuses ends within a join that are different vertices, and a solid's edge cannot be rebuilt on the line's vertex (ogeom-rs#1435)"]
+fn a_path_of_a_body_edge_and_a_sketch_line_a_hair_off_its_corner_chains() {
+    let result = edge_and_line_sweep(5e-4).unwrap();
+    let (_, hi) = bounds(&result);
+    assert!((hi[0] - 20.0).abs() < 1e-3, "{hi:?}");
+}

@@ -235,22 +235,115 @@ fn shapes_of(
 }
 
 /// The edges of the sources, in their order: a wire's in its own order.
+/// The sketches' curves share their vertices where their ends meet
+/// ([`profile::build_joined_edges`]), so curves from separate sketches
+/// chain as one sketch's do.
 fn edges_of(
     model: &mut Model,
     base: Option<&Shape>,
     curves: &[CurveSource],
 ) -> Result<Vec<Shape>, String> {
+    if curves.is_empty() {
+        return Err("the step has no curves to build from".into());
+    }
+    let sketched: Vec<_> = curves
+        .iter()
+        .filter_map(|c| match c {
+            CurveSource::Sketch { plane, wire } => Some((plane, wire)),
+            CurveSource::Edge(_) | CurveSource::BodyEdge { .. } => None,
+        })
+        .collect();
+    // The picked edges first, so the sketches' curves can end on their
+    // corners.
+    let mut picked = Vec::with_capacity(curves.len());
+    for curve in curves {
+        let mut edges = Vec::new();
+        if !matches!(curve, CurveSource::Sketch { .. }) {
+            for shape in shapes_of(model, base, std::slice::from_ref(curve))? {
+                match model.kind_of(&shape) {
+                    Ok(ShapeType::Edge) => edges.push(shape),
+                    _ => edges.extend(
+                        explore_unique(model, &shape, ShapeType::Edge)
+                            .map_err(|e| format!("reading a curve's edges failed: {e}"))?,
+                    ),
+                }
+            }
+        }
+        picked.push(edges);
+    }
+    let mut corners = Vec::new();
+    for edge in picked.iter().flatten() {
+        if let Ok(Some((a, b))) = ogeom::algo::edge_vertices(model, edge) {
+            corners.extend([a, b]);
+        }
+    }
+    let mut joined = profile::build_joined_edges(model, &sketched, &corners)?.into_iter();
     let mut edges = Vec::new();
-    for shape in shapes_of(model, base, curves)? {
-        match model.kind_of(&shape) {
-            Ok(ShapeType::Edge) => edges.push(shape),
-            _ => edges.extend(
-                explore_unique(model, &shape, ShapeType::Edge)
-                    .map_err(|e| format!("reading a curve's edges failed: {e}"))?,
-            ),
+    for (curve, picked) in curves.iter().zip(picked) {
+        if matches!(curve, CurveSource::Sketch { .. }) {
+            edges.extend(joined.next().unwrap_or_default());
+        } else {
+            edges.extend(picked);
         }
     }
     Ok(edges)
+}
+
+/// Where a chain of `edges` misses joining up: the narrowest gap between
+/// two ends that meet no other end, said as its width and place, or
+/// nothing when no more than a chain's own two ends are free (or the
+/// edges have no ends).
+fn chain_gap(model: &Model, edges: &[Shape]) -> Option<String> {
+    let mut ends = Vec::new();
+    for edge in edges {
+        let (a, b) = ogeom::algo::edge_vertices(model, edge).ok()??;
+        for v in [a, b] {
+            let point = model.node(&v)?.data().as_vertex()?.point;
+            ends.push(v.transform(model.datums()).ok()?.apply(point));
+        }
+    }
+    let near = kernel_api::JOIN_MM;
+    let free: Vec<Point> = ends
+        .iter()
+        .enumerate()
+        .filter(|&(i, p)| {
+            !ends
+                .iter()
+                .enumerate()
+                .any(|(j, q)| j / 2 != i / 2 && (*p - *q).magnitude() < near)
+        })
+        .map(|(_, p)| *p)
+        .collect();
+    if free.len() <= 2 {
+        return None;
+    }
+    let mut best: Option<(f64, Point, Point)> = None;
+    for (i, a) in free.iter().enumerate() {
+        for b in &free[i + 1..] {
+            let d = (*a - *b).magnitude();
+            if best.is_none_or(|(w, ..)| d < w) {
+                best = Some((d, *a, *b));
+            }
+        }
+    }
+    let (width, a, b) = best?;
+    let at = |p: Point| {
+        let [x, y, z] = array(p);
+        format!("({x:.4}, {y:.4}, {z:.4})")
+    };
+    Some(format!(
+        "a gap of {width:.4} mm between the ends at {} and {}",
+        at(a),
+        at(b)
+    ))
+}
+
+/// `message` with the chain's gap named, when it has one.
+fn with_gap(model: &Model, edges: &[Shape], message: String) -> String {
+    match chain_gap(model, edges) {
+        Some(gap) => format!("{message} ({gap})"),
+        None => message,
+    }
 }
 
 fn extrude(
@@ -476,11 +569,16 @@ fn chain(
     if edges.len() == 1 {
         return Ok(edges[0].clone());
     }
-    let ordered = ogeom::algo::order_edges(model, &edges, tol())
-        .map_err(|e| format!("the {what} does not run end to end: {e}"))?;
+    let ordered = ogeom::algo::order_edges(model, &edges, tol()).map_err(|e| {
+        with_gap(
+            model,
+            &edges,
+            format!("the {what} does not run end to end: {e}"),
+        )
+    })?;
     make_wire(model, &ordered, tol())
         .map(|built| built.shape)
-        .map_err(|e| format!("the {what} is not one chain: {e}"))
+        .map_err(|e| with_gap(model, &edges, format!("the {what} is not one chain: {e}")))
 }
 
 /// A profile swept between two rails, its ends riding them.
@@ -573,11 +671,22 @@ fn sweep(
 ) -> Result<Shape, String> {
     let profiles = shapes_of(model, base, profile)?;
     let path_edges = edges_of(model, base, path)?;
-    let ordered = ogeom::algo::order_edges(model, &path_edges, tol())
-        .map_err(|e| format!("the path does not run end to end: {e}"))?;
+    let ordered = ogeom::algo::order_edges(model, &path_edges, tol()).map_err(|e| {
+        with_gap(
+            model,
+            &path_edges,
+            format!("the path does not run end to end: {e}"),
+        )
+    })?;
     let ordered = from_end_nearest(model, ordered, &profiles)?;
     let spine = make_wire(model, &ordered, tol())
-        .map_err(|e| format!("the path is not one chain: {e}"))?
+        .map_err(|e| {
+            with_gap(
+                model,
+                &path_edges,
+                format!("the path is not one chain: {e}"),
+            )
+        })?
         .shape;
     let law = match frame {
         PipeFrame::Frenet => PipeLaw::Frenet,
