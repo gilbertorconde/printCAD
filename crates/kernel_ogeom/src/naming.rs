@@ -691,10 +691,11 @@ pub(crate) enum Walls {
     /// Each segment sweeps one wall; a segment the record traces to
     /// several faces names none of them by the record.
     One,
-    /// The profile runs down a path, each segment sweeping a piece of
-    /// wall leg after leg: the first piece the kernel built takes the
-    /// segment's name, the `k`th after it that name's child `k`. The ends
-    /// are the faces the kernel marks as the sweep's start and end.
+    /// Each segment sweeps a piece of wall leg after leg of a path, or
+    /// run after run between a ruled loft's sections: the first piece the
+    /// kernel built takes the segment's name, the `k`th after it that
+    /// name's child `k`. The ends are the faces the kernel marks as the
+    /// sweep's start and end.
     Along,
 }
 

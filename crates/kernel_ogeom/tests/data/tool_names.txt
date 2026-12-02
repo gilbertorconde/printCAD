@@ -289,15 +289,29 @@ smooth loft of three: 0 0 200 017999c66530b3fc
 smooth loft of three: 0 72 93 26e5a14a09626fb1
 smooth loft of three: 72 0 93 022a157393cbbf77
 loft of three: -100 0 50 cdeeecd7da37e67d
-loft of three: -100 0 150 1f94f40c88903d4d
+loft of three: -100 0 150 8bbb00f882af4d98
 loft of three: 0 -100 50 37f2acbe1d1ecfa0
-loft of three: 0 -100 150 8989d195a48ae331
+loft of three: 0 -100 150 bf523a4f536764d9
 loft of three: 0 0 0 d2ff6496fab0eb65
 loft of three: 0 0 200 017999c66530b3fc
 loft of three: 0 100 50 26e5a14a09626fb1
-loft of three: 0 100 150 1b254299ac9be98d
+loft of three: 0 100 150 4900c09ece9cb083
 loft of three: 100 0 50 022a157393cbbf77
-loft of three: 100 0 150 1d8758fa874db7f3
+loft of three: 100 0 150 a6b3515bc901d788
+ruled loft of three: -82 0 46 cdeeecd7da37e67d
+ruled loft of three: -70 0 152 8bbb00f882af4d98
+ruled loft of three: 0 -82 46 37f2acbe1d1ecfa0
+ruled loft of three: 0 -70 152 bf523a4f536764d9
+ruled loft of three: 0 0 0 d2ff6496fab0eb65
+ruled loft of three: 0 0 200 017999c66530b3fc
+ruled loft of three: 0 70 152 4900c09ece9cb083
+ruled loft of three: 0 82 46 26e5a14a09626fb1
+ruled loft of three: 70 0 152 a6b3515bc901d788
+ruled loft of three: 82 0 46 022a157393cbbf77
+ruled loft of circles: 0 0 0 d2ff6496fab0eb65
+ruled loft of circles: 0 0 46 95f36565a15afb6b
+ruled loft of circles: 0 0 152 46d78811407a2ec9
+ruled loft of circles: 0 0 200 017999c66530b3fc
 pipe: -20 0 100 cdeeecd7da37e67d
 pipe: 0 -20 100 37f2acbe1d1ecfa0
 pipe: 0 0 0 d2ff6496fab0eb65
