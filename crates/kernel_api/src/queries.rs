@@ -42,13 +42,16 @@ pub trait KernelQueries: Send + Sync {
         Err(KernelError::Unsupported("fit_chain_2d".into()))
     }
 
-    /// A closed wire of lines and arcs, its segments end to end, offset by
-    /// `distance`: out of the area it encloses when positive, into it when
-    /// negative. Where a corner opens a gap the two sides meet in an arc
+    /// A wire of lines and arcs, its segments end to end, offset by
+    /// `distance`. A closed wire moves out of the area it encloses when
+    /// positive, into it when negative; an offset that crosses itself is
+    /// split there into the loops that stand the whole distance off the
+    /// wire, each loop's pieces in order, end to start. An open wire's
+    /// copy is one run of pieces `distance` to its left as it runs (its
+    /// right when negative), in the wire's order, its ends square off the
+    /// wire's. Where a corner opens a gap the two sides meet in an arc
     /// about the corner (`round`) or run on until they meet; where they
-    /// overlap they are trimmed to their crossing. An offset that crosses
-    /// itself is split there into the loops that stand the whole distance
-    /// off the wire, each loop's pieces in order, end to start.
+    /// overlap they are trimmed to their crossing.
     fn offset_wire_2d(
         &self,
         _wire: &ProfileWire,

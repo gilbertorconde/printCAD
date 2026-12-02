@@ -1903,6 +1903,7 @@ fn split_line_end_to_end() {
 #[test]
 fn offset_rectangle_end_to_end_produces_closed_loop() {
     let mut h = Harness::sketching();
+    h.kernel = Some(&kernel_ogeom::QUERIES);
     h.click(0.0, 0.0, "sketch.rect");
     h.click(12.0, 8.0, "sketch.rect");
     h.box_select(-2.0, -2.0, 14.0, 10.0);
@@ -1926,6 +1927,7 @@ fn offset_rectangle_end_to_end_produces_closed_loop() {
 #[test]
 fn an_offset_waits_in_the_panel_for_its_distance() {
     let mut h = Harness::sketching();
+    h.kernel = Some(&kernel_ogeom::QUERIES);
     h.click(0.0, 0.0, "sketch.rect");
     h.click(12.0, 8.0, "sketch.rect");
     h.box_select(-2.0, -2.0, 14.0, 10.0);
@@ -2003,6 +2005,7 @@ fn an_offset_of_several_curves_moves_each_the_same_way() {
 #[test]
 fn an_offset_of_a_rectangle_and_its_hole_copies_each() {
     let mut h = Harness::sketching();
+    h.kernel = Some(&kernel_ogeom::QUERIES);
     h.click(0.0, 0.0, "sketch.rect");
     h.click(12.0, 8.0, "sketch.rect");
     h.click(6.0, 4.0, "sketch.circle");
