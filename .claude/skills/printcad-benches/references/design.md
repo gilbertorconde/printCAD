@@ -24,8 +24,10 @@
   `build/`: `extrude`, `sweeps`, `dressup`, `patterns`, `bodies`, `holes`,
   `threads` (a Thread on a picked cylinder, `SolidOp::Thread`, and a Rib
   from an open chain, `SolidOp::Rib`; the view's seat of a thread, its
-  length handle and a cosmetic one's helix and callout read the body's
-  mesh, `thread_seat`); a Fill pattern goes as one `PatternStep::Fill`
+  length handle and a cosmetic one's helix and callout read the build's
+  answer to the thread's `ShapeProbe::RoundFace`, `thread_seat`, and a
+  cosmetic thread through all its bore's `ShapeProbe::Bore`, both asked
+  by `measure_probes` after the datums' probes); a Fill pattern goes as one `PatternStep::Fill`
   (`fill_layout`: its region, lattice, and where its originals stand and the
   outline they make, read from their sketches and sizes), which the kernel
   lays out and builds itself (`kernel_ogeom/src/ops/fill.rs`),

@@ -933,7 +933,7 @@ pub fn feature_editor(
             changed |= hole::hole_editor(f, ctx, fx, body, feature_id, feature);
         }
         DesignFeature::Thread { .. } => {
-            changed |= threads::thread_editor(f, ctx, fx, body, feature);
+            changed |= threads::thread_editor(f, ctx, fx, feature_id, feature);
         }
         DesignFeature::Rib { .. } => {
             changed |= ribs::rib_editor(f, ctx, fx, body, feature_id, feature);

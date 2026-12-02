@@ -584,15 +584,23 @@ fn a_package_sections_its_rod_reads_its_faces_and_threads_it() {
         .iter()
         .map(|f| kernel_api::naming::name_of_id(f.0.as_bytes()))
         .collect();
+    // The plan asks the thread's round face of the solid it builds.
+    let asked: Vec<kernel_api::ChainProbe> = plan.probes.iter().map(|p| p.probe).collect();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(plan.probes[0].feature, feature);
     let built = kernel_ogeom::OgeomKernel::new()
         .execute_solid_chain(
             kernel_ogeom::ChainRequest::new(
                 &plan.ops,
                 &kernel_api::TessellationSettings::default(),
             )
-            .tags(&tags),
+            .tags(&tags)
+            .probes(&asked),
         )
         .expect("the rod builds");
+    document
+        .derived_mut()
+        .store_probe_answers(&plan.probes, &built.probes);
     document
         .derived_mut()
         .set_imported_brep_data(body, built.brep_blob, Vec::new());

@@ -2,7 +2,7 @@
 //! face as the view draws it.
 
 use core_document::{BodyId, Document, FeatureId};
-use kernel_api::{FaceProbe, FaceSurface, FaceThread, SolidOp};
+use kernel_api::{FaceProbe, FaceThread, SolidOp};
 
 use crate::feature::{DesignFeature, FacePick};
 
@@ -182,12 +182,29 @@ fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-/// Where thread `feature` of `body` sits: on the cylinder of the body's
-/// solid nearest where its face was picked, as long as the solid's faces
-/// on that cylinder reach; `None` when the solid has no cylinder there.
+/// What thread `id` asks of its body's solid: its face's cylinder and how
+/// far the faces on it reach along its axis, the face as the thread was
+/// made on it (its stored data, as the face probes that follow it ask).
+pub(crate) fn seat_probe(document: &Document, id: FeatureId) -> Option<kernel_api::ShapeProbe> {
+    use core_document::WorkbenchFeature as _;
+    let node = document.get_feature_meta(id)?;
+    let DesignFeature::Thread { face, .. } = DesignFeature::from_json(&node.data).ok()? else {
+        return None;
+    };
+    Some(kernel_api::ShapeProbe::RoundFace {
+        point: face.point.map(f64::from),
+        normal: face.normal.map(f64::from),
+        name: face.name,
+    })
+}
+
+/// Where thread `feature` (feature `id`) sits: on the cylinder of its
+/// face, as far as the solid's faces on that cylinder reach, as the last
+/// build measured them on the solid before the thread; `None` when the
+/// build found no round face there.
 pub(crate) fn thread_seat(
     document: &Document,
-    body: BodyId,
+    id: FeatureId,
     feature: &DesignFeature,
 ) -> Option<ThreadSeat> {
     let DesignFeature::Thread {
@@ -200,61 +217,26 @@ pub(crate) fn thread_seat(
     else {
         return None;
     };
-    let (mesh, _) = document.derived().local_geometry(body)?;
-    let cylinder = |t: usize| -> Option<([f64; 3], [f64; 3], f64)> {
-        let index = *mesh.faces.get(t)? as usize;
-        match mesh.face_surfaces.get(index)? {
-            FaceSurface::Cylinder {
-                origin,
-                axis,
-                radius,
-            } if *radius > 0.0 => {
-                let axis = axis.map(f64::from);
-                let len = dot(axis, axis).sqrt();
-                (len > 0.0).then(|| {
-                    (
-                        origin.map(f64::from),
-                        axis.map(|c| c / len),
-                        f64::from(*radius),
-                    )
-                })
-            }
-            _ => None,
-        }
+    let Ok(kernel_api::ProbeAnswer::RoundFace {
+        origin,
+        axis,
+        radius,
+        low: lo,
+        high: hi,
+        ..
+    }) = document
+        .derived()
+        .probed_references(id)?
+        .answer(&seat_probe(document, id)?)?
+    else {
+        return None;
     };
-    let triangles = mesh.indices.as_chunks::<3>().0;
-    let corner = |i: u32| mesh.positions[i as usize].map(f64::from);
-    let picked = face.point.map(f64::from);
-    // How far the picked point lies from a triangle.
-    let near = |tri: &[u32; 3]| {
-        let [a, b, c] = tri.map(|i| glam::Vec3::from_array(mesh.positions[i as usize]));
-        core_document::mesh_query::triangle_distance_sq(glam::Vec3::from_array(face.point), a, b, c)
-    };
-    let (_, (origin, axis, radius)) = triangles
-        .iter()
-        .enumerate()
-        .filter_map(|(t, tri)| Some((near(tri), cylinder(t)?)))
-        .min_by(|a, b| a.0.total_cmp(&b.0))?;
-    let same = |(o, a, r): ([f64; 3], [f64; 3], f64)| {
-        let off: [f64; 3] = std::array::from_fn(|k| o[k] - origin[k]);
-        let along = dot(off, axis);
-        let square: [f64; 3] = std::array::from_fn(|k| off[k] - axis[k] * along);
-        dot(a, axis).abs() > 0.9999
-            && dot(square, square).sqrt() < 1e-3 * radius.max(1.0)
-            && (r - radius).abs() < 1e-3 * radius.max(1.0)
-    };
-    let along = |p: [f64; 3]| dot(std::array::from_fn(|k| p[k] - origin[k]), axis);
-    let (lo, hi) = triangles
-        .iter()
-        .enumerate()
-        .filter(|(t, _)| cylinder(*t).is_some_and(same))
-        .flat_map(|(_, tri)| tri.map(|i| along(corner(i))))
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), t| {
-            (lo.min(t), hi.max(t))
-        });
-    if hi <= lo {
+    let (origin, axis, radius, lo, hi) = (*origin, *axis, *radius, *lo, *hi);
+    if hi <= lo || radius <= 0.0 {
         return None;
     }
+    let picked = face.point.map(f64::from);
+    let along = |p: [f64; 3]| dot(std::array::from_fn(|k| p[k] - origin[k]), axis);
     let at = along(picked);
     let radial: [f64; 3] = std::array::from_fn(|k| picked[k] - origin[k] - axis[k] * at);
     let reach = dot(radial, radial).sqrt();
@@ -292,10 +274,10 @@ pub(crate) fn thread_seat(
 /// for a thread that is cut, or whose face the solid does not show.
 pub(crate) fn thread_lines(
     document: &Document,
-    body: BodyId,
+    id: FeatureId,
     feature: &DesignFeature,
 ) -> kernel_api::TriMesh {
-    match thread_seat(document, body, feature) {
+    match thread_seat(document, id, feature) {
         Some(seat) => seat_lines(feature, &seat),
         None => kernel_api::TriMesh::default(),
     }
@@ -354,7 +336,7 @@ pub(crate) fn copied_thread_seats(
 ) -> Vec<(DesignFeature, ThreadSeat)> {
     let features = super::design_features_of_body(document, body);
     let mut seen = Vec::new();
-    let seats = seats_of(document, body, &features, id, &mut seen);
+    let seats = seats_of(document, &features, id, &mut seen);
     let Some((mesh, _)) = document.derived().local_geometry(body) else {
         return seats;
     };
@@ -369,7 +351,6 @@ pub(crate) fn copied_thread_seats(
 /// way down, which guards originals that point the other way.
 fn seats_of(
     document: &Document,
-    body: BodyId,
     features: &[(FeatureId, DesignFeature)],
     id: FeatureId,
     seen: &mut Vec<FeatureId>,
@@ -382,7 +363,7 @@ fn seats_of(
     };
     let feature = &features[at].1;
     if let DesignFeature::Thread { cosmetic: true, .. } = feature {
-        return thread_seat(document, body, feature)
+        return thread_seat(document, id, feature)
             .map(|seat| vec![(feature.clone(), seat)])
             .unwrap_or_default();
     }
@@ -404,7 +385,7 @@ fn seats_of(
     seen.push(id);
     let own: Vec<(DesignFeature, ThreadSeat)> = sources
         .iter()
-        .flat_map(|source| seats_of(document, body, features, *source, seen))
+        .flat_map(|source| seats_of(document, features, *source, seen))
         .collect();
     seen.pop();
     copies

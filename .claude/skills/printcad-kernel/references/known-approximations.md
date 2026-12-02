@@ -93,7 +93,9 @@
   clearances otherwise; "Modeled thread" also cuts the standard's groove
   (60° or 55°) along a helix out to the major diameter, along a cone for a
   taper (`thread_cut` in `wb_design/src/build/holes.rs`). A cosmetic thread
-  (`cosmetic_thread`) draws a helix instead, and its designation reaches
+  (`cosmetic_thread`) draws a helix instead, a through hole's as long as
+  the build measured its bore's wall with `extent_along`
+  (`ShapeProbe::Bore`, nothing drawn without that answer), and its designation reaches
   the host through `BenchOutput::cosmetic_threads` (`ThreadCallout`, kept by
   `DocumentService::evaluate` as derived `Derived::cosmetic_threads`),
   which the parts list's Threads column, `app/annotations.rs`'s callouts

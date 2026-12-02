@@ -193,6 +193,79 @@ fn a_patterned_cosmetic_thread_is_called_out_on_every_copy() {
     );
 }
 
+/// A cosmetic thread the whole length of a shaft whose top a round bar
+/// lying across it cuts away runs exactly to the highest point the cut
+/// leaves on the shaft's side, 7 mm up, which lies between the display
+/// mesh's points, so the mesh falls short of it.
+#[test]
+fn a_cosmetic_thread_runs_its_round_face_s_exact_length() {
+    use super::common::{Features, registry, settle_as_host};
+    use core_document::Document;
+    let registry = registry();
+    let mut doc = Document::new("t");
+    let body = doc.create_body(Some("Shaft".into()));
+    doc.add_in(
+        body,
+        "Shaft",
+        primitive_feature(
+            PrimitiveKind::Cylinder {
+                radius: 3.0,
+                height: 10.0,
+                angle_deg: 360.0,
+            },
+            [0.0; 3],
+        ),
+    );
+    // A bar 5 mm round along a level line 11 mm up, turned 1 rad off X:
+    // the shaft's side keeps 11 - sqrt(25 - w^2) of height where it lies
+    // w across the bar, highest at w = 3, 1 rad round from the seam's
+    // quarter turns.
+    let along = [1.0f64.cos(), 1.0f64.sin(), 0.0];
+    let mut bar = primitive_feature(
+        PrimitiveKind::Cylinder {
+            radius: 5.0,
+            height: 40.0,
+            angle_deg: 360.0,
+        },
+        [-20.0 * along[0], -20.0 * along[1], 11.0],
+    );
+    if let wb_design::DesignFeature::Primitive {
+        placement,
+        subtractive,
+        ..
+    } = &mut bar
+    {
+        placement.x_axis = [0.0, 0.0, 1.0];
+        placement.z_axis = along;
+        *subtractive = true;
+    }
+    doc.add_in(body, "Bar", bar);
+    let thread = doc.add_in(body, "Thread", thread_feature(3.0, "M6", true));
+    wb_design::mark_all_design_features_dirty(&mut doc);
+    settle_as_host(&registry, &mut doc);
+    let lines = registry
+        .feature_geometry(&doc, thread)
+        .expect("the thread draws");
+    let top = lines
+        .mesh
+        .positions
+        .iter()
+        .map(|p| f64::from(p[2]))
+        .fold(f64::NEG_INFINITY, f64::max);
+    assert!((top - 7.0).abs() < 1e-4, "the thread ends at {top}, not 7");
+    let (mesh, _) = doc
+        .derived()
+        .local_geometry(body)
+        .expect("the shaft is built");
+    let drawn = mesh
+        .positions
+        .iter()
+        .filter(|p| (f64::from(p[0]).hypot(f64::from(p[1])) - 3.0).abs() < 1e-3)
+        .map(|p| f64::from(p[2]))
+        .fold(f64::NEG_INFINITY, f64::max);
+    assert!(drawn < 7.0 - 1e-4, "the mesh's side reaches {drawn}");
+}
+
 /// Threads cut along their whole length (many turns, long builds): run
 /// with the package's `heavy-tests` feature (`node scripts/test-budget.mjs --heavy`).
 #[cfg(feature = "heavy-tests")]

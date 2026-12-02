@@ -793,6 +793,101 @@ fn a_variable_drives_a_named_sketch_dimension_and_the_pad_on_it() {
     assert!((z - 4.0).abs() < 1e-3, "{z}");
 }
 
+/// The deepest of `mesh`'s points along `into` from `mouth` within
+/// `radius` of that axis: how far a bore runs as the display mesh draws
+/// its wall.
+fn mesh_bore_depth(
+    mesh: &kernel_api::TriMesh,
+    mouth: [f64; 3],
+    into: [f64; 3],
+    radius: f64,
+) -> f64 {
+    mesh.positions
+        .iter()
+        .filter_map(|p| {
+            let d: [f64; 3] = std::array::from_fn(|k| f64::from(p[k]) - mouth[k]);
+            let down: f64 = (0..3).map(|k| d[k] * into[k]).sum();
+            let off: f64 = (0..3)
+                .map(|k| (d[k] - into[k] * down).powi(2))
+                .sum::<f64>()
+                .sqrt();
+            (off <= radius * 1.01 + 1e-3).then_some(down)
+        })
+        .fold(f64::NEG_INFINITY, f64::max)
+}
+
+/// A cosmetic M6 thread through all of a round bar lying across the hole
+/// runs exactly to where the bore leaves the bar: 6 mm down through a bar
+/// 3 mm round whose top the hole starts on, the bore's exit deepest
+/// where the bar's axis passes under it, between the display mesh's
+/// points there, which fall short of it.
+#[test]
+fn a_cosmetic_thread_through_a_round_bar_runs_the_bore_s_exact_length() {
+    use super::common::{primitive_feature, registry, settle_as_host};
+    let registry = registry();
+    let mut doc = Document::new("t");
+    let body = doc.create_body(Some("Bar".into()));
+    // The bar's axis runs across the XY plane, turned off the X axis so
+    // its deepest point under the hole is no seam of the bore.
+    let along = [0.3f64.cos(), 0.3f64.sin(), 0.0];
+    let mut bar = primitive_feature(
+        kernel_api::PrimitiveKind::Cylinder {
+            radius: 3.0,
+            height: 20.0,
+            angle_deg: 360.0,
+        },
+        [-10.0 * along[0], -10.0 * along[1], -3.0],
+    );
+    if let DesignFeature::Primitive { placement, .. } = &mut bar {
+        placement.x_axis = [0.0, 0.0, 1.0];
+        placement.z_axis = along;
+    }
+    doc.add_in(body, "Bar", bar);
+    let mut holes = Sketch::new("holes");
+    holes.add_geometry(GeometryElement::Point(Point::new(Vec2D::new(0.0, 0.0))));
+    let holes = doc.add_in(body, "holes", SketchFeature::new(holes, SketchPlane::xy()));
+    let hole = doc.add_in(
+        body,
+        "Hole",
+        edited(plain_hole(holes, 5.0, 0.0), |f| {
+            if let DesignFeature::Hole {
+                through_all,
+                thread,
+                threaded,
+                cosmetic_thread,
+                ..
+            } = f
+            {
+                *through_all = true;
+                *thread = Some(iso("M6"));
+                *threaded = true;
+                *cosmetic_thread = true;
+            }
+        }),
+    );
+    wb_design::mark_all_design_features_dirty(&mut doc);
+    settle_as_host(&registry, &mut doc);
+    let lines = registry
+        .feature_geometry(&doc, hole)
+        .expect("the thread draws");
+    let deepest = lines
+        .mesh
+        .positions
+        .iter()
+        .map(|p| f64::from(p[2]))
+        .fold(f64::INFINITY, f64::min);
+    assert!(
+        (deepest + 6.0).abs() < 1e-5,
+        "the thread ends at {deepest}, not -6"
+    );
+    let (mesh, _) = doc
+        .derived()
+        .local_geometry(body)
+        .expect("the bar is built");
+    let drawn = mesh_bore_depth(&mesh, [0.0; 3], [0.0, 0.0, -1.0], 2.5);
+    assert!(drawn < 6.0 - 5e-5, "the mesh's wall reaches {drawn}");
+}
+
 /// An M6 hole with its thread modeled: the thread's groove is cut into the
 /// tap-drilled wall, out toward the M6 major diameter, a closed solid.
 #[test]

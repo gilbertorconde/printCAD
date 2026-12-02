@@ -542,7 +542,7 @@ fn thread_handle(maker: &Maker, part: &DesignFeature) -> Option<Handle> {
     else {
         return None;
     };
-    let seat = crate::build::thread_seat(maker.document, maker.body, part)?;
+    let seat = crate::build::thread_seat(maker.document, maker.feature, part)?;
     let rim: [f64; 3] = std::array::from_fn(|k| seat.start[k] + seat.across[k] * seat.radius);
     maker.handle(
         "/length",

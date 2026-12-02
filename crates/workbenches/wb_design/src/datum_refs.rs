@@ -657,6 +657,9 @@ mod tests {
                     centre: [0.0, 0.0, 6.0],
                     axes: [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
                 },
+                ShapeProbe::RoundFace { .. } | ShapeProbe::Bore { .. } => {
+                    return Err(kernel_api::KernelError::Unsupported("measuring".into()));
+                }
             })
         }
     }

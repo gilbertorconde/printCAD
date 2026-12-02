@@ -32,7 +32,7 @@ use holes::{cross3, hole_ops};
 pub(crate) use inputs::bodies_reach;
 use inputs::{
     answer_lent_faces, boolean_inputs, borrow_inputs, datum_probes, followed_bodies,
-    following_datums, sketch_projections, tools_reach,
+    following_datums, measure_probes, sketch_projections, tools_reach,
 };
 pub(crate) use patterns::{
     Mat4, fill_frame, occurrence_steps, occurrence_transforms, transform_point,
@@ -199,6 +199,8 @@ pub fn rebuild_jobs(document: &mut Document) -> Vec<RebuildJob> {
             }
             let plan = body_plan(document, body).map(|mut plan| {
                 plan.probes = datum_probes(document, body, &plan);
+                let measures = measure_probes(document, body, &plan);
+                plan.probes.extend(measures);
                 plan.projections = sketch_projections(document, body, &plan);
                 plan
             });

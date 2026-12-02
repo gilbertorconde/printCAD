@@ -2,7 +2,7 @@
 //! depth, how far it runs and how it ends.
 
 use bench_api::Tone;
-use core_document::{BodyId, WorkbenchRuntimeContext};
+use core_document::{FeatureId, WorkbenchRuntimeContext};
 
 use super::{Formulas, choice_shown, face_pick_row, mm_drag, taper_note};
 use crate::feature::{DesignFeature, ThreadSpec};
@@ -23,10 +23,10 @@ pub(super) fn thread_editor(
     f: &mut Form,
     ctx: &WorkbenchRuntimeContext,
     fx: &mut Formulas,
-    body: BodyId,
+    id: FeatureId,
     feature: &mut DesignFeature,
 ) -> bool {
-    let seat = crate::build::thread_seat(ctx.document, body, feature);
+    let seat = crate::build::thread_seat(ctx.document, id, feature);
     let left = crate::build::thread_left_handed(feature);
     let form = crate::build::thread_form(feature);
     let designation = crate::build::thread_designation(feature);
