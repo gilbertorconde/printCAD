@@ -5,10 +5,11 @@
 //! ([`face_content`]), never by its node: an op rebuilds every face of the
 //! solid it makes, the ones it leaves as they were too, so the nodes of one
 //! build's solid are never the last's. The meshes are the kernel's own
-//! [`FaceMeshCache`]; the boxes and outlines are kept here under the same
-//! content.
+//! [`FaceMeshCache`], swept after each meshing to the faces it used; the
+//! boxes and outlines are kept here under the same content, replaced by
+//! each build's.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
@@ -16,18 +17,11 @@ use ogeom::math::Point;
 use ogeom::mesh::{Deflection, FaceMeshCache};
 use ogeom::topo::{EdgeRepr, Model, NodeData, Shape, face_content};
 
-/// How many faces the kept meshes may hold, as a multiple of the faces of
-/// the shape meshed last, before they start afresh: an edit drawing new
-/// faces build after build would otherwise keep every one it ever drew.
-const KEPT_PER_FACE: usize = 8;
-
 /// The meshes, boxes and outlines a meshing drew, for the next to take
 /// what it draws alike.
 #[derive(Default)]
 pub(crate) struct FaceMeshes {
     meshes: FaceMeshCache,
-    /// The faces drawn into `meshes`, by [`FaceKeys::face`].
-    held: HashSet<u64>,
     /// Each face's smallest box, by [`FaceKeys::face`], from the last build.
     boxes: HashMap<u64, Option<(Point, Point)>>,
     /// Each edge's outline, by [`FaceKeys::edge`], from the last build.
@@ -44,17 +38,18 @@ impl FaceMeshes {
 
     /// How many faces' meshes are kept.
     pub fn len(&self) -> usize {
-        self.held.len()
+        self.meshes.len()
     }
 
-    /// Note the faces a meshing just drew, starting afresh when what is
-    /// kept has grown past [`KEPT_PER_FACE`] times this shape.
-    pub fn drew(&mut self, keys: &FaceKeys) {
-        self.held.extend(keys.faces.iter().flatten());
-        if self.held.len() > KEPT_PER_FACE * keys.faces.len().max(1) {
-            self.meshes = FaceMeshCache::new();
-            self.held.clear();
-        }
+    /// The heap the kept meshes own.
+    pub fn bytes(&self) -> usize {
+        self.meshes.bytes()
+    }
+
+    /// Keep only the meshes of the faces the meshing just done looked up
+    /// or drew: the shape meshed last, whatever the builds before drew.
+    pub fn drew(&mut self) {
+        self.meshes.retain_used();
     }
 
     pub fn face_box(&self, key: u64) -> Option<Option<(Point, Point)>> {
