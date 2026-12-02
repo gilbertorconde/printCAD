@@ -524,7 +524,7 @@ sketch, the classic stiffener between two walls of a printed part. Draw
 the line where the web's free edge goes, on a plane through the part
 (the middle of a bracket, across a channel), select the sketch and choose
 Rib. The line's ends run on along it until they meet the solid, and the
-web fills between the line and the solid on the side where the solid
+web fills between the line and the solid on every side where the solid
 closes it in, **Thickness** thick: on **Both sides** of the sketch plane,
 or all of it on **One side** or the **Other side**. **Along the normal**
 instead thickens the line in its plane and runs it along the plane's
