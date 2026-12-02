@@ -6,7 +6,8 @@
 //! deboss sinks: each piece thickened into a slab of its own, out of the
 //! solid or into it, then fused on or cut away. A piece is told to be in a
 //! region by a point inside it carried back onto the sketch's plane: along
-//! the normal from where the piece faces the plane, or unrolled.
+//! the normal from where the piece faces the plane, or back off the sheet
+//! it was wrapped by.
 
 use kernel_api::{FaceProbe, Profile, ProjectMode};
 use ogeom::algo::{Containment, classify_on_face, copied};
@@ -56,15 +57,7 @@ pub fn apply(
             along,
             crate::convert::vector(sketch.plane.x_axis),
         )?;
-        let mut charts = Vec::new();
-        for face in &picked {
-            if let Some(chart) = development.chart_of(model, face)
-                && !charts.iter().any(|(s, _)| *s == chart.0)
-            {
-                charts.push(chart);
-            }
-        }
-        let wrapped = development.edges(model, &wires, &charts)?;
+        let wrapped = development.edges(model, &wires)?;
         (Some(development), wrapped)
     } else {
         (None, Vec::new())
