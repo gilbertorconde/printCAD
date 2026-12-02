@@ -204,16 +204,20 @@ fn chains_fill_the_box_and_the_volume_they_describe() {
             40.0 * PI,
         ),
         (
-            "two circles overlapping, one solid",
-            vec![pad(
-                vec![circle_wire(0.0, 0.0, 2.0), circle_wire(2.0, 0.0, 2.0)],
-                5.0,
+            "two regions mirrored about the axis, turned whole: one ring",
+            vec![revolve(
+                vec![
+                    rect_wire(2.0, 0.0, 4.0, 3.0),
+                    rect_wire(-4.0, 0.0, -2.0, 3.0),
+                ],
+                [0.0, 0.0],
+                [0.0, 1.0],
+                360.0,
                 NewSolid,
             )],
-            [-2.0, -2.0, 0.0],
-            [4.0, 2.0, 5.0],
-            // Two discs less the lens they share.
-            5.0 * (8.0 * PI - (8.0 * PI / 3.0 - 2.0 * 3f64.sqrt())),
+            [-4.0, 0.0, -4.0],
+            [4.0, 3.0, 4.0],
+            36.0 * PI,
         ),
         (
             "an arc's bulge",
@@ -481,8 +485,8 @@ fn chains_fill_the_box_and_the_volume_they_describe() {
 }
 
 /// A chain the kernel cannot build is refused with why: a first op that is
-/// not a new solid, a wire that never closes, a turn of no angle or more
-/// than a whole one, and a turn about no axis.
+/// not a new solid, a wire that never closes, two wires that cross, a turn
+/// of no angle or more than a whole one, and a turn about no axis.
 #[test]
 fn chains_that_cannot_build_are_refused_with_why() {
     use BooleanOp::NewSolid;
@@ -512,6 +516,15 @@ fn chains_that_cannot_build_are_refused_with_why() {
             "an open wire".into(),
             pad(vec![open_wire], 5.0, NewSolid),
             "closed",
+        ),
+        (
+            "two wires crossing".into(),
+            pad(
+                vec![circle_wire(0.0, 0.0, 2.0), circle_wire(2.0, 0.0, 2.0)],
+                5.0,
+                NewSolid,
+            ),
+            "cross",
         ),
         (
             "no axis".into(),
