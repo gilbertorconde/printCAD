@@ -122,6 +122,26 @@ pub struct FitAnswer {
     pub converged: bool,
 }
 
+/// A smooth free-form region to grow over a mesh: the triangles reached
+/// from the ones nearest `seeds` across edges where the surface turns by
+/// no more than `crease_deg`, the triangles' normals smoothed against the
+/// mesh's noise first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SmoothGrowRequest {
+    pub seeds: Vec<[f64; 3]>,
+    pub crease_deg: f64,
+}
+
+/// The region a [`SmoothGrowRequest`] reached.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SmoothRegion {
+    /// The mesh's triangles in it, in increasing order.
+    pub triangles: Vec<u32>,
+    /// Its vertices, as the mesh numbers them, in increasing order; of
+    /// vertices at one point, one.
+    pub vertices: Vec<u32>,
+}
+
 /// A region to grow over a mesh from points near it, and how.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GrowRequest {

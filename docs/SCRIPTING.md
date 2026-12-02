@@ -6612,7 +6612,7 @@ assert(math.abs(m.volume - 1200) < 0.01, m.volume)
 - `name` (string, optional): Its name in the tree
 - `scan` (id, optional): The scan to fit
 - `at` (any, optional): {x, y, z}: a point on the region to fit, in the document's frame
-- `turn_deg` (number, optional): The region spreads across triangles turning less than this, degrees (8)
+- `turn_deg` (number, optional): The region spreads across edges where the smoothed surface turns less than this, degrees (8)
 - `tolerance` (number, optional): How near the points the sheet keeps, mm (0.05)
 - `points` (any, optional): The region's points, in the body's frame; worked out from `scan` and `at`
 - Returns The new feature's id
@@ -6621,7 +6621,7 @@ Notes:
 
 - It goes in `body` (a body, or any feature in it); without one, in its first sketch's body when that holds only sketches, datums and surfaces, else in a new body named Surface. A body Design builds is refused: surfaces go in a body of their own, and `pc.sketch.new{body = id}` starts a sketch in one.
 - An open sheet has an area and no volume: `pc.doc.measure` gives `volume` nil until the body is sewn closed or thickened.
-- The region spreads over the scan from the triangle at `at` across every edge whose two triangles turn less than `turn_deg`; its points (up to 6000) are kept with the step. A B-spline sheet is fitted to them, seeded on the plane or cylinder they lie nearest and refined where it misses them by more than `tolerance`, until it meets it or only noise is left.
+- The region spreads over the scan from the triangle at `at` across every edge where the surface turns less than `turn_deg`, each triangle's normal first smoothed against the scan's noise, so noise neither stops it early nor carries it over a shallow crease; its points (up to 6000) are kept with the step. A B-spline sheet is fitted to them, seeded on the plane or cylinder they lie nearest and refined where it misses them by more than `tolerance`, until it meets it or only noise is left.
 
 See also `pc.sketch.new`, `pc.surface.fit_scan`, `pc.surface.trim_scan`.
 
