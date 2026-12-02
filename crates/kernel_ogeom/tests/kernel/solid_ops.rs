@@ -3368,6 +3368,25 @@ fn an_up_to_shape_pad_stops_on_the_first_picked_face_each_line_meets() {
     assert_volume(&ops, 4000.0 + 1000.0 + 300.0 + 600.0, "up to shape");
 }
 
+/// Up to shape over faces that leave part of the profile with nothing to
+/// meet: refused, rather than run on through the solid.
+#[test]
+fn an_up_to_shape_pad_whose_lines_miss_every_picked_face_is_refused() {
+    let mut ops = stepped_block();
+    ops.push(extrude_on(
+        plane_at_z(20.0),
+        vec![rect_wire(4.0, 5.0, 16.0, 15.0)],
+        ExtrudeTermination::UpToShape {
+            faces: vec![probe([5.0, 10.0, 15.0], [0.0, 0.0, 1.0])],
+            offset: 0.0,
+        },
+        true,
+        BooleanOp::Fuse,
+    ));
+    let err = try_chain(&ops).expect_err("lines past the step meet no picked face");
+    assert!(err.to_string().contains("meet"), "{err}");
+}
+
 /// An up-to-shape offset moves the stop along the sweep: a pocket down to
 /// the block's floor, 2 short of it.
 #[test]
