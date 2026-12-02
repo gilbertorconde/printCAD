@@ -621,8 +621,9 @@ assert(math.abs(m.volume - 1200) < 0.01, m.volume)
 ## surface.fit_scan_spline
 
 The region spreads over the scan from the triangle at `at` across every edge
-whose two triangles turn less than `turn_deg`; its points (up to 6000) are
-kept with the step. A B-spline sheet is fitted to them, seeded on the plane or
+where the surface turns less than `turn_deg`, each triangle's normal first
+smoothed against the scan's noise, so noise neither stops it early nor carries
+it over a shallow crease; its points (up to 6000) are kept with the step. A B-spline sheet is fitted to them, seeded on the plane or
 cylinder they lie nearest and refined where it misses them by more than
 `tolerance`, until it meets it or only noise is left.
 

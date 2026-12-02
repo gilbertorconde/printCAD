@@ -223,6 +223,14 @@ impl KernelQueries for OgeomQueries {
         crate::fit::grow(mesh, request)
     }
 
+    fn grow_smooth(
+        &self,
+        mesh: &kernel_api::TriMesh,
+        request: &kernel_api::SmoothGrowRequest,
+    ) -> KernelResult<kernel_api::SmoothRegion> {
+        crate::fit::grow_smooth(mesh, request)
+    }
+
     fn continuity(&self, brep: &[u8]) -> KernelResult<Vec<kernel_api::EdgeContinuity>> {
         // Stations along each edge where the faces are compared.
         const STATIONS: usize = 9;

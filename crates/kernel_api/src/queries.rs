@@ -180,6 +180,16 @@ pub trait KernelQueries: Send + Sync {
         Err(KernelError::Unsupported("signed_distance".into()))
     }
 
+    /// The smooth region of `mesh` about `request.seeds`, with no surface
+    /// fitted: what a free-form surface is fitted to.
+    fn grow_smooth(
+        &self,
+        _mesh: &TriMesh,
+        _request: &SmoothGrowRequest,
+    ) -> KernelResult<SmoothRegion> {
+        Err(KernelError::Unsupported("grow_smooth".into()))
+    }
+
     /// Grow a region of `request.kind` over `mesh` from its seeds, joining
     /// triangles while they lie on one surface, and fit it.
     fn grow(&self, _mesh: &TriMesh, _request: &GrowRequest) -> KernelResult<GrowAnswer> {

@@ -260,6 +260,39 @@ pub(crate) fn grow(mesh: &TriMesh, request: &GrowRequest) -> KernelResult<GrowAn
     })
 }
 
+/// The smooth region of a mesh about seeds, as the kernel's `grow_smooth`
+/// grows it over the mesh welded by position, its vertices numbered as
+/// `mesh` numbers them.
+pub(crate) fn grow_smooth(
+    mesh: &TriMesh,
+    request: &kernel_api::SmoothGrowRequest,
+) -> KernelResult<kernel_api::SmoothRegion> {
+    let crate::mesh_intake::Intake { tri, first, .. } = crate::mesh_intake::intake(
+        mesh,
+        Weld::Compact(crate::mesh_intake::SAME_POINT),
+        Degenerate::Keep,
+    )?;
+    let failed = |e: ogeom::core::OgeomError| KernelError::InvalidInput(e.to_string());
+    let index = Bvh::build(&tri).map_err(failed)?;
+    let seeds: Vec<Point> = request.seeds.iter().map(point).collect();
+    let grown = fit::grow_smooth(
+        &tri,
+        &index,
+        &seeds,
+        request.crease_deg.to_radians(),
+        &GrowOptions::default(),
+        tess::tolerances(),
+    )
+    .map_err(failed)?;
+    let mut vertices: Vec<u32> = grown.vertices.iter().map(|v| first[*v as usize]).collect();
+    vertices.sort_unstable();
+    vertices.dedup();
+    Ok(kernel_api::SmoothRegion {
+        triangles: grown.triangles,
+        vertices,
+    })
+}
+
 fn plane_shape(s: &Plane) -> FittedShape {
     FittedShape::Plane {
         origin: array(s.origin()),

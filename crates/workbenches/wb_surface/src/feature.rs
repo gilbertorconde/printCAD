@@ -283,8 +283,8 @@ pub enum SurfaceFeature {
         /// How near the points the sheet keeps, mm.
         #[serde(default = "free_tolerance")]
         tolerance: f32,
-        /// The region spread across triangles turning less than this,
-        /// degrees.
+        /// The region spread across edges where the smoothed surface turns
+        /// less than this, degrees.
         #[serde(default = "free_turn")]
         turn_deg: f32,
     },
