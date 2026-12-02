@@ -685,19 +685,34 @@ pub(crate) fn surface_kind(model: &Model, face: &Shape) -> u8 {
     naming::name_of(word.as_bytes()).to_le_bytes()[0]
 }
 
+/// How a tool's walls follow the profile it sweeps.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Walls {
+    /// Each segment sweeps one wall; a segment the record traces to
+    /// several faces names none of them by the record.
+    One,
+    /// The profile runs down a path, each segment sweeping a piece of
+    /// wall leg after leg: the first piece the kernel built takes the
+    /// segment's name, the `k`th after it that name's child `k`. The ends
+    /// are the faces the kernel marks as the sweep's start and end.
+    Along,
+}
+
 /// The names of a feature's tool, which sweeps `profile`: each wall after
 /// the profile segment it was swept from, as the kernel's record of the
 /// tool's build says (`built`), the ends (flat faces square to the
 /// profile's normal) after where they stand along it, the rest afresh
 /// (faces alike told apart by the order the kernel built them in).
 /// A face the record does not trace to a segment is named by where it
-/// lies: after every segment whose middle lies on it.
+/// lies: after every segment whose middle lies on it. `walls` says how
+/// the walls follow the profile.
 pub(crate) fn tool_names(
     model: &Model,
     tool: &Shape,
     feature: TopoName,
     profile: &Profile,
     built: &ToolRecord,
+    walls: Walls,
 ) -> NameMap {
     let origin = point(profile.plane.origin);
     let normal = vector(profile.plane.normal);
@@ -741,7 +756,54 @@ pub(crate) fn tool_names(
     for segment in traced.iter().flatten() {
         *faces_of_segment.entry(*segment).or_default() += 1;
     }
-    let name_face = |f: &mut NamedFace, swept: &[(usize, usize)]| -> Vec<TopoName> {
+    // Along a path, which piece of its segment's wall each face is, in
+    // the order the kernel built them.
+    let mut pieces_so_far: HashMap<(usize, usize), u32> = HashMap::new();
+    let piece: Vec<Vec<u32>> = traced
+        .iter()
+        .map(|swept| {
+            swept
+                .iter()
+                .map(|segment| {
+                    let k = pieces_so_far.entry(*segment).or_default();
+                    *k += 1;
+                    *k - 1
+                })
+                .collect()
+        })
+        .collect();
+    let sweep_end = |face: &Shape| -> Option<&'static [u8]> {
+        use ogeom::algo::sweep::roles::{SWEEP_BOTTOM, SWEEP_TOP};
+        ancestors(face, &histories)
+            .iter()
+            .find_map(|shape| match model.provenance_of(shape)? {
+                ogeom::core::Provenance::Derived { role, .. } if *role == SWEEP_BOTTOM => {
+                    Some(&b"start"[..])
+                }
+                ogeom::core::Provenance::Derived { role, .. } if *role == SWEEP_TOP => {
+                    Some(&b"end"[..])
+                }
+                _ => None,
+            })
+    };
+    let name_face = |f: &mut NamedFace, swept: &[(usize, usize)], piece: &[u32]| {
+        if walls == Walls::Along {
+            if let Some(end) = sweep_end(&f.face) {
+                return vec![naming::child(feature, end)];
+            }
+            let named: Vec<TopoName> = swept
+                .iter()
+                .zip(piece)
+                .filter_map(|(&(w, s), &k)| Some((segments.get(w)?.get(s)?.0, k)))
+                .map(|(name, k)| match k {
+                    0 => wall(name),
+                    k => naming::child(wall(name), &k.to_le_bytes()),
+                })
+                .collect();
+            if !named.is_empty() {
+                return named;
+            }
+        }
         if let Some((at, n)) = crate::ops::sweep::face_plane(model, &f.face)
             && n.vector().cross(normal).magnitude() < 1e-3
         {
@@ -777,9 +839,9 @@ pub(crate) fn tool_names(
         faces: Vec::with_capacity(faces.len()),
         index: HashMap::with_capacity(faces.len()),
     };
-    for (face, swept) in faces.into_iter().zip(&traced) {
+    for ((face, swept), piece) in faces.into_iter().zip(&traced).zip(&piece) {
         let mut named = NamedFace::new(face.clone());
-        named.names = name_face(&mut named, swept);
+        named.names = name_face(&mut named, swept, piece);
         named.names.retain(|n| *n != 0);
         map.index.entry(SameKey(face)).or_insert(map.faces.len());
         map.faces.push(named);

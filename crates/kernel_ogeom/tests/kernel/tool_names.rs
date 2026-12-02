@@ -7,9 +7,9 @@
 //! [`NEAR`]); every build names them alike. `PRINTCAD_WRITE_TOOL_NAMES=1` writes the file afresh.
 
 use kernel_api::{
-    BooleanOp, ExtrudeTermination, Profile, ProfilePlane, ProfileSegment, ProfileWire,
-    RevolveTermination, RibForm, RibSide, SolidOp, SweepKind, TessellationSettings, TopoName,
-    naming,
+    BooleanOp, EdgeProbe, ExtrudeTermination, LoftSection, PipeCorner, PipeFrame, PipePath,
+    Profile, ProfilePlane, ProfileSegment, ProfileWire, RevolveTermination, RibForm, RibSide,
+    SolidOp, SweepKind, TessellationSettings, TopoName, naming,
 };
 use kernel_ogeom::OgeomKernel;
 
@@ -450,7 +450,142 @@ fn cases() -> Vec<(&'static str, Vec<SolidOp>)> {
             op: BooleanOp::NewSolid,
         }],
     ));
+    kinds.extend(pipes());
     kinds
+}
+
+/// The plane a pipe's path is drawn on: X across, Z up.
+fn upright() -> ProfilePlane {
+    ProfilePlane {
+        origin: [0.0; 3],
+        x_axis: [1.0, 0.0, 0.0],
+        y_axis: [0.0, 0.0, 1.0],
+        normal: [0.0, -1.0, 0.0],
+    }
+}
+
+/// A path through `points` on [`upright`], from the origin.
+fn path(points: &[[f64; 2]]) -> Profile {
+    Profile {
+        plane: upright(),
+        wires: vec![ProfileWire::new(
+            points
+                .windows(2)
+                .map(|p| ProfileSegment::Line {
+                    start: p[0],
+                    end: p[1],
+                })
+                .collect(),
+        )],
+    }
+}
+
+/// Up 20 mm and across 20 mm: a path with one sharp corner.
+const ELBOW: [[f64; 2]; 3] = [[0.0, 0.0], [0.0, 20.0], [20.0, 20.0]];
+
+/// A 4 mm square swept down `spine`, its corners turned as `corner` says.
+fn pipe(spine: Profile, corner: PipeCorner) -> Vec<SolidOp> {
+    vec![SolidOp::Pipe {
+        profile: profile(vec![rect(-2.0, -2.0, 4.0, 4.0)]),
+        spine,
+        frame: PipeFrame::RotationMinimizing,
+        corner,
+        sections: Vec::new(),
+        op: BooleanOp::NewSolid,
+    }]
+}
+
+/// Pipes: straight, round a corner turned each way, down an arc in the
+/// Frenet frame, with a hole, through a further section, and along a
+/// block's edges.
+fn pipes() -> Vec<(&'static str, Vec<SolidOp>)> {
+    let straight = || path(&[[0.0, 0.0], [0.0, 20.0]]);
+    let with = |f: &dyn Fn(&mut SolidOp), ops: Vec<SolidOp>| {
+        let mut ops = ops;
+        f(&mut ops[0]);
+        ops
+    };
+    vec![
+        ("pipe", pipe(straight(), PipeCorner::Transformed)),
+        (
+            "pipe round a mitred corner",
+            pipe(path(&ELBOW), PipeCorner::Transformed),
+        ),
+        (
+            "pipe round a right corner",
+            pipe(path(&ELBOW), PipeCorner::Right),
+        ),
+        (
+            "pipe round a round corner",
+            pipe(path(&ELBOW), PipeCorner::Round),
+        ),
+        (
+            "pipe down an arc in the Frenet frame",
+            with(
+                &|op| {
+                    if let SolidOp::Pipe { spine, frame, .. } = op {
+                        *frame = PipeFrame::Frenet;
+                        spine.wires = vec![ProfileWire::new(vec![ProfileSegment::Arc {
+                            start: [0.0, 0.0],
+                            mid: [
+                                10.0 - 10.0 * std::f64::consts::FRAC_1_SQRT_2,
+                                10.0 * std::f64::consts::FRAC_1_SQRT_2,
+                            ],
+                            end: [10.0, 10.0],
+                        }])];
+                    }
+                },
+                pipe(straight(), PipeCorner::Transformed),
+            ),
+        ),
+        (
+            "pipe with a hole",
+            with(
+                &|op| {
+                    if let SolidOp::Pipe { profile: p, .. } = op {
+                        *p = profile(vec![rect(-4.0, -4.0, 8.0, 8.0), circle([0.0, 0.0], 2.0)]);
+                    }
+                },
+                pipe(path(&ELBOW), PipeCorner::Transformed),
+            ),
+        ),
+        (
+            "pipe through a section",
+            with(
+                &|op| {
+                    if let SolidOp::Pipe { sections, .. } = op {
+                        *sections = vec![Profile {
+                            plane: plane(20.0),
+                            wires: vec![rect(-1.0, -1.0, 2.0, 2.0)],
+                        }];
+                    }
+                },
+                pipe(straight(), PipeCorner::Transformed),
+            ),
+        ),
+        ("pipe along a block's edges", pipe_along_edges()),
+    ]
+}
+
+/// A 4 mm square swept along two top edges of the 40 by 30 block, round
+/// the corner between them, fused to it.
+fn pipe_along_edges() -> Vec<SolidOp> {
+    let edge = |point, direction| EdgeProbe {
+        point,
+        direction,
+        faces: [0, 0],
+    };
+    on_block(SolidOp::PipeThrough {
+        profile: LoftSection::Profile(profile(vec![rect(-2.0, -2.0, 4.0, 4.0)])),
+        path: PipePath::Edges(vec![
+            edge([0.0, -15.0, 10.0], [1.0, 0.0, 0.0]),
+            edge([20.0, 0.0, 10.0], [0.0, 1.0, 0.0]),
+        ]),
+        frame: PipeFrame::RotationMinimizing,
+        corner: PipeCorner::Transformed,
+        sections: Vec::new(),
+        op: BooleanOp::Fuse,
+    })
 }
 
 /// A U channel: a floor 40 by 30, 2 thick, and two walls 4 thick and 20
@@ -538,6 +673,18 @@ fn ribs() -> Vec<(&'static str, SolidOp)> {
 /// Each face of the build's solid: where its middle is, in tenths of a
 /// millimetre, and its name; in that order.
 fn faces(ops: &[SolidOp]) -> Vec<([i64; 3], TopoName)> {
+    let mut out: Vec<([i64; 3], TopoName)> = measured(ops)
+        .into_iter()
+        .map(|(at, _, name)| (at, name))
+        .collect();
+    out.sort_unstable();
+    out
+}
+
+/// Each face of the build's solid: where its middle is, in tenths of a
+/// millimetre, which way it faces on the whole (its triangles' normals
+/// weighted by their area, in hundredths), and its name.
+fn measured(ops: &[SolidOp]) -> Vec<([i64; 3], [i64; 3], TopoName)> {
     let tags: Vec<TopoName> = (1..=ops.len() as u64).map(|i| i * 1000 + 7).collect();
     let built = OgeomKernel::new()
         .execute_solid_chain(
@@ -547,7 +694,7 @@ fn faces(ops: &[SolidOp]) -> Vec<([i64; 3], TopoName)> {
     let mesh = &built.mesh;
     let mut out = Vec::new();
     for (face, name) in mesh.face_names.iter().enumerate() {
-        let (mut sum, mut area) = ([0.0f64; 3], 0.0f64);
+        let (mut sum, mut facing, mut area) = ([0.0f64; 3], [0.0f64; 3], 0.0f64);
         for (t, _) in mesh
             .indices
             .chunks(3)
@@ -565,13 +712,15 @@ fn faces(ops: &[SolidOp]) -> Vec<([i64; 3], TopoName)> {
             let a = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
             for (k, s) in sum.iter_mut().enumerate() {
                 *s += a * (p[0][k] + p[1][k] + p[2][k]) / 3.0;
+                facing[k] += n[k];
             }
             area += a;
         }
         let at = sum.map(|s| (s / area.max(1e-300) * 10.0).round() as i64);
-        out.push((at, *name));
+        let length = facing.iter().map(|f| f * f).sum::<f64>().sqrt().max(1e-300);
+        let facing = facing.map(|f| (f / length * 100.0).round() as i64);
+        out.push((at, facing, *name));
     }
-    out.sort_unstable();
     out
 }
 
@@ -700,4 +849,149 @@ fn a_helix_names_its_faces_alike_a_rounding_step_away() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Which leg of the path through `points` (on [`upright`]) a face whose
+/// middle is `at` (in tenths of a millimetre) runs along: the one nearest
+/// it, none for a face within 4 mm of a corner, which both legs reach.
+fn leg_of(points: &[[f64; 2]], at: [i64; 3]) -> Option<usize> {
+    let p = [at[0] as f64 / 10.0, at[2] as f64 / 10.0];
+    let distance = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+    let corners = &points[1..points.len() - 1];
+    if corners.iter().any(|c| distance(*c, p) < 4.0) {
+        return None;
+    }
+    let to_leg = |leg: &[[f64; 2]]| {
+        let (a, b) = (leg[0], leg[1]);
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let t = (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1]))
+            .clamp(0.0, 1.0);
+        distance([a[0] + d[0] * t, a[1] + d[1] * t], p)
+    };
+    points
+        .windows(2)
+        .enumerate()
+        .min_by(|(_, a), (_, b)| to_leg(a).total_cmp(&to_leg(b)))
+        .map(|(i, _)| i)
+}
+
+/// A pipe's walls are named after the profile segments that swept them,
+/// so a path whose corner moves, whose end moves, or that runs on round
+/// one more corner names every wall it had alike: the face bearing each
+/// name faces about as it did and runs along the same leg (the far end,
+/// turned by the last leg, keeps its name only). An extended corner
+/// whose angle changes is built of other pieces, so the pieces from it on
+/// are numbered otherwise. Every face of a pipe bears a name of its own.
+#[test]
+fn a_pipes_walls_keep_their_names_when_its_path_changes() {
+    let far_end = naming::child(1007, b"end");
+    // Facing within 60 degrees: a raised leg tilts its walls.
+    let alike =
+        |a: &[i64; 3], b: &[i64; 3]| a.iter().zip(b).map(|(a, b)| a * b).sum::<i64>() > 5000;
+    let edits: [(&str, &[[f64; 2]]); 5] = [
+        ("corner moved", &[[0.0, 0.0], [0.0, 25.0], [20.0, 25.0]]),
+        ("end moved", &[[0.0, 0.0], [0.0, 20.0], [30.0, 20.0]]),
+        ("end raised", &[[0.0, 0.0], [0.0, 20.0], [20.0, 30.0]]),
+        (
+            "one more leg up",
+            &[[0.0, 0.0], [0.0, 20.0], [20.0, 20.0], [20.0, 40.0]],
+        ),
+        (
+            "one more leg back down",
+            &[[0.0, 0.0], [0.0, 20.0], [20.0, 20.0], [20.0, 0.0]],
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for corner in [
+        PipeCorner::Transformed,
+        PipeCorner::Right,
+        PipeCorner::Round,
+    ] {
+        let before = measured(&pipe(path(&ELBOW), corner));
+        let mut names: Vec<TopoName> = before.iter().map(|(_, _, n)| *n).collect();
+        names.sort_unstable();
+        names.dedup();
+        if names.len() != before.len() {
+            wrong.push(format!("{corner:?}: faces share a name"));
+        }
+        for (edit, points) in edits {
+            // An extended corner turned otherwise is built of other
+            // pieces: a raised end turns it.
+            if corner == PipeCorner::Right && edit == "end raised" {
+                continue;
+            }
+            let after = measured(&pipe(path(points), corner));
+            for (at, facing, name) in &before {
+                let leg = leg_of(&ELBOW, *at);
+                let kept = after.iter().any(|(a, f, n)| {
+                    n == name
+                        && (*name == far_end || (alike(f, facing) && leg_of(points, *a) == leg))
+                });
+                if !kept {
+                    wrong.push(format!(
+                        "{corner:?}, {edit}: {name:016x} facing {facing:?} on leg {leg:?}"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "walls named otherwise:\n{}",
+        wrong.join("\n")
+    );
+}
+
+/// A pipe through a further section names its walls after the profile's
+/// sides and its ends as a plain pipe does, straight or round a corner:
+/// each name once.
+#[test]
+#[ignore = "kernel: make_pipe_sections traces no section edge to a wall and marks no cap (ogeom-rs#1441)"]
+fn a_pipe_through_a_section_names_its_walls_and_ends() {
+    let feature = 1007;
+    let mut want: Vec<TopoName> = (1..=4u8)
+        .map(|i| naming::child(feature, &naming::name_of(&[i]).to_le_bytes()))
+        .chain([&b"start"[..], b"end"].map(|end| naming::child(feature, end)))
+        .collect();
+    want.sort_unstable();
+    let through = |spine: Profile, section: Profile| {
+        let mut ops = pipe(spine, PipeCorner::Transformed);
+        if let SolidOp::Pipe { sections, .. } = &mut ops[0] {
+            *sections = vec![section];
+        }
+        ops
+    };
+    let across = ProfilePlane {
+        origin: [20.0, 0.0, 20.0],
+        x_axis: [0.0, 1.0, 0.0],
+        y_axis: [0.0, 0.0, 1.0],
+        normal: [1.0, 0.0, 0.0],
+    };
+    let cases = [
+        (
+            "straight",
+            through(
+                path(&[[0.0, 0.0], [0.0, 20.0]]),
+                Profile {
+                    plane: plane(20.0),
+                    wires: vec![rect(-1.0, -1.0, 2.0, 2.0)],
+                },
+            ),
+        ),
+        (
+            "round a corner",
+            through(
+                path(&ELBOW),
+                Profile {
+                    plane: across,
+                    wires: vec![rect(-1.0, -1.0, 2.0, 2.0)],
+                },
+            ),
+        ),
+    ];
+    for (what, ops) in cases {
+        let mut got: Vec<TopoName> = faces(&ops).into_iter().map(|(_, n)| n).collect();
+        got.sort_unstable();
+        assert_eq!(got, want, "{what}");
+    }
 }

@@ -298,3 +298,87 @@ loft of three: 0 100 50 26e5a14a09626fb1
 loft of three: 0 100 150 1b254299ac9be98d
 loft of three: 100 0 50 022a157393cbbf77
 loft of three: 100 0 150 1d8758fa874db7f3
+pipe: -20 0 100 cdeeecd7da37e67d
+pipe: 0 -20 100 37f2acbe1d1ecfa0
+pipe: 0 0 0 d2ff6496fab0eb65
+pipe: 0 0 200 017999c66530b3fc
+pipe: 0 20 100 26e5a14a09626fb1
+pipe: 20 0 100 022a157393cbbf77
+pipe round a mitred corner: -20 0 110 cdeeecd7da37e67d
+pipe round a mitred corner: -1 -20 100 37f2acbe1d1ecfa0
+pipe round a mitred corner: -1 20 100 26e5a14a09626fb1
+pipe round a mitred corner: 0 0 0 d2ff6496fab0eb65
+pipe round a mitred corner: 20 0 90 022a157393cbbf77
+pipe round a mitred corner: 90 0 220 8bbb00f882af4d98
+pipe round a mitred corner: 100 -20 201 bf523a4f536764d9
+pipe round a mitred corner: 100 20 201 4900c09ece9cb083
+pipe round a mitred corner: 110 0 180 a6b3515bc901d788
+pipe round a mitred corner: 200 0 200 017999c66530b3fc
+pipe round a right corner: -20 0 90 cdeeecd7da37e67d
+pipe round a right corner: -20 0 200 8bbb00f882af4d98
+pipe round a right corner: 0 -20 90 37f2acbe1d1ecfa0
+pipe round a right corner: 0 -20 200 bf523a4f536764d9
+pipe round a right corner: 0 0 0 d2ff6496fab0eb65
+pipe round a right corner: 0 0 220 6bab05118550834b
+pipe round a right corner: 0 20 90 26e5a14a09626fb1
+pipe round a right corner: 0 20 200 4900c09ece9cb083
+pipe round a right corner: 20 0 90 022a157393cbbf77
+pipe round a right corner: 110 -20 200 5f4ce657a99d216a
+pipe round a right corner: 110 0 180 a6b3515bc901d788
+pipe round a right corner: 110 0 220 cbb059092f1ac6ba
+pipe round a right corner: 110 20 200 6910bc85cbfb7ad0
+pipe round a right corner: 200 0 200 017999c66530b3fc
+pipe round a round corner: -20 0 100 cdeeecd7da37e67d
+pipe round a round corner: -13 0 213 8bbb00f882af4d98
+pipe round a round corner: -8 -20 208 5f4ce657a99d216a
+pipe round a round corner: -8 20 208 6910bc85cbfb7ad0
+pipe round a round corner: -1 -20 95 37f2acbe1d1ecfa0
+pipe round a round corner: -1 20 95 26e5a14a09626fb1
+pipe round a round corner: 0 0 0 d2ff6496fab0eb65
+pipe round a round corner: 10 -20 190 bf523a4f536764d9
+pipe round a round corner: 10 20 190 4900c09ece9cb083
+pipe round a round corner: 20 0 90 022a157393cbbf77
+pipe round a round corner: 100 0 220 6bab05118550834b
+pipe round a round corner: 105 -20 201 ff47925fffd2ddfb
+pipe round a round corner: 105 20 201 090b688e22313761
+pipe round a round corner: 110 0 180 a6b3515bc901d788
+pipe round a round corner: 200 0 200 017999c66530b3fc
+pipe down an arc in the Frenet frame: 0 0 0 d2ff6496fab0eb65
+pipe down an arc in the Frenet frame: 24 0 76 cdeeecd7da37e67d
+pipe down an arc in the Frenet frame: 36 -20 64 37f2acbe1d1ecfa0
+pipe down an arc in the Frenet frame: 36 20 64 26e5a14a09626fb1
+pipe down an arc in the Frenet frame: 49 0 51 022a157393cbbf77
+pipe down an arc in the Frenet frame: 100 0 100 017999c66530b3fc
+pipe with a hole: -40 0 120 cdeeecd7da37e67d
+pipe with a hole: -3 -40 101 37f2acbe1d1ecfa0
+pipe with a hole: -3 40 101 26e5a14a09626fb1
+pipe with a hole: -1 0 100 95f36565a15afb6b
+pipe with a hole: 0 0 0 d2ff6496fab0eb65
+pipe with a hole: 40 0 80 022a157393cbbf77
+pipe with a hole: 80 0 240 8bbb00f882af4d98
+pipe with a hole: 99 -40 203 bf523a4f536764d9
+pipe with a hole: 99 40 203 4900c09ece9cb083
+pipe with a hole: 100 0 201 46d78811407a2ec9
+pipe with a hole: 120 0 160 a6b3515bc901d788
+pipe with a hole: 200 0 200 017999c66530b3fc
+pipe through a section: 0 0 0 d2ff6496fab0eb65
+pipe through a section: 0 0 89 022a157393cbbf77
+pipe through a section: 0 0 200 017999c66530b3fc
+pipe along a block's edges: -200 -153 -3 2bace47b392a3758
+pipe along a block's edges: -200 -140 10 2bace47b392a3758
+pipe along a block's edges: -200 2 51 cdeeecd7da37e67d
+pipe along a block's edges: -10 -130 -10 d85530eb30bd6359
+pipe along a block's edges: -10 10 0 d2ff6496fab0eb65
+pipe along a block's edges: -2 150 50 26e5a14a09626fb1
+pipe along a block's edges: 0 -150 -20 d0ec16c2a1db97e8
+pipe along a block's edges: 0 -150 60 37f2acbe1d1ecfa0
+pipe along a block's edges: 0 0 100 017999c66530b3fc
+pipe along a block's edges: 5 -160 20 4b495ed46b82ee09
+pipe along a block's edges: 10 -170 0 95e7359274f48cdb
+pipe along a block's edges: 180 10 -10 474c898fe283dc41
+pipe along a block's edges: 190 150 10 23ce5d4051236069
+pipe along a block's edges: 200 0 -20 8122f8bd82800a9c
+pipe along a block's edges: 200 0 60 022a157393cbbf77
+pipe along a block's edges: 203 150 -3 23ce5d4051236069
+pipe along a block's edges: 210 -5 20 7dd73b8b15d3eebd
+pipe along a block's edges: 220 -10 0 d946d1bff855fc0b
