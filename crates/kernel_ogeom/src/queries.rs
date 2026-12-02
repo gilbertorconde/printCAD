@@ -837,6 +837,10 @@ impl KernelQueries for OgeomQueries {
     fn mesh_health(&self, mesh: &TriMesh) -> KernelResult<kernel_api::MeshHealth> {
         crate::mesh_edit::health(mesh)
     }
+
+    fn mesh_pieces(&self, mesh: &TriMesh) -> KernelResult<Vec<Vec<u32>>> {
+        crate::mesh_edit::pieces(mesh)
+    }
 }
 
 /// What `probe` comes to on `root` as it stands: its edge projected onto

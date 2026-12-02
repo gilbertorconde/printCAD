@@ -361,7 +361,7 @@ pub fn inspect(kernel: &dyn kernel_api::KernelQueries, mesh: &TriMesh) -> Result
         "closed": health.closed,
         "non_manifold": health.non_manifold,
         "volume": health.volume,
-        "pieces": pieces::piece_triangles(mesh).len(),
+        "pieces": kernel.mesh_pieces(mesh).map_err(|e| e.to_string())?.len(),
         "bounds": bounds,
     }))
 }
@@ -1213,6 +1213,7 @@ mod tests {
         let before = doc.replicated_projection();
 
         let mut ctx = WorkbenchRuntimeContext::new(&mut doc, [0.; 3], [0.; 3], (0, 0, 100, 100));
+        ctx.kernel = Some(&kernel_ogeom::QUERIES);
         let args = core_document::command::object(json!({"scan": body.0.to_string()}));
         let answer = MeshWorkbench::default()
             .run_command(SPLIT, &args, &mut ctx)
