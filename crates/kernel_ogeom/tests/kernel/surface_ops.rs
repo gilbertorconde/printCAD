@@ -1361,6 +1361,42 @@ fn a_profile_sweeps_between_two_rails() {
     assert!(lo[2].abs() < 1e-3);
 }
 
+/// Two edges of a box leaving the same corner, picked as a path: the
+/// chain's end edges both point in from its free ends, and the profile is
+/// swept along it from the end nearer it, round the corner.
+#[test]
+fn a_sweep_follows_a_path_whose_end_edges_point_inward() {
+    let edge = |point: [f64; 3], direction: [f64; 3]| {
+        CurveSource::Edge(kernel_api::EdgeProbe {
+            point,
+            direction,
+            faces: [0, 0],
+        })
+    };
+    let result = try_chain(&[
+        super::common::primitive(kernel_api::PrimitiveKind::Box {
+            length: 10.0,
+            width: 10.0,
+            height: 10.0,
+        }),
+        SolidOp::Surface(SurfaceOp::Sweep {
+            profile: vec![sketch(xy(0.0), vec![line([0.0, -2.0], [0.0, -4.0])])],
+            path: vec![
+                edge([5.0, 0.0, 0.0], [-1.0, 0.0, 0.0]),
+                edge([10.0, 0.0, 5.0], [0.0, 0.0, 1.0]),
+            ],
+            frame: Default::default(),
+        }),
+    ])
+    .unwrap();
+    let (lo, hi) = bounds(&result);
+    assert!((lo[1] + 4.0).abs() < 1e-3, "{lo:?}");
+    assert!(
+        (hi[2] - 10.0).abs() < 1e-3 && (hi[0] - 10.0).abs() < 1e-3,
+        "{hi:?}"
+    );
+}
+
 /// Two walls of an L that stop short of its corner, separate sheets:
 /// the round between them meets each, cutting both back to where it
 /// touches, and the three are one sheet. Rolled on the faces' other sides

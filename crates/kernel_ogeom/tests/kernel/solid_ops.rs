@@ -1668,7 +1668,8 @@ fn a_variable_round_passes_through_its_radii_between() {
 }
 
 /// The edges of a variable round go as one run whichever order they are
-/// picked in; edges that branch at a vertex are refused by name.
+/// picked in, starting at the free end of the first picked; edges that
+/// branch at a vertex are refused by name.
 #[test]
 fn a_variable_round_takes_its_edges_as_one_run() {
     let run = kernel_api::VariableRadius {
@@ -1676,17 +1677,37 @@ fn a_variable_round_takes_its_edges_as_one_run() {
         between: Vec::new(),
         reversed: false,
     };
-    // The top's front and right edges, the right picked first.
-    let two = [
-        long_block(),
-        variable_round(
-            vec![[40.0, 15.0, 10.0], [20.0, 0.0, 10.0]],
-            1.0,
-            run.clone(),
-        ),
-    ];
-    let built = try_chain(&two).unwrap_or_else(|e| panic!("{}", e.message));
-    assert!(volume(&built.brep_blob) < 12000.0);
+    // The top's front and right edges, in either order, the run either
+    // way round.
+    let (right, front) = ([40.0, 15.0, 10.0], [20.0, 0.0, 10.0]);
+    let taken = |picks: Vec<[f64; 3]>, reversed: bool| {
+        let ops = [
+            long_block(),
+            variable_round(
+                picks,
+                1.0,
+                kernel_api::VariableRadius {
+                    reversed,
+                    ..run.clone()
+                },
+            ),
+        ];
+        let built = try_chain(&ops).unwrap_or_else(|e| panic!("{}", e.message));
+        12000.0 - volume(&built.brep_blob)
+    };
+    let right_first = taken(vec![right, front], false);
+    let front_first = taken(vec![front, right], false);
+    assert!(right_first > 0.0 && front_first > 0.0);
+    // Only the corner tells the two ways round apart.
+    assert!(
+        (front_first - right_first).abs() > 1e-2,
+        "{front_first} against {right_first}"
+    );
+    let turned = taken(vec![front, right], true);
+    assert!(
+        (turned - right_first).abs() < 1e-6 * right_first,
+        "{turned} against {right_first}"
+    );
     // And the upright edge at their corner: three meet there.
     let three = [
         long_block(),

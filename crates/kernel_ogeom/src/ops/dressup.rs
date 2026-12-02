@@ -410,70 +410,32 @@ pub fn law_limit(model: &Model, solid: &Shape, op: &kernel_api::SolidOp, at: usi
     limit.size
 }
 
-/// `chain`'s edges as one run end to end, each the way the run goes: from
-/// an edge with an end no other edge meets, or round a loop from the first
-/// edge. Refused where the edges branch or make more than one run.
+/// `chain`'s edges as one run end to end, each the way the run goes, as
+/// the kernel orders them: an open run starting at the end the first of
+/// `chain` to stand at one lies at, a loop from the first edge. Refused
+/// where the edges branch or make more than one run.
 fn edge_run(model: &Model, chain: &[Shape]) -> Result<Vec<Shape>, String> {
-    let ends: Vec<(Shape, Shape)> = chain
-        .iter()
-        .map(|edge| {
-            ogeom::algo::edge_vertices(model, edge)
-                .ok()
-                .flatten()
-                .ok_or_else(|| "a variable fillet's edge has no ends".to_string())
-        })
-        .collect::<Result<_, _>>()?;
-    let meets = |vertex: &Shape, skip: usize| {
-        ends.iter()
-            .enumerate()
-            .filter(|(i, (a, b))| *i != skip && (a.is_same(vertex) || b.is_same(vertex)))
-            .count()
+    let run = ogeom::algo::order_edges(model, chain, tol())
+        .map_err(|e| format!("a variable fillet takes one run of edges end to end: {e}"))?;
+    let (Some(head), Some(tail)) = (run.first(), run.last()) else {
+        return Ok(run);
     };
-    if (0..chain.len()).any(|i| meets(&ends[i].0, i) > 1 || meets(&ends[i].1, i) > 1) {
-        return Err("a variable fillet takes one run of edges end to end, and these branch".into());
-    }
-    // From a free end where there is one: the first edge with one, turned
-    // to start there.
-    let first = (0..chain.len())
-        .find_map(|i| {
-            let (a, b) = &ends[i];
-            if meets(a, i) == 0 && !a.is_same(b) {
-                Some((i, false))
-            } else if meets(b, i) == 0 && !a.is_same(b) {
-                Some((i, true))
-            } else {
-                None
-            }
-        })
-        .unwrap_or((0, false));
-    let mut used = vec![false; chain.len()];
-    let mut run = Vec::with_capacity(chain.len());
-    let (mut at, mut turned) = first;
-    loop {
-        used[at] = true;
-        let (a, b) = &ends[at];
-        run.push(if turned {
-            chain[at].reversed()
-        } else {
-            chain[at].clone()
-        });
-        let head = if turned { a } else { b };
-        let Some(next) = (0..chain.len())
-            .find(|&k| !used[k] && (ends[k].0.is_same(head) || ends[k].1.is_same(head)))
-        else {
-            break;
-        };
-        turned = !ends[next].0.is_same(head);
-        at = next;
-    }
-    if run.len() < chain.len() {
-        return Err(format!(
-            "a variable fillet takes one run of edges end to end; {} of these {} make one",
-            run.len(),
-            chain.len()
-        ));
-    }
-    Ok(run)
+    let ends = |e: &Shape| ogeom::algo::edge_vertices(model, e).ok().flatten();
+    let open = match (ends(head), ends(tail)) {
+        (Some((start, _)), Some((_, finish))) => !start.is_same(&finish),
+        _ => true,
+    };
+    let starts_at_tail = open
+        && run.len() > 1
+        && chain
+            .iter()
+            .find(|e| e.is_same(head) || e.is_same(tail))
+            .is_some_and(|e| e.is_same(tail));
+    Ok(if starts_at_tail {
+        run.iter().rev().map(Shape::reversed).collect()
+    } else {
+        run
+    })
 }
 
 /// The kernel's spelling of how a fillet closes its corners.
