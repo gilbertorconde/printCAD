@@ -432,23 +432,14 @@ struct Repaired {
     cut: usize,
 }
 
-/// How many more times a repair whose single-precision copy still crosses
-/// itself is resolved again from that copy.
-const SINGLE_PASSES: usize = 3;
-
-/// `mesh` resolved where it crosses itself, so that it does not once its
-/// points are rounded to the single precision a drawn, saved or exported
-/// mesh holds them in: a sliver the resolution leaves can tilt through its
-/// neighbour in that rounding, and is resolved again from the rounded
-/// copy. A mesh that crosses nowhere comes back as it is, `crossings` zero.
+/// `mesh` resolved where it crosses itself, every point of the result on
+/// the single precision a drawn, saved or exported mesh holds it in, and
+/// checked to cross nowhere there. A mesh that crosses nowhere comes back
+/// as it is, `crossings` zero.
 fn repair(mesh: &Editable) -> Result<Repaired, String> {
     let tri = mesh.to_triangulation();
-    let crossing = |t: &Triangulation| {
-        ogeom::mesh::self_intersections(t)
-            .map(|p| !p.is_empty())
-            .map_err(|e| e.to_string())
-    };
-    if !crossing(&tri)? {
+    let crossing = ogeom::mesh::self_intersections(&tri).map_err(|e| e.to_string())?;
+    if crossing.is_empty() {
         return Ok(Repaired {
             mesh: tri,
             crossings: 0,
@@ -456,48 +447,17 @@ fn repair(mesh: &Editable) -> Result<Repaired, String> {
         });
     }
     let open = !mesh.rims().is_empty();
-    let resolve = |t: &Triangulation| {
-        ogeom::mesh::resolve_self_intersections(t).map_err(|e| {
+    let resolved = ogeom::mesh::resolve_self_intersections_with(&tri, ogeom::mesh::Quantum::F32)
+        .map_err(|e| {
             if open {
                 format!("the mesh is open, fill holes first: {e}")
             } else {
                 e.to_string()
             }
-        })
-    };
-    let first = resolve(&tri)?;
-    let (crossings, mut cut) = (first.crossings, first.cut);
-    let mut out = single(&first.mesh);
-    for _ in 0..SINGLE_PASSES {
-        if !crossing(&out)? {
-            break;
-        }
-        let again = resolve(&out)?;
-        cut = again.cut;
-        out = single(&again.mesh);
-    }
-    if crossing(&out)? {
-        return Err(
-            "the repaired mesh still crosses itself once rounded to single precision".into(),
-        );
-    }
+        })?;
     Ok(Repaired {
-        mesh: out,
-        crossings,
-        cut: cut.iter().filter(|c| **c).count(),
+        crossings: resolved.crossings,
+        cut: resolved.cut.iter().filter(|c| **c).count(),
+        mesh: resolved.mesh,
     })
-}
-
-/// `tri` with its points rounded to single precision.
-fn single(tri: &Triangulation) -> Triangulation {
-    let round = |v: f64| f64::from(v as f32);
-    Triangulation {
-        positions: tri
-            .positions
-            .iter()
-            .map(|p| ogeom::math::Point::new(round(p.x), round(p.y), round(p.z)))
-            .collect(),
-        triangles: tri.triangles.clone(),
-        ..Triangulation::new()
-    }
 }
