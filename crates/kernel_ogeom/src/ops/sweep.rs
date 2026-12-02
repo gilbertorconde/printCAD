@@ -331,7 +331,7 @@ fn extrude(
 }
 
 /// The profile's faces moved `start` along `dir` and extruded `length`
-/// along it, fused into one tool.
+/// along it in one sweep: regions apart come out as separate solids.
 fn one_prism_from(
     model: &mut Model,
     built: &BuiltProfile,
@@ -340,17 +340,25 @@ fn one_prism_from(
     length: f64,
 ) -> Result<Shape, String> {
     let shift = Transform::translation(dir.vector() * start);
-    let mut parts = Vec::with_capacity(built.faces.len());
-    for face in &built.faces {
-        let moved = ogeom::algo::transformed(model, face, shift)
+    let faces = profile_faces(model, built)?;
+    let moved = ogeom::algo::transformed(model, &faces, shift)
+        .map(kept)
+        .map_err(|e| format!("placing the extrusion's start failed: {e}"))?;
+    make_prism(model, &moved, dir.vector() * length, tol())
+        .map(kept)
+        .map_err(|e| format!("extrude operation failed: {e}"))
+}
+
+/// The profile's faces as one shape to sweep: the face itself when there
+/// is one, else a compound of them.
+fn profile_faces(model: &mut Model, built: &BuiltProfile) -> Result<Shape, String> {
+    match built.faces.as_slice() {
+        [] => Err("operation produced no solid".to_string()),
+        [face] => Ok(face.clone()),
+        faces => ogeom::algo::make_compound(model, faces)
             .map(kept)
-            .map_err(|e| format!("placing the extrusion's start failed: {e}"))?;
-        let part = make_prism(model, &moved, dir.vector() * length, tol())
-            .map(kept)
-            .map_err(|e| format!("extrude operation failed: {e}"))?;
-        parts.push(part);
+            .map_err(|e| format!("gathering the profile's regions failed: {e}")),
     }
-    fuse_all(model, parts)
 }
 
 fn extrude_one_side(
@@ -844,20 +852,20 @@ fn prism_solid(
         return Err("extrusion distance must be positive".into());
     }
     let sweep = dir.vector() * distance;
+    if taper_deg.abs() <= 1e-9 {
+        let faces = profile_faces(model, built)?;
+        return make_prism(model, &faces, sweep, tol())
+            .map(kept)
+            .map_err(|e| format!("prism extrusion failed: {e}"));
+    }
+    if taper_deg.abs() >= 89.9 {
+        return Err("taper angle must be below 90 degrees".into());
+    }
     let mut parts = Vec::with_capacity(built.faces.len());
     for face in &built.faces {
-        let part = if taper_deg.abs() <= 1e-9 {
-            make_prism(model, face, sweep, tol())
-                .map(kept)
-                .map_err(|e| format!("prism extrusion failed: {e}"))?
-        } else {
-            if taper_deg.abs() >= 89.9 {
-                return Err("taper angle must be below 90 degrees".into());
-            }
-            make_prism_tapered(model, face, sweep, taper_deg.to_radians(), tol())
-                .map(kept)
-                .map_err(|e| format!("tapered prism failed: {e}"))?
-        };
+        let part = make_prism_tapered(model, face, sweep, taper_deg.to_radians(), tol())
+            .map(kept)
+            .map_err(|e| format!("tapered prism failed: {e}"))?;
         parts.push(part);
     }
     fuse_all(model, parts)
