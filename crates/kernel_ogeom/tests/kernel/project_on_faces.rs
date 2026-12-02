@@ -690,3 +690,41 @@ fn a_wrapped_ring_on_a_ball_raises_and_sinks_its_area() {
         );
     }
 }
+
+/// The kernel's split says which closed curve each piece of a cylinder's
+/// side lies inside, a curve running past the side's rim among them: the
+/// rectangle of `a_sketch_running_past_the_face_embosses_what_lands`, cut
+/// into the side, holds the piece between its lower edge and the rim.
+#[test]
+#[ignore = "kernel: split_face_with lists no piece inside a loop running past a cylinder's rim, and skipping misses is 4x slower than the app's pre-filter (ogeom-rs#1434)"]
+fn the_kernel_says_which_loop_holds_each_piece_past_the_rim() {
+    use ogeom::algo::{face_normal, make_cylinder, make_polygon};
+    use ogeom::heal::{Projection, SplitOptions, split_face_with};
+    use ogeom::math::{Direction, Frame};
+    let tol = Tolerances::millimetres();
+    let mut model = Model::new();
+    let drum = make_cylinder(&mut model, Frame::WORLD, RADIUS, HEIGHT, tol)
+        .unwrap()
+        .shape;
+    let side = explore_unique(&model, &drum, ShapeType::Face)
+        .unwrap()
+        .into_iter()
+        .find(|f| face_normal(&model, f, tol).is_ok_and(|(_, n)| n.z.abs() < 0.5))
+        .unwrap();
+    let at = |x: f64, z: f64| Point::new(x, -15.0, z);
+    let corners = [at(-3.0, 8.0), at(3.0, 8.0), at(3.0, 30.0), at(-3.0, 30.0)];
+    let tall = make_polygon(&mut model, &corners, true, tol).unwrap().shape;
+    let split = split_face_with(
+        &mut model,
+        &drum,
+        &side,
+        &[tall],
+        Projection::Along(Direction::Y),
+        SplitOptions { skip_misses: true },
+        tol,
+    )
+    .unwrap();
+    let mut inside: Vec<Vec<usize>> = split.pieces.into_iter().map(|p| p.inside_of).collect();
+    inside.sort();
+    assert_eq!(inside, vec![vec![], vec![0]]);
+}
