@@ -6151,6 +6151,7 @@ Notes:
 - An open sheet has an area and no volume: `pc.doc.measure` gives `volume` nil until the body is sewn closed or thickened.
 - `sketches` is the profile's sketch, then the path's. A closed path fails at rebuild ("a sweep surface along a closed spine is not built"), which is what a circle profile and its path given the other way round meet.
 - With `second_rail` the path is the first rail: the profile, an open chain, runs from the path's start to the second rail's, and at every point along them is turned and scaled so its ends ride the rails. Ends off the rails' starts fail at rebuild ("the profile's ends must sit on the rails' starts").
+- The path's and rails' curves may come from several sketches: where one sketch's curve ends within 0.001 mm of where another's begins, they are one chain. A path whose curves leave a gap fails at rebuild, naming the gap.
 
 See also `pc.sketch.new`, `pc.surface.loft`.
 
@@ -6181,6 +6182,23 @@ assert(#pc.doc.rebuild() == 0)
 m = pc.doc.measure{body = body}
 assert(math.abs(m.max[1] - 14) < 1e-2 and math.abs(m.max[3] - 7) < 2e-2,
   "wider and taller at the far end")
+
+-- The same arch along a straight path drawn in two sketches, end to end.
+arch = pc.sketch.new{plane = "XZ"}
+pc.sketch.arc{sketch = arch, x = 5, y = 0, radius = 5, start = 0, ["end"] = 180}
+body = pc.doc.feature{id = arch}.body
+local near = pc.sketch.new{body = body, plane = "XY"}
+pc.sketch.line{sketch = near, x1 = 10, y1 = 0, x2 = 10, y2 = 10}
+local far = pc.sketch.new{body = body, plane = "XY"}
+pc.sketch.line{sketch = far, x1 = 10, y1 = 10, x2 = 10, y2 = 20}
+right = pc.sketch.new{body = body, plane = "XY"}
+pc.sketch.line{sketch = right, x1 = 0, y1 = 0, x2 = 0, y2 = 20}
+pc.surface.sweep{body = body, profile = {{Sketch = arch}},
+  path = {{Sketch = near}, {Sketch = far}}, second_rail = {{Sketch = right}}}
+assert(#pc.doc.rebuild() == 0)
+m = pc.doc.measure{body = body}
+assert(math.abs(m.max[2] - 20) < 1e-3, "along both halves of the path")
+assert(math.abs(m.area - math.pi * 5 * 20) < 0.5, m.area)
 ```
 
 `pc.surface.offset`: Copy faces at a distance along their normals.

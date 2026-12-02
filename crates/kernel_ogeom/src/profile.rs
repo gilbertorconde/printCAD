@@ -427,6 +427,128 @@ pub fn build_wire_edges(
         .map_err(|e| format!("profile segments do not form a connected wire: {e}"))
 }
 
+/// The edges of several sketches' wires, built on one set of vertices:
+/// curve ends from any of them within the contract's join
+/// ([`kernel_api::JOIN_MM`]) are one vertex, widened to hold every end
+/// it stands for, so curves drawn in separate sketches that meet end to
+/// end chain into one wire as one sketch's do. An end lying on one of
+/// `meet`'s vertices (other curves' ends, within that vertex's own
+/// tolerance) takes that vertex. A self-closing segment keeps a vertex of
+/// its own. One list of edges per wire, in its order.
+pub fn build_joined_edges(
+    model: &mut Model,
+    wires: &[(&ProfilePlane, &ProfileWire)],
+    meet: &[Shape],
+) -> Result<Vec<Vec<Shape>>, String> {
+    use kernel_api::JOIN_MM;
+    let tol = tess::tolerances();
+    // Every segment's curve and its ends in model space.
+    let mut segments = Vec::with_capacity(wires.len());
+    for (plane, wire) in wires {
+        if wire.segments.is_empty() {
+            return Err("profile wire has no segments".into());
+        }
+        let curves = wire_curves(plane, wire)?;
+        let ends: Vec<Option<[Point; 2]>> = wire
+            .segments
+            .iter()
+            .map(|seg| {
+                segment_endpoints(seg).map(|(a, b)| {
+                    [
+                        world_point(plane, a[0], a[1]),
+                        world_point(plane, b[0], b[1]),
+                    ]
+                })
+            })
+            .collect();
+        segments.push((curves, ends));
+    }
+    // The vertices to meet, each with how far from it an end may lie.
+    let mut kept = Vec::with_capacity(meet.len());
+    for vertex in meet {
+        let Some(data) = model.node(vertex).and_then(|n| n.data().as_vertex()) else {
+            continue;
+        };
+        let reach = data.tolerance.get().max(tol.confusion());
+        let at = vertex
+            .transform(model.datums())
+            .map_err(|e| format!("placing a curve's end failed: {e}"))?
+            .apply(data.point);
+        kept.push((at, reach, vertex.clone()));
+    }
+    // Ends grouped greedily around the first end of each group, each group
+    // remembering how far its furthest member lies from that first end; an
+    // end on a vertex to meet is that vertex's.
+    enum Group {
+        Kept(usize),
+        Own(usize),
+    }
+    let mut groups: Vec<(Point, f64)> = Vec::new();
+    let mut group_of = |at: Point| -> Group {
+        if let Some(k) = kept
+            .iter()
+            .position(|(point, reach, _)| point.distance(at) <= *reach)
+        {
+            return Group::Kept(k);
+        }
+        if let Some(i) = groups
+            .iter()
+            .position(|(first, _)| first.distance(at) < JOIN_MM)
+        {
+            let miss = groups[i].0.distance(at);
+            groups[i].1 = groups[i].1.max(miss);
+            Group::Own(i)
+        } else {
+            groups.push((at, 0.0));
+            Group::Own(groups.len() - 1)
+        }
+    };
+    let ids: Vec<Vec<Option<[Group; 2]>>> = segments
+        .iter()
+        .map(|(_, ends)| {
+            ends.iter()
+                .map(|e| e.map(|[a, b]| [group_of(a), group_of(b)]))
+                .collect()
+        })
+        .collect();
+    let vertices: Vec<Shape> = groups
+        .iter()
+        .map(|&(point, miss)| {
+            let data = if miss > tol.confusion() {
+                VertexData::with_tolerance(point, miss * 1.01)
+                    .unwrap_or_else(|_| VertexData::new(point))
+            } else {
+                VertexData::new(point)
+            };
+            model.add_vertex(data)
+        })
+        .collect();
+    let mut out = Vec::with_capacity(segments.len());
+    for ((curves, _), ids) in segments.into_iter().zip(ids) {
+        let mut edges = Vec::with_capacity(curves.len());
+        for (i, ((curve, range), ends)) in curves.into_iter().zip(ids).enumerate() {
+            let vertex = |group: Group| match group {
+                Group::Kept(k) => kept[k].2.clone(),
+                Group::Own(i) => vertices[i].clone(),
+            };
+            let built = match ends {
+                Some([a, b]) => {
+                    let (a, b) = (vertex(a), vertex(b));
+                    make_edge_between(model, curve, range, &a, &b, tol)
+                }
+                None => make_edge(model, curve, range, tol),
+            };
+            edges.push(
+                built
+                    .map(|b| b.shape)
+                    .map_err(|e| seg_err(&format!("edge {i}: {e}")))?,
+            );
+        }
+        out.push(edges);
+    }
+    Ok(out)
+}
+
 /// A curve and the parameter range of it a segment covers.
 pub(crate) type SegmentCurve = (Curve, (f64, f64));
 
