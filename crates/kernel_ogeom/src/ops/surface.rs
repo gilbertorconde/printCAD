@@ -776,12 +776,8 @@ fn trim(
     let n = direction(normal, "the trimming plane")?;
     let at = point(origin);
     let keep = at + Vector::from(n);
-    let kept = super::sweep::trim_with_halfspace(model, base, at, n, keep).map_err(|e| {
-        e.replace(
-            "trimming the sweep at the target plane",
-            "trimming the body",
-        )
-    })?;
+    let kept = super::sweep::cut_by_plane(model, base, at, n, keep)
+        .map_err(|e| e.replace("cutting by the plane", "trimming the body"))?;
     let left = explore_unique(model, &kept, ShapeType::Face).map_or(0, |f| f.len());
     if left == 0 {
         return Err(
