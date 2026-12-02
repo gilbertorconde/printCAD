@@ -716,7 +716,6 @@ mod tests {
 
     /// [`builds_exactly_when_an_arc`] at a chord of 10 nm.
     #[test]
-    #[ignore = "kernel: faces_from_planar_wires refuses an arc of a few 1e-11 rad as an empty trim range (ogeom-rs#1422)"]
     fn the_kernel_builds_a_nearly_flat_arc_ten_nanometres_wide() {
         builds_exactly_when_an_arc(1e-5);
     }
