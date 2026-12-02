@@ -22,7 +22,21 @@ struct Section {
 }
 
 fn single_region(model: &mut Model, prof: &Profile, what: &str) -> Result<Section, String> {
+    single_region_kept(model, prof, what, false)
+}
+
+/// [`single_region`], its edges kept for the tool's names
+/// (`naming::record_profile`) when `keep` holds.
+fn single_region_kept(
+    model: &mut Model,
+    prof: &Profile,
+    what: &str,
+    keep: bool,
+) -> Result<Section, String> {
     let built = profile::build_profile(model, prof)?;
+    if keep {
+        crate::naming::record_profile(&built);
+    }
     let mut groups = built.groups;
     if groups.len() != 1 {
         return Err(format!("{what} must enclose a single region"));
@@ -34,6 +48,13 @@ fn single_region(model: &mut Model, prof: &Profile, what: &str) -> Result<Sectio
     })
 }
 
+/// `built`'s shape, what the kernel said it did kept for the tool it
+/// builds (`naming::record_tool`).
+fn traced(built: ogeom::algo::Built) -> Shape {
+    crate::naming::record_tool(&built.history);
+    built.shape
+}
+
 pub fn loft_tool(
     model: &mut Model,
     sections: &[Profile],
@@ -43,9 +64,11 @@ pub fn loft_tool(
     if sections.len() < 2 {
         return Err("loft needs at least two sections".into());
     }
+    // The walls are named after the first section's segments.
     let built: Vec<Section> = sections
         .iter()
-        .map(|p| single_region(model, p, "a loft section"))
+        .enumerate()
+        .map(|(i, p)| single_region_kept(model, p, "a loft section", i == 0))
         .collect::<Result<_, _>>()?;
     loft_sections(model, built, ruled, closed)
 }
@@ -146,8 +169,8 @@ fn loft_sections(
         let hole_wires: Vec<Shape> = built.iter().map(|s| s.holes[hole].clone()).collect();
         let hole_solid = loft_wires(model, &hole_wires, ruled, closed)?;
         solid = ogeom::boolean::cut(model, &solid, &hole_solid, tol())
-            .map_err(|e| format!("subtracting a hole loft failed: {e}"))?
-            .shape;
+            .map(traced)
+            .map_err(|e| format!("subtracting a hole loft failed: {e}"))?;
     }
     Ok(solid)
 }
@@ -160,7 +183,7 @@ fn loft_wires(
 ) -> Result<Shape, String> {
     if closed {
         return make_loft_skinned_closed(model, wires, SKIN_TOLERANCE, tol())
-            .map(|b| b.shape)
+            .map(traced)
             .map_err(|e| format!("closed loft failed: {e}"));
     }
     // Two sections, one a point: the smooth loft is the ruled one, a cone
@@ -171,7 +194,7 @@ fn loft_wires(
     if ruled || (to_point && wires.len() == 2) {
         if !to_point {
             return make_loft_solid(model, wires, &[], true, tol())
-                .map(|b| b.shape)
+                .map(traced)
                 .map_err(|e| format!("ruled loft failed: {e}"));
         }
         // Ruled through the closed sections, then to the point.
@@ -180,23 +203,23 @@ fn loft_wires(
         // The cone takes a circle and a polygon; the skinned loft through
         // the two, ruled through two sections, takes any other.
         let cone = match make_loft(model, last, apex, tol()) {
-            Ok(cone) => cone.shape,
+            Ok(cone) => traced(cone),
             Err(ruled) => {
                 make_loft_skinned(model, &[last.clone(), apex.clone()], SKIN_TOLERANCE, tol())
+                    .map(traced)
                     .map_err(|e| format!("ruled loft failed: {ruled}; skinned: {e}"))?
-                    .shape
             }
         };
         if rings.len() < 2 {
             return Ok(cone);
         }
         let walls = make_loft_solid(model, rings, &[], true, tol())
-            .map_err(|e| format!("ruled loft failed: {e}"))?
-            .shape;
+            .map(traced)
+            .map_err(|e| format!("ruled loft failed: {e}"))?;
         fuse_all(model, vec![walls, cone])
     } else {
         make_loft_skinned(model, wires, SKIN_TOLERANCE, tol())
-            .map(|b| b.shape)
+            .map(traced)
             .map_err(|e| format!("loft failed: {e}"))
     }
 }

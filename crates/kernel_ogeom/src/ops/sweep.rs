@@ -769,18 +769,50 @@ pub fn trim_with_halfspace(
     plane_normal: Direction,
     keep_point: Point,
 ) -> Result<Shape, String> {
+    let half = half_space(model, plane_point, plane_normal, keep_point)?;
+    ogeom::boolean::common(model, shape, &half, tol())
+        .map(|b| super::normalized(model, kept(b)))
+        .map_err(|e| format!("trimming the sweep at the target plane failed: {e}"))
+}
+
+/// What of the running solid `shape` lies on `keep_point`'s side of the
+/// plane, as an op of its own: its faces are named from the kernel's
+/// record of the cut (`naming::record`).
+pub(crate) fn cut_by_plane(
+    model: &mut Model,
+    shape: &Shape,
+    plane_point: Point,
+    plane_normal: Direction,
+    keep_point: Point,
+) -> Result<Shape, String> {
+    let half = half_space(model, plane_point, plane_normal, keep_point)?;
+    ogeom::boolean::common(model, shape, &half, tol())
+        .map(|b| {
+            crate::naming::record(&b.history);
+            super::normalized(model, b.shape)
+        })
+        .map_err(|e| format!("cutting by the plane failed: {e}"))
+}
+
+/// The half of space the plane through `plane_point` bounds on
+/// `keep_point`'s side.
+fn half_space(
+    model: &mut Model,
+    plane_point: Point,
+    plane_normal: Direction,
+    keep_point: Point,
+) -> Result<Shape, String> {
     let plane = Plane::through(plane_point, plane_normal);
     let surface = PlaneSurface::over(plane, (-1.0e6, 1.0e6), (-1.0e6, 1.0e6))
         .map_err(|e| format!("trim plane surface: {e}"))?;
     let face = make_natural_face(model, SurfaceGeometry::Plane(surface))
         .map_err(|e| format!("trim plane face: {e}"))?
         .shape;
-    let half = ogeom::algo::make_half_space(model, &face, keep_point, tol())
-        .map_err(|e| format!("trim half-space: {e}"))?
-        .shape;
-    ogeom::boolean::common(model, shape, &half, tol())
-        .map(|b| super::normalized(model, kept(b)))
-        .map_err(|e| format!("trimming the sweep at the target plane failed: {e}"))
+    Ok(
+        ogeom::algo::make_half_space(model, &face, keep_point, tol())
+            .map_err(|e| format!("trim half-space: {e}"))?
+            .shape,
+    )
 }
 
 /// Keep only the material on the side of the plane through `origin`
@@ -794,13 +826,7 @@ pub fn keep_side(
     let normal = Direction::new(vector(normal), tol())
         .map_err(|_| "the cutting plane has no normal".to_string())?;
     let origin = point(origin);
-    let kept = trim_with_halfspace(model, shape, origin, normal, origin + normal.vector())
-        .map_err(|e| {
-            e.replace(
-                "trimming the sweep at the target plane",
-                "cutting by the plane",
-            )
-        })?;
+    let kept = cut_by_plane(model, shape, origin, normal, origin + normal.vector())?;
     if super::solids_of(model, &kept).is_empty() {
         return Err("the plane leaves nothing of the solid on this side".into());
     }

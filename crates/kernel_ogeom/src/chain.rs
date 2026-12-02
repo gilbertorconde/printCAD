@@ -863,18 +863,16 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 closed,
                 op,
             } => {
+                let building = naming::ToolBuild::start();
                 let tool = ops::loft_pipe::loft_tool(&mut model, sections, *ruled, *closed)
                     .map_err(&err)?;
-                // A loft's kernel record says only that its sections made
-                // the whole solid: its walls are named by where they lie.
+                let built = building.take();
+                // Its walls are named after the first section's segments
+                // they were lofted from, as the kernel's record says.
                 tool_names = Some(match sections.first() {
-                    Some(first) if !*closed => naming::tool_names(
-                        &model,
-                        &tool,
-                        tag,
-                        first,
-                        &naming::ToolRecord::default(),
-                    ),
+                    Some(first) if !*closed => {
+                        naming::tool_names(&model, &tool, tag, first, &built)
+                    }
                     _ => tool_names_fresh(&model, &tool, tag),
                 });
                 tool_snapshot = ToolSnapshot::of(solid_op, *op, None);
