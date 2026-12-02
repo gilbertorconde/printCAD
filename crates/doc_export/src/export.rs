@@ -915,7 +915,7 @@ mod tests {
             origin_center: false,
             gap_mm: 4.0,
         };
-        let layout = lay_out(&doc, &parts, &settings);
+        let layout = lay_out(&doc, &parts, &settings, &kernel_ogeom::QUERIES);
         let exported = export(&doc, ExportFormat::Stl, Some(&layout));
         assert_eq!(exported.written, 3);
         let (_, lo, hi) = stl_bounds(&exported.bytes);
@@ -1022,7 +1022,7 @@ mod tests {
             origin_center: false,
             gap_mm: 4.0,
         };
-        let layout = lay_out(&doc, &parts, &settings);
+        let layout = lay_out(&doc, &parts, &settings, &kernel_ogeom::QUERIES);
         assert_eq!(layout.pieces[0].body, copies[0]);
         let laid = export(&doc, ExportFormat::Stl, Some(&layout));
         assert_eq!(laid.written, 3);

@@ -72,6 +72,13 @@ pub trait KernelQueries: Send + Sync {
         Err(KernelError::Unsupported("mesh_health".into()))
     }
 
+    /// The ways the closed `mesh` can lie on a flat bed: stable ones
+    /// first, then by contact area, largest first, then the one whose
+    /// centre of mass is lower.
+    fn resting_faces(&self, _mesh: &TriMesh) -> KernelResult<Vec<RestingFace>> {
+        Err(KernelError::Unsupported("resting_faces".into()))
+    }
+
     /// The loose pieces of `mesh`, each its triangles by their numbers in
     /// `mesh`, in increasing order, the pieces in the order of their first
     /// triangles. Two triangles are in one piece when a chain of triangles

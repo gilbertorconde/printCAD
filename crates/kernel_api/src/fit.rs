@@ -255,6 +255,23 @@ pub enum DistanceTarget<'a> {
     Shape(&'a [u8]),
 }
 
+/// A way a part can lie on a flat bed, in the part's own frame: a face of
+/// its convex hull every point of it stands behind.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RestingFace {
+    /// The outward normal of the plane it lies on: the way that faces the
+    /// bed.
+    pub down: [f64; 3],
+    /// The area of the part's own faces in that plane; zero where it
+    /// stands on edges and corners alone.
+    pub area: f64,
+    /// The part's height above the bed in this pose.
+    pub height: f64,
+    /// Its centre of mass (at uniform density) falls inside what it stands
+    /// on.
+    pub stable: bool,
+}
+
 /// A scan's proposed upright frame, expressed in its own coordinates.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Orientation {

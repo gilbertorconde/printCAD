@@ -834,6 +834,10 @@ impl KernelQueries for OgeomQueries {
             .collect())
     }
 
+    fn resting_faces(&self, mesh: &TriMesh) -> KernelResult<Vec<kernel_api::RestingFace>> {
+        crate::orient::rests(mesh)
+    }
+
     fn mesh_health(&self, mesh: &TriMesh) -> KernelResult<kernel_api::MeshHealth> {
         crate::mesh_edit::health(mesh)
     }

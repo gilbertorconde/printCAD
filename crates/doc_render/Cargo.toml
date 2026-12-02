@@ -18,3 +18,7 @@ flate2.workspace = true
 resvg = { workspace = true, features = ["text"] }
 usvg = { workspace = true, features = ["text"] }
 tiny-skia.workspace = true
+
+[dev-dependencies]
+# The print layout tests rest parts as the kernel finds them.
+kernel_ogeom = { path = "../kernel_ogeom" }

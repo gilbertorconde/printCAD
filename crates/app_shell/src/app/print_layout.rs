@@ -44,7 +44,7 @@ impl crate::PrintCadApp {
             return;
         }
         let first = self.session.tools.print_layout.is_none();
-        let layout = lay_out(document, &parts, &settings);
+        let layout = lay_out(document, &parts, &settings, &kernel_ogeom::QUERIES);
         let preview = layout
             .pieces
             .iter()

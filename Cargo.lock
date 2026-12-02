@@ -1352,6 +1352,7 @@ dependencies = [
  "core_document",
  "flate2",
  "glam 0.33.7",
+ "kernel_ogeom",
  "printcad-kernel-api",
  "resvg",
  "serde_json",

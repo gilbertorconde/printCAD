@@ -155,7 +155,12 @@ pub(crate) fn print_layout_command(
             size("z", 2)? as f32,
         ];
     }
-    let layout = lay_out(document, &parts_to_print(document, registry), &settings);
+    let layout = lay_out(
+        document,
+        &parts_to_print(document, registry),
+        &settings,
+        &kernel_ogeom::QUERIES,
+    );
     let pieces: Vec<Value> = layout
         .pieces
         .iter()
