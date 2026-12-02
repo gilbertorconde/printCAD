@@ -630,3 +630,63 @@ fn a_projected_sketch_spans_two_faces() {
         "{gained} vs {expected}"
     );
 }
+
+/// An 8 × 8 square with a 2 × 2 hole in its middle, wrapped onto the
+/// equator of a ball of radius 20, raised and sunk 1 mm: the ring's area on
+/// the ball, carried in geodesic polar coordinates (each length from the
+/// middle kept, so an area shrinks by `r² / 6R²` on average over it), times
+/// the shell's depth per area.
+#[test]
+fn a_wrapped_ring_on_a_ball_raises_and_sinks_its_area() {
+    let radius: f64 = 20.0;
+    let ball = SolidOp::Primitive {
+        kind: PrimitiveKind::Sphere {
+            radius,
+            angle1_deg: -90.0,
+            angle2_deg: 90.0,
+            angle3_deg: 360.0,
+        },
+        placement: Placement::default(),
+        op: BooleanOp::NewSolid,
+    };
+    let plain = 4.0 / 3.0 * std::f64::consts::PI * radius.powi(3);
+    let mut ring = rectangle_facing_minus_y(8.0, 8.0, 0.0, 30.0);
+    let line = |start: [f64; 2], end: [f64; 2]| ProfileSegment::Line { start, end };
+    ring.wires.push(ProfileWire::new(vec![
+        line([-1.0, -1.0], [1.0, -1.0]),
+        line([1.0, -1.0], [1.0, 1.0]),
+        line([1.0, 1.0], [-1.0, 1.0]),
+        line([-1.0, 1.0], [-1.0, -1.0]),
+    ]));
+    // A square of half side `a` has `r²` averaging `2a² / 3`.
+    let on_ball = |a: f64| (2.0 * a).powi(2) * (1.0 - 2.0 * a * a / 3.0 / (6.0 * radius * radius));
+    let area = on_ball(4.0) - on_ball(1.0);
+    let face = FaceProbe {
+        point: [0.0, -radius, 0.0],
+        normal: [0.0, -1.0, 0.0],
+        name: 0,
+    };
+    for (mode, sign, depth) in [
+        (
+            ProjectMode::Emboss,
+            1.0,
+            (radius + 1.0).powi(3) - radius.powi(3),
+        ),
+        (
+            ProjectMode::Deboss,
+            -1.0,
+            radius.powi(3) - (radius - 1.0).powi(3),
+        ),
+    ] {
+        let wrapped = wrap_onto(ball.clone(), ring.clone(), vec![face], mode, 1.0)
+            .unwrap_or_else(|e| panic!("{mode:?}: {}", e.message));
+        let (_, sound) = faces_and_soundness(&wrapped);
+        assert!(sound, "{mode:?} checks sound");
+        let expected = sign * area * depth / (3.0 * radius * radius);
+        let moved = volume(&wrapped) - plain;
+        assert!(
+            (moved - expected).abs() < 0.01 * expected.abs(),
+            "{mode:?}: {moved} vs {expected}"
+        );
+    }
+}

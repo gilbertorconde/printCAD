@@ -62,15 +62,13 @@ Design's Project (`DesignFeature::Project`, `SolidOp::Project`,
 `kernel_ogeom/src/ops/project.rs`) carries a sketch along its normal onto
 picked faces: `split_face` (`Projection::Along`) splits them, and for
 Emboss/Deboss each piece whose inner point falls in a profile region is
-thickened (`make_thick_sheet`, the side checked by a point) and fused on or
+thickened (`make_thick_sheet`, along the way the face faces) and fused on or
 cut away; the kernel's `offset_faces` refuses such regions. Its `wrap`
 builds `SolidOp::Wrap` instead (`ops/wrap.rs`, `Development`): the sketch
-unrolled onto the faces' cylinder or cone from where its middle lands, or
-on any other surface laid as the kernel's `SurfaceSheet` (geodesic polar
-coordinates from there, its `+x` the sketch's x; a point carried back by
-Gauss-Newton on `chart_point` for Emboss/Deboss), each curve a
-`Curve::OnSurface` of its chart curve (on a cylinder the curve's exact
-B-spline with mapped control points, on a cone a fit, on a sheet the
-kernel's `chart_edges`, cut at a pole), cut at derivative jumps, carrying
-that chart curve as its pcurve on each picked face's surface, then
+laid onto the faces' surface as the kernel's `SurfaceSheet` (geodesic
+polar coordinates from where its middle lands, its `+x` the sketch's x; a
+development on a cylinder or cone; a point carried back by the sheet's
+`sheet_point` for Emboss/Deboss), each curve the kernel's `chart_edges` of
+its chart curve, cut at derivative jumps and at a pole, carrying that
+chart curve as its pcurve on every face of the surface, then
 `split_face` with `Projection::OnFace`.
