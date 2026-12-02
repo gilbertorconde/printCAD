@@ -204,6 +204,18 @@ fn chains_fill_the_box_and_the_volume_they_describe() {
             40.0 * PI,
         ),
         (
+            "two circles overlapping, one solid",
+            vec![pad(
+                vec![circle_wire(0.0, 0.0, 2.0), circle_wire(2.0, 0.0, 2.0)],
+                5.0,
+                NewSolid,
+            )],
+            [-2.0, -2.0, 0.0],
+            [4.0, 2.0, 5.0],
+            // Two discs less the lens they share.
+            5.0 * (8.0 * PI - (8.0 * PI / 3.0 - 2.0 * 3f64.sqrt())),
+        ),
+        (
             "an arc's bulge",
             vec![pad(vec![bulging], 5.0, NewSolid)],
             [0.0, 0.0, 0.0],

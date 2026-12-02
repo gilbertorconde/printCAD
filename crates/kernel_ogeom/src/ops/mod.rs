@@ -68,44 +68,17 @@ pub fn bounds_overlap(model: &Model, a: &Shape, b: &Shape) -> bool {
         && blo.z <= ahi.z + m
 }
 
-/// Fuse a list of region solids into one (multi-region profiles): each
-/// region fuses with the solids its bounds meet, one at a time, and what
-/// stays apart is compounded at the end. The kernel's union takes the
-/// compound too, but at a full boolean for every region standing apart,
-/// several times slower over a profile of many.
+/// Fuse a list of region solids into one (multi-region profiles): the
+/// kernel's union of many, one solid per group of regions that meet and a
+/// compound of those where groups stay apart.
 pub fn fuse_all(model: &mut Model, parts: Vec<Shape>) -> Result<Shape, String> {
     if parts.is_empty() {
         return Err("operation produced no solid".to_string());
     }
-    let mut solids: Vec<Shape> = Vec::new();
-    for part in parts {
-        let mut pending = vec![part];
-        while let Some(piece) = pending.pop() {
-            let Some(i) = solids.iter().position(|s| bounds_overlap(model, s, &piece)) else {
-                solids.push(piece);
-                continue;
-            };
-            let other = solids.remove(i);
-            let fused = ogeom::boolean::fuse(model, &other, &piece, tol())
-                .map(|built| {
-                    crate::naming::record(&built.history);
-                    built.shape
-                })
-                .map_err(|e| format!("fusing profile regions failed: fuse failed: {e}"))?;
-            match solids_of(model, &fused).as_slice() {
-                // One solid: it may meet others yet.
-                [one] => pending.push(one.clone()),
-                // Their boxes met but they did not: both stay as they are.
-                several => solids.extend(several.iter().cloned()),
-            }
-        }
-    }
-    if solids.len() == 1 {
-        return Ok(solids.remove(0));
-    }
-    model
-        .add_compound(&solids)
-        .map_err(|e| format!("compounding disjoint solids failed: {e}"))
+    let built = ogeom::boolean::fuse_all(model, &parts, tol())
+        .map_err(|e| format!("fusing profile regions failed: {e}"))?;
+    crate::naming::record(&built.history);
+    Ok(built.shape)
 }
 
 /// Unwrap a compound holding exactly one solid: boolean results sometimes
