@@ -1665,6 +1665,91 @@ fn a_tangent_chain_stops_at_a_slight_kink() {
     assert_eq!(chain, [bottom_side]);
 }
 
+/// Where two rounds of a block's top edges meet at its corner, the lines
+/// along which each round meets a flat face (smooth edges, no crease
+/// anywhere) turn a right angle; a chain from one stops there, taking
+/// neither the other round's line nor the mitre between the rounds.
+#[test]
+fn a_tangent_chain_of_a_smooth_edge_stops_at_a_corner() {
+    use kernel_api::{EdgeProbe, EdgeSelection, PrimitiveKind};
+    let probe = |point: [f64; 3], direction: [f64; 3]| EdgeProbe {
+        point,
+        direction,
+        faces: [0, 0],
+    };
+    let built = chain(&[
+        super::common::primitive(PrimitiveKind::Box {
+            length: 20.0,
+            width: 20.0,
+            height: 10.0,
+        }),
+        SolidOp::Fillet {
+            radius: 3.0,
+            edges: EdgeSelection::Picked(vec![
+                probe([10.0, 0.0, 10.0], [1.0, 0.0, 0.0]),
+                probe([20.0, 10.0, 10.0], [0.0, 1.0, 0.0]),
+            ]),
+            follow_tangent: false,
+            corner: Default::default(),
+            distances: None,
+            auto: false,
+            variable: None,
+            overflow: Default::default(),
+        },
+    ]);
+    let mesh = &built.mesh;
+    let along = |z: f32, y: f32| {
+        (0..mesh.edge_curves.len() as u32)
+            .find(|e| {
+                edge_at(mesh, *e, z)
+                    && mesh
+                        .edges
+                        .chunks(2)
+                        .zip(&mesh.edge_ids)
+                        .filter(|(_, id)| **id == *e)
+                        .all(|(pair, _)| {
+                            pair.iter()
+                                .all(|&i| (mesh.positions[i as usize][1] - y).abs() < 1e-4)
+                        })
+            })
+            .expect("the round's edge")
+    };
+    // Where the round meets the top, and where it meets the front.
+    for start in [along(10.0, 3.0), along(7.0, 0.0)] {
+        let chain = QUERIES.tangent_chain(&built.brep_blob, start).unwrap();
+        assert_eq!(chain, [start]);
+    }
+}
+
+/// Ends of two edges at one vertex meet however far apart their curves
+/// leave them: on the real part, the six spline edges of one tangent loop
+/// are one chain, though at two of its vertices the curves stop 0.4 µm
+/// apart, four times the reach of ends at vertices of their own.
+#[test]
+fn a_tangent_chain_runs_through_a_loose_vertex() {
+    let body = &crate::real_part().bodies[0];
+    let mesh = &body.mesh;
+    let near = |p: [f32; 3], q: [f32; 3]| (0..3).all(|k| (p[k] - q[k]).abs() < 1e-3);
+    let (a, b) = (
+        [-8.804_48, 111.439_9, 48.306_01],
+        [-7.003_06, 107.342_3, 48.306_01],
+    );
+    let start = (0..mesh.edge_curves.len() as u32)
+        .find(|e| {
+            let points: Vec<[f32; 3]> = mesh
+                .edges
+                .chunks(2)
+                .zip(&mesh.edge_ids)
+                .filter(|(_, id)| **id == *e)
+                .flat_map(|(pair, _)| pair.iter().map(|&i| mesh.positions[i as usize]))
+                .collect();
+            points.iter().any(|p| near(*p, a)) && points.iter().any(|p| near(*p, b))
+        })
+        .expect("the boss's side");
+    let chain = QUERIES.tangent_chain(&body.brep_blob, start).unwrap();
+    assert_eq!(chain.len(), 6, "{chain:?}");
+}
+
 /// An edge where a round meets a flat face tangentially has no crease
 /// anywhere, so it never fades: on NIST's CTC 1 part the floor edge of a
 /// round along y = 115 meets the next round's floor edge at a right angle,

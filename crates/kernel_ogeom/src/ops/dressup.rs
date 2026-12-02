@@ -1209,16 +1209,67 @@ fn chain_of(
     Ok(chain)
 }
 
-/// How far apart two edge ends may lie and still meet at one vertex, mm.
+/// How far apart the ends of two edges with vertices of their own may lie
+/// and still meet, mm. Ends at one shared vertex meet however far apart
+/// the curves leave them.
 const END_REACH: f64 = 1e-4;
 
 /// The sine of the widest angle two edges may turn through where they
 /// meet and still run on tangentially (one degree).
 const TANGENT_SINE: f64 = 0.017_452;
 
-/// An edge's two ends, placed: each a point and the way the edge's curve
-/// runs there. A degenerate edge, or one with no curve, has none.
-fn edge_ends(model: &Model, edge: &Shape) -> Option<[(Point, Vector); 2]> {
+/// An end of an edge, placed: its point, the way the edge's curve runs
+/// there and the vertex it stands at.
+struct EdgeEnd {
+    at: Point,
+    along: Vector,
+    vertex: Option<Shape>,
+}
+
+impl EdgeEnd {
+    /// Whether this end and `other` meet: at one vertex, or within
+    /// [`END_REACH`] of each other.
+    fn meets(&self, other: &EdgeEnd) -> bool {
+        match (&self.vertex, &other.vertex) {
+            (Some(v), Some(w)) if v.is_same(w) => true,
+            _ => self.at.distance(other.at) <= END_REACH,
+        }
+    }
+}
+
+/// An edge's two ends, placed, each at the nearer of the edge's vertices.
+/// A degenerate edge, or one with no curve, has none.
+fn edge_ends(model: &Model, edge: &Shape) -> Option<[EdgeEnd; 2]> {
+    let placed = edge_samples(model, edge, &[0.0, 1.0])?;
+    let vertices: Vec<(Shape, Point)> = ogeom::algo::edge_vertices(model, edge)
+        .ok()
+        .flatten()
+        .map(|(first, last)| vec![first, last])
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|v| {
+            let Some(NodeData::Vertex(data)) = model.node(&v).map(|n| n.data()) else {
+                return None;
+            };
+            let point = v.transform(model.datums()).ok()?.apply(data.point);
+            Some((v, point))
+        })
+        .collect();
+    let end = |(at, along): (Point, Vector)| EdgeEnd {
+        at,
+        along,
+        vertex: vertices
+            .iter()
+            .min_by(|a, b| at.distance(a.1).total_cmp(&at.distance(b.1)))
+            .map(|(v, _)| v.clone()),
+    };
+    Some([end(placed[0]), end(placed[1])])
+}
+
+/// Points of `edge` at each fraction of its curve's range (0 its start,
+/// 1 its end), placed, each with the way the curve runs there. A
+/// degenerate edge, or one with no curve, has none.
+fn edge_samples(model: &Model, edge: &Shape, fractions: &[f64]) -> Option<Vec<(Point, Vector)>> {
     let Some(NodeData::Edge(data)) = model.node(edge).map(|n| n.data()) else {
         return None;
     };
@@ -1236,15 +1287,18 @@ fn edge_ends(model: &Model, edge: &Shape) -> Option<[(Point, Vector); 2]> {
     let geometry = model.geometry().curve(*curve)?;
     let local = location.composed(model.datums()).ok()?;
     let placed = edge.transform(model.datums()).ok()?;
-    let end = |u: f64| -> Option<(Point, Vector)> {
-        let point = geometry.point_at(u, tol()).ok()?;
-        let along = geometry.d1_at(u, tol()).ok()?;
-        Some((
-            placed.apply(local.apply(point)),
-            placed.apply_vector(local.apply_vector(along)),
-        ))
-    };
-    Some([end(range.0)?, end(range.1)?])
+    fractions
+        .iter()
+        .map(|f| {
+            let u = range.0 + (range.1 - range.0) * f;
+            let point = geometry.point_at(u, tol()).ok()?;
+            let along = geometry.d1_at(u, tol()).ok()?;
+            Some((
+                placed.apply(local.apply(point)),
+                placed.apply_vector(local.apply_vector(along)),
+            ))
+        })
+        .collect()
 }
 
 /// Whether two ways run along one line, either way round.
@@ -1259,7 +1313,8 @@ fn parallel(a: Vector, b: Vector) -> bool {
 /// corner. Where two creases meet at a point both fade at (each one's two
 /// faces turning tangent there, as the seam between two equal drums does
 /// at its poles), the chain runs on through it too, whatever the angle
-/// between the creases.
+/// between the creases. An edge with no crease anywhere (a round meeting
+/// a flat face tangentially) never fades.
 pub(crate) fn tangent_chain(
     model: &mut Model,
     solid: &Shape,
@@ -1267,8 +1322,7 @@ pub(crate) fn tangent_chain(
 ) -> Result<Vec<Shape>, String> {
     let edges = explore_unique(model, solid, ShapeType::Edge)
         .map_err(|e| format!("exploring the solid failed: {e}"))?;
-    let ends: Vec<Option<[(Point, Vector); 2]>> =
-        edges.iter().map(|edge| edge_ends(model, edge)).collect();
+    let ends: Vec<Option<[EdgeEnd; 2]>> = edges.iter().map(|edge| edge_ends(model, edge)).collect();
     let index_of = |shape: &Shape| edges.iter().position(|e| e.is_same(shape));
     let mut taken = vec![false; edges.len()];
     let mut queue: Vec<usize> = Vec::new();
@@ -1281,26 +1335,32 @@ pub(crate) fn tangent_chain(
         }
     }
     let mut fades: std::collections::HashMap<(usize, usize), bool> = Default::default();
+    let mut creased: std::collections::HashMap<usize, bool> = Default::default();
     let mut fading = |model: &mut Model, i: usize, end: usize, at: Point| -> bool {
-        *fades
-            .entry((i, end))
-            .or_insert_with(|| fades_at(model, solid, &edges[i], at))
+        *fades.entry((i, end)).or_insert_with(|| {
+            fades_at(model, solid, &edges[i], at)
+                && *creased
+                    .entry(i)
+                    .or_insert_with(|| has_crease(model, solid, &edges[i]))
+        })
     };
     let mut result = chain;
     while let Some(i) = queue.pop() {
-        let Some(mine) = ends[i] else { continue };
+        let Some(mine) = &ends[i] else { continue };
         for (j, theirs) in ends.iter().enumerate() {
             let Some(theirs) = theirs else { continue };
             if taken[j] {
                 continue;
             }
             let mut meets = false;
-            for (a, (p, t)) in mine.iter().enumerate() {
-                for (b, (q, s)) in theirs.iter().enumerate() {
-                    if p.distance(*q) > END_REACH {
+            for (a, p) in mine.iter().enumerate() {
+                for (b, q) in theirs.iter().enumerate() {
+                    if !p.meets(q) {
                         continue;
                     }
-                    if parallel(*t, *s) || (fading(model, i, a, *p) && fading(model, j, b, *q)) {
+                    if parallel(p.along, q.along)
+                        || (fading(model, i, a, p.at) && fading(model, j, b, q.at))
+                    {
                         meets = true;
                     }
                 }
@@ -1318,17 +1378,34 @@ pub(crate) fn tangent_chain(
 /// Whether `edge`'s two faces turn tangent at `at`, an end of it: their
 /// outward normals there agree within the tangent angle.
 fn fades_at(model: &mut Model, solid: &Shape, edge: &Shape, at: Point) -> bool {
-    let Ok(faces) = faces_of_edge(model, solid, edge) else {
+    faces_agree_at(model, solid, edge, at) == Some(true)
+}
+
+/// Whether `edge` is a crease somewhere inside it: its two faces' outward
+/// normals disagree at one of seven points spread along it. A smooth edge
+/// (a round meeting a flat face tangentially, tangent all along) has none,
+/// so it never fades: two smooth edges meeting at a corner stop the chain.
+fn has_crease(model: &mut Model, solid: &Shape, edge: &Shape) -> bool {
+    let fractions: Vec<f64> = (1..8).map(|k| f64::from(k) / 8.0).collect();
+    let Some(inside) = edge_samples(model, edge, &fractions) else {
         return false;
     };
+    inside
+        .iter()
+        .any(|(p, _)| faces_agree_at(model, solid, edge, *p) == Some(false))
+}
+
+/// Whether `edge`'s two faces have outward normals agreeing within the
+/// tangent angle at `at`; none for an edge with other than two faces, or
+/// where a face has no normal.
+fn faces_agree_at(model: &mut Model, solid: &Shape, edge: &Shape, at: Point) -> Option<bool> {
+    let faces = faces_of_edge(model, solid, edge).ok()?;
     let [a, b] = faces.as_slice() else {
-        return false;
+        return None;
     };
     let normal = |model: &mut Model, face: &Shape| crate::probe::outward_at(model, face, at).ok();
-    match (normal(model, a), normal(model, b)) {
-        (Some((_, n)), Some((_, m))) => n.dot(m) > 0.0 && parallel(n, m),
-        _ => false,
-    }
+    let ((_, n), (_, m)) = (normal(model, a)?, normal(model, b)?);
+    Some(n.dot(m) > 0.0 && parallel(n, m))
 }
 
 #[allow(clippy::too_many_arguments, reason = "the chamfer op's own fields")]
@@ -1617,13 +1694,11 @@ fn reference_faces(
         .iter()
         .map(|edge| faces_of_edge(model, solid, edge))
         .collect::<Result<_, _>>()?;
-    let ends: Vec<Option<[(Point, Vector); 2]>> =
-        chain.iter().map(|edge| edge_ends(model, edge)).collect();
-    let meets = |i: usize, j: usize| match (ends[i], ends[j]) {
-        (Some(a), Some(b)) => a.iter().any(|(p, t)| {
-            b.iter()
-                .any(|(q, s)| p.distance(*q) <= END_REACH && parallel(*t, *s))
-        }),
+    let ends: Vec<Option<[EdgeEnd; 2]>> = chain.iter().map(|edge| edge_ends(model, edge)).collect();
+    let meets = |i: usize, j: usize| match (&ends[i], &ends[j]) {
+        (Some(a), Some(b)) => a
+            .iter()
+            .any(|p| b.iter().any(|q| p.meets(q) && parallel(p.along, q.along))),
         _ => false,
     };
     let mut chosen: Vec<Option<Shape>> = vec![None; chain.len()];
