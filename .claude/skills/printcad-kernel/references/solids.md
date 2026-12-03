@@ -60,15 +60,20 @@ every hole's faces, then per set of alike holes a hidden sketch of their
 centres on the opening plane and a Hole feature.
 Design's Project (`DesignFeature::Project`, `SolidOp::Project`,
 `kernel_ogeom/src/ops/project.rs`) carries a sketch along its normal onto
-picked faces: `split_face` (`Projection::Along`) splits them, and for
-Emboss/Deboss each piece whose inner point falls in a profile region is
-thickened (`make_thick_sheet`, along the way the face faces) and fused on or
-cut away; the kernel's `offset_faces` refuses such regions. Its `wrap`
+picked faces: `split_face_with` (`Projection::Along`, `skip_misses`, each
+sketch wire one entry) splits them, leaving out the wires that miss a face,
+and for Emboss/Deboss each piece its `PieceOrigin::inside_of` puts inside a
+group's outer wire and none of its holes is thickened (`make_thick_sheet`,
+along the way the face faces) and fused on or cut away; the kernel's
+`offset_faces` refuses such regions. Its `wrap`
 builds `SolidOp::Wrap` instead (`ops/wrap.rs`, `Development`): the sketch
 laid onto the faces' surface as the kernel's `SurfaceSheet` (geodesic
 polar coordinates from where its middle lands, its `+x` the sketch's x; a
-development on a cylinder or cone; a point carried back by the sheet's
-`sheet_point` for Emboss/Deboss), each curve the kernel's `chart_edges` of
+development on a cylinder or cone), each curve the kernel's `chart_edges` of
 its chart curve, cut at derivative jumps and at a pole, carrying that
 chart curve as its pcurve on every face of the surface, then
-`split_face` with `Projection::OnFace`.
+`split_face_with` with `Projection::OnFace` along the edges whose sampled
+points land on the face (`Development::lands`: the kernel's skipping of an
+on-surface curve that misses costs more, ogeom-rs#1473), and for
+Emboss/Deboss a piece's largest drawn triangle's middle carried back by the
+sheet's `sheet_point` into a region (`Development::covers`).

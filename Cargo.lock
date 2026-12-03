@@ -3430,7 +3430,7 @@ dependencies = [
 [[package]]
 name = "ogeom"
 version = "0.22.0"
-source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3#488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3"
+source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=b529736178f793dc96a9f3eba73072316332ed45#b529736178f793dc96a9f3eba73072316332ed45"
 dependencies = [
  "ogeom-algo",
  "ogeom-bool",
@@ -3453,7 +3453,7 @@ dependencies = [
 [[package]]
 name = "ogeom-algo"
 version = "0.22.0"
-source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3#488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3"
+source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=b529736178f793dc96a9f3eba73072316332ed45#b529736178f793dc96a9f3eba73072316332ed45"
 dependencies = [
  "nalgebra",
  "ogeom-core",
@@ -3469,7 +3469,7 @@ dependencies = [
 [[package]]
 name = "ogeom-bool"
 version = "0.22.0"
-source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3#488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3"
+source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=b529736178f793dc96a9f3eba73072316332ed45#b529736178f793dc96a9f3eba73072316332ed45"
 dependencies = [
  "ogeom-algo",
  "ogeom-core",
@@ -3484,7 +3484,7 @@ dependencies = [
 [[package]]
 name = "ogeom-core"
 version = "0.22.0"
-source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3#488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3"
+source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=b529736178f793dc96a9f3eba73072316332ed45#b529736178f793dc96a9f3eba73072316332ed45"
 dependencies = [
  "foldhash 0.2.0",
  "hashbrown 0.16.1",
@@ -3496,7 +3496,7 @@ dependencies = [
 [[package]]
 name = "ogeom-doc"
 version = "0.22.0"
-source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3#488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3"
+source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=b529736178f793dc96a9f3eba73072316332ed45#b529736178f793dc96a9f3eba73072316332ed45"
 dependencies = [
  "ogeom-core",
  "ogeom-geom",
@@ -3507,7 +3507,7 @@ dependencies = [
 [[package]]
 name = "ogeom-fillet"
 version = "0.22.0"
-source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3#488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3"
+source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=b529736178f793dc96a9f3eba73072316332ed45#b529736178f793dc96a9f3eba73072316332ed45"
 dependencies = [
  "ogeom-algo",
  "ogeom-bool",
@@ -3524,7 +3524,7 @@ dependencies = [
 [[package]]
 name = "ogeom-fit"
 version = "0.22.0"
-source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3#488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3"
+source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=b529736178f793dc96a9f3eba73072316332ed45#b529736178f793dc96a9f3eba73072316332ed45"
 dependencies = [
  "nalgebra",
  "ogeom-algo",
@@ -3539,7 +3539,7 @@ dependencies = [
 [[package]]
 name = "ogeom-geom"
 version = "0.22.0"
-source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3#488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3"
+source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=b529736178f793dc96a9f3eba73072316332ed45#b529736178f793dc96a9f3eba73072316332ed45"
 dependencies = [
  "nalgebra",
  "ogeom-core",
@@ -3550,7 +3550,7 @@ dependencies = [
 [[package]]
 name = "ogeom-heal"
 version = "0.22.0"
-source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3#488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3"
+source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=b529736178f793dc96a9f3eba73072316332ed45#b529736178f793dc96a9f3eba73072316332ed45"
 dependencies = [
  "nalgebra",
  "ogeom-algo",
@@ -3565,7 +3565,7 @@ dependencies = [
 [[package]]
 name = "ogeom-hlr"
 version = "0.22.0"
-source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3#488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3"
+source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=b529736178f793dc96a9f3eba73072316332ed45#b529736178f793dc96a9f3eba73072316332ed45"
 dependencies = [
  "ogeom-algo",
  "ogeom-bool",
@@ -3580,7 +3580,7 @@ dependencies = [
 [[package]]
 name = "ogeom-intersect"
 version = "0.22.0"
-source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3#488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3"
+source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=b529736178f793dc96a9f3eba73072316332ed45#b529736178f793dc96a9f3eba73072316332ed45"
 dependencies = [
  "nalgebra",
  "ogeom-core",
@@ -3592,7 +3592,7 @@ dependencies = [
 [[package]]
 name = "ogeom-io"
 version = "0.22.0"
-source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3#488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3"
+source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=b529736178f793dc96a9f3eba73072316332ed45#b529736178f793dc96a9f3eba73072316332ed45"
 dependencies = [
  "ogeom-algo",
  "ogeom-bool",
@@ -3609,7 +3609,7 @@ dependencies = [
 [[package]]
 name = "ogeom-math"
 version = "0.22.0"
-source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3#488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3"
+source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=b529736178f793dc96a9f3eba73072316332ed45#b529736178f793dc96a9f3eba73072316332ed45"
 dependencies = [
  "nalgebra",
  "ogeom-core",
@@ -3619,7 +3619,7 @@ dependencies = [
 [[package]]
 name = "ogeom-mesh"
 version = "0.22.0"
-source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3#488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3"
+source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=b529736178f793dc96a9f3eba73072316332ed45#b529736178f793dc96a9f3eba73072316332ed45"
 dependencies = [
  "ogeom-core",
  "ogeom-geom",
@@ -3631,7 +3631,7 @@ dependencies = [
 [[package]]
 name = "ogeom-offset"
 version = "0.22.0"
-source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3#488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3"
+source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=b529736178f793dc96a9f3eba73072316332ed45#b529736178f793dc96a9f3eba73072316332ed45"
 dependencies = [
  "ogeom-algo",
  "ogeom-bool",
@@ -3648,7 +3648,7 @@ dependencies = [
 [[package]]
 name = "ogeom-recon"
 version = "0.22.0"
-source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3#488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3"
+source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=b529736178f793dc96a9f3eba73072316332ed45#b529736178f793dc96a9f3eba73072316332ed45"
 dependencies = [
  "nalgebra",
  "ogeom-algo",
@@ -3666,7 +3666,7 @@ dependencies = [
 [[package]]
 name = "ogeom-topo"
 version = "0.22.0"
-source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3#488ba222a1011b6cf3bcbbdeb709f1ee2f9af0c3"
+source = "git+https://github.com/gilbertorconde/ogeom-rs?rev=b529736178f793dc96a9f3eba73072316332ed45#b529736178f793dc96a9f3eba73072316332ed45"
 dependencies = [
  "ogeom-core",
  "ogeom-geom",
