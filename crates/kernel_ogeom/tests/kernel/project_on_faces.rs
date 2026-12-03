@@ -733,7 +733,6 @@ fn the_kernel_says_which_loop_holds_each_piece_past_the_rim() {
 /// leaving them out costs the split little next to cutting along the two
 /// that land, as it does for curves projected along a direction.
 #[test]
-#[ignore = "kernel: split_face_with skipping a curve that lies on the face's surface but misses the face costs nearly what cutting along one that lands does (ogeom-rs#1473)"]
 fn skipping_curves_laid_past_the_face_costs_little() {
     use ogeom::algo::{
         SheetMethod, SheetPlacement, SurfaceSheet, faces_from_planar_wires, make_edge, make_prism,
@@ -820,6 +819,141 @@ fn skipping_curves_laid_past_the_face_costs_little() {
             &mut copy,
             &drum,
             &front,
+            curves,
+            Projection::OnFace,
+            SplitOptions { skip_misses: true },
+            tol,
+        )
+        .unwrap();
+        let took = started.elapsed().as_secs_f64();
+        assert_eq!(split.pieces.len(), 3, "{:?}", split.missed);
+        took
+    };
+    let (mut landing, mut all): (Vec<f64>, Vec<f64>) = (0..15)
+        .map(|_| (time(&squares[..2]), time(&squares)))
+        .unzip();
+    landing.sort_by(f64::total_cmp);
+    all.sort_by(f64::total_cmp);
+    let (landing, all) = (landing[7], all[7]);
+    eprintln!(
+        "EXP {:.2} ms all, {:.2} ms landing",
+        all * 1e3,
+        landing * 1e3
+    );
+    assert!(
+        all < 1.25 * landing,
+        "{:.1} ms with the misses, {:.1} ms without",
+        all * 1e3,
+        landing * 1e3
+    );
+}
+/// The drum of `skipping_curves_laid_past_the_face_costs_little`, its two
+/// half faces on two surfaces of one cylinder whose charts are turned half
+/// a turn apart, the sheet laid on the front and the back split: the two
+/// squares on the front miss the back, and leaving them out costs the
+/// split little next to cutting along the two that land, as it does on the
+/// face the sheet was laid on.
+#[test]
+#[ignore = "kernel: split_face_with traces a curve laid on a face's surface past the face when its pcurve is on a coincident surface whose chart is turned (ogeom-rs#1494)"]
+fn skipping_curves_laid_past_a_face_on_a_turned_twin_surface_costs_little() {
+    use ogeom::algo::{
+        SheetMethod, SheetPlacement, SurfaceSheet, faces_from_planar_wires, make_edge, make_prism,
+        make_wire_welded,
+    };
+    use ogeom::geom::{CircleCurve, Curve, Line2d, PlanarCurve, Surface as _};
+    use ogeom::heal::{Projection, SplitOptions, split_face_with};
+    use ogeom::math::{Circle, Direction, Frame, Plane, Point2, Vector};
+    use ogeom::topo::NodeData;
+    let tol = Tolerances::millimetres();
+    let mut model = Model::new();
+    // Each half its own circle, the second's x axis along -X, so the half
+    // a turn each spans is 0 to pi on its own circle.
+    let turned = Frame::new(Point::ORIGIN, Direction::Z, -Direction::X, tol).unwrap();
+    let arcs: Vec<Shape> = [Frame::WORLD, turned]
+        .into_iter()
+        .map(|frame| {
+            let circle = Circle::new(frame, RADIUS, tol).unwrap();
+            make_edge(
+                &mut model,
+                Curve::Circle(CircleCurve::new(circle)),
+                (0.0, std::f64::consts::PI),
+                tol,
+            )
+            .unwrap()
+            .shape
+        })
+        .collect();
+    let rim = make_wire_welded(&mut model, &arcs, 1e-6, tol)
+        .unwrap()
+        .shape;
+    let floor = faces_from_planar_wires(&mut model, Plane::new(Frame::WORLD), &[rim], tol)
+        .unwrap()
+        .faces
+        .remove(0);
+    let drum = make_prism(&mut model, &floor, Vector::new(0.0, 0.0, HEIGHT), tol)
+        .unwrap()
+        .shape;
+    let side_at = |model: &Model, p: Point| {
+        explore_unique(model, &drum, ShapeType::Face)
+            .unwrap()
+            .into_iter()
+            .find(|f| {
+                classify_on_face(model, f, p, Deflection::default(), tol)
+                    .is_ok_and(|c| c == Containment::In)
+            })
+            .unwrap()
+    };
+    let front = side_at(&model, Point::new(0.0, -RADIUS, 10.0));
+    let back = side_at(&model, Point::new(0.0, RADIUS, 10.0));
+    // The two halves stand on two surfaces whose charts differ.
+    let surface = |f: &Shape| match model.node(f).map(|n| n.data()) {
+        Some(NodeData::Face(data)) => model.geometry().surface(data.surface).unwrap().clone(),
+        _ => unreachable!(),
+    };
+    let (a, b) = (surface(&front), surface(&back));
+    let (pa, pb) = (
+        a.point_at(0.0, 5.0, tol).unwrap(),
+        b.point_at(0.0, 5.0, tol).unwrap(),
+    );
+    assert!(pa.distance(pb) > 1.0, "the charts are turned apart");
+    let placement = SheetPlacement {
+        at: Point::new(0.0, -RADIUS, 10.0),
+        x_direction: Direction::X,
+        method: SheetMethod::Geodesic,
+    };
+    let sheet = SurfaceSheet::new(&model, &front, &placement, 25.0, tol).unwrap();
+    // 3 mm squares on the sheet, the first two on the front half, the
+    // others round the drum on the back half.
+    let squares: Vec<Shape> = [(17.0, -6.0), (-21.0, 2.0), (-8.0, -6.0), (-6.0, 2.0)]
+        .into_iter()
+        .map(|(u, v)| {
+            let corners = [
+                Point2::new(u, v),
+                Point2::new(u + 3.0, v),
+                Point2::new(u + 3.0, v + 3.0),
+                Point2::new(u, v + 3.0),
+            ];
+            let mut edges = Vec::new();
+            for k in 0..4 {
+                let side = Line2d::segment(corners[k], corners[(k + 1) % 4], tol).unwrap();
+                edges.extend(
+                    sheet
+                        .chart_edges(&mut model, &PlanarCurve::Line(side), (0.0, 3.0), 1e-4)
+                        .unwrap(),
+                );
+            }
+            model.add_compound(&edges).unwrap()
+        })
+        .collect();
+    // Each split of the back on a copy of the model, the two kinds taking
+    // turns.
+    let time = |curves: &[Shape]| {
+        let mut copy = model.clone();
+        let started = std::time::Instant::now();
+        let split = split_face_with(
+            &mut copy,
+            &drum,
+            &back,
             curves,
             Projection::OnFace,
             SplitOptions { skip_misses: true },
