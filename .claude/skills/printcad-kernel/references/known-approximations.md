@@ -78,6 +78,13 @@
   see picked edges as `ctx.selected_edges` (point, direction, length,
   faces); Design's fillet and chamfer store them as `EdgeSel::Edges`
   picks the kernel resolves through `EdgeSelection::Picked`.
+  Follow tangent and the edge click's chain (`QUERIES.tangent_chain`) are
+  the kernel's `tangent_chain_with` (`ops/dressup.rs::tangent_chain`) at
+  `TANGENT_CHAIN_ANGLE`, through fading creases and back-to-back edges:
+  two edges meet only at one vertex (a node at one location, so a pad's
+  top loop never joins its bottom loop), however far their curves' ends
+  stand from it. `reference_faces` carries a two-distance chamfer's faces
+  along the chain by the same test.
 - "Through all" derives its length from the base solid's bounding box.
   Up to face (`ExtrudeTermination::UpToFace`, the base's face nearest the
   pick), to first and to last trim a long prism by the half-space of a
