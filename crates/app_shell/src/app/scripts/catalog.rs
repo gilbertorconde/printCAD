@@ -136,8 +136,8 @@ pub(crate) fn doc_commands() -> Vec<CommandSpec> {
             "print_on",
             ParamKind::Any,
             "How the print layout lies it on the bed: a flat face's number from doc.faces \
-             turned down, as_modelled (unturned, its lowest point on the bed) or auto (its \
-             largest flat face with nothing below it)",
+             turned down, as_modelled (unturned, its lowest point on the bed) or auto (the \
+             largest face it stands steady on)",
         )
         .optional(
             "scan",

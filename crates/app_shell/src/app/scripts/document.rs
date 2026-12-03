@@ -132,7 +132,9 @@ pub(crate) fn print_layout_command(
     registry: &core_document::DocumentService,
     printing: &settings::PrintingSettings,
 ) -> CommandResult {
-    use doc_render::print_layout::{LayoutSettings, lay_out, parts_to_print, piece_mesh};
+    use doc_render::print_layout::{
+        LayoutSettings, RestCache, lay_out, parts_to_print, piece_mesh,
+    };
     let a = Args(args);
     let mut settings = LayoutSettings::of(printing);
     if let Some(gap) = a.opt_number("gap")? {
@@ -155,7 +157,13 @@ pub(crate) fn print_layout_command(
             size("z", 2)? as f32,
         ];
     }
-    let layout = lay_out(document, &parts_to_print(document, registry), &settings);
+    let layout = lay_out(
+        document,
+        &parts_to_print(document, registry),
+        &settings,
+        &kernel_ogeom::QUERIES,
+        &mut RestCache::default(),
+    );
     let pieces: Vec<Value> = layout
         .pieces
         .iter()

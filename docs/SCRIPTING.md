@@ -466,7 +466,7 @@ assert(pc.doc.bodies()[1].name == "Bracket")
 - `shading` (string, optional): A mesh body's shading: as_meshed (the default), sharp (every triangle flat) or smooth (across triangles turning less than `crease`)
 - `crease` (number, optional): Smooth shading's crease angle, degrees (30)
 - `selectable` (boolean, optional): false lets clicks pass through it
-- `print_on` (any, optional): How the print layout lies it on the bed: a flat face's number from doc.faces turned down, as_modelled (unturned, its lowest point on the bed) or auto (its largest flat face with nothing below it)
+- `print_on` (any, optional): How the print layout lies it on the bed: a flat face's number from doc.faces turned down, as_modelled (unturned, its lowest point on the bed) or auto (the largest face it stands steady on)
 - `scan` (boolean, optional): A mesh body marked as a scan, the measured part that inspection and mesh editing work on; false makes it an ordinary mesh again
 - `face_colors` (list, optional): An empty list gives every face the body's colour again
 - `translation` (any, optional): {x, y, z}: where its origin goes; bodies moving as one with it follow
@@ -1279,7 +1279,7 @@ assert(math.abs(math.abs(least.axis[3]) - 1) < 1e-6)
 Notes:
 
 - Nothing moves: the layout is where export (`file.export{layout = true}`) and the slicer put the copies. `transform` is the rigid row-major 4×4 matrix from the body's own frame to the bed; `min` and `max` are the copy's bounds there.
-- A part rests on its largest flat face that has the whole part on one side; among faces of nearly that area, the one leaving it lowest. Parts too wide for the bed go on a plate of their own and are named in `too_big`; plates after the first lie beside it along X.
+- A part rests on the largest face it stands steady on, its centre of mass over what it stands on; among those of one area, the one leaving it lowest. Parts too wide for the bed go on a plate of their own and are named in `too_big`; plates after the first lie beside it along X.
 
 See also `pc.asm.parts`, `pc.asm.part`, `pc.file.export`.
 

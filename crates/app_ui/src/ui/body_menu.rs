@@ -64,9 +64,7 @@ fn print_entries(
     if rest.is_some()
         && ui
             .button("Print on its best face")
-            .on_hover_text(
-                "The print layout lies the part on its largest flat face with nothing below it",
-            )
+            .on_hover_text("The print layout lies the part on the largest face it stands steady on")
             .clicked()
     {
         picked = Some(PrintOn::Auto);

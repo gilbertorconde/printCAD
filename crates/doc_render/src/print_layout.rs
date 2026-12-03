@@ -3,10 +3,10 @@
 //! assembly stays where it is: a layout is placements for the copies,
 //! which export and the slicer write and the Print layout task draws.
 //!
-//! The resting face is the largest flat face the whole part stands on (no
-//! point of the part below that face's plane), among faces of nearly the
-//! same area the one leaving the part lowest; a part with no such face
-//! keeps its own frame's up. A body's `PrintRest` overrides that choice: a
+//! The resting face is the kernel's first way for the part to lie on a
+//! flat bed: a face of its convex hull, a stable one first, the largest
+//! contact area, then the lowest centre of mass; a part the kernel finds
+//! no rest for keeps its own frame's up. A body's `PrintRest` overrides that choice: a
 //! flat face of its own turned down, or the part unturned as modelled. A
 //! chosen face the body no longer has, or one that is not flat, leaves the
 //! choice to the layout and names the part. Each part is then turned about
@@ -16,12 +16,11 @@
 //! between them; what does not fit on the bed starts another plate,
 //! drawn beside the first.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use core_document::{BodyId, BodyPlacement, Document, DocumentService, PrintPart, PrintRest};
 use glam::{DVec2, DVec3, Quat, Vec3};
-use kernel_api::TriMesh;
+use kernel_api::{KernelQueries, TriMesh};
 
 /// The bed and the gap a layout keeps.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -167,8 +166,40 @@ impl Lying {
     }
 }
 
-/// Lay out `parts` of `document` on the bed `settings` describes.
-pub fn lay_out(document: &Document, parts: &[PrintPart], settings: &LayoutSettings) -> Layout {
+/// The rests the kernel found for the meshes laid out before, each kept
+/// while something besides it still holds its mesh: a layout made again
+/// for another bed, gap or count asks the kernel only of meshes new to it.
+#[derive(Debug, Default)]
+pub struct RestCache {
+    kept: Vec<(Arc<TriMesh>, Option<DVec3>)>,
+}
+
+impl RestCache {
+    /// The outward normal of the face `mesh` rests on best, as `kernel`
+    /// orders its rests; `None` when it finds none.
+    fn resting(&mut self, mesh: &Arc<TriMesh>, kernel: &dyn KernelQueries) -> Option<DVec3> {
+        if let Some((_, down)) = self.kept.iter().find(|(m, _)| Arc::ptr_eq(m, mesh)) {
+            return *down;
+        }
+        let down = kernel
+            .resting_faces(mesh)
+            .ok()
+            .and_then(|rests| rests.first().map(|r| DVec3::from_array(r.down)));
+        self.kept.push((Arc::clone(mesh), down));
+        down
+    }
+}
+
+/// Lay out `parts` of `document` on the bed `settings` describes, each
+/// resting as `kernel` finds it best lies (asked through `rests`).
+pub fn lay_out(
+    document: &Document,
+    parts: &[PrintPart],
+    settings: &LayoutSettings,
+    kernel: &dyn KernelQueries,
+    rests: &mut RestCache,
+) -> Layout {
+    rests.kept.retain(|(mesh, _)| Arc::strong_count(mesh) > 1);
     let mut layout = Layout::default();
     // Each copy to place: the part's index, its copy number, its lying.
     let mut copies: Vec<(usize, u32, Lying)> = Vec::new();
@@ -181,7 +212,7 @@ pub fn lay_out(document: &Document, parts: &[PrintPart], settings: &LayoutSettin
             .derived()
             .local_geometry(*body)
             .filter(|(mesh, _)| !mesh.indices.is_empty())
-            .map(|(mesh, _)| lying_of(&mesh, rest))
+            .map(|(mesh, _)| lying_of(&mesh, rest, || rests.resting(&mesh, kernel)))
         else {
             layout.unbuilt.push(part.name.clone());
             continue;
@@ -313,15 +344,19 @@ impl Shelves {
 
 /// How a part with this mesh, in its own frame, lies on the bed, as
 /// `rest` asks when the user chose; and whether the face it names was
-/// found.
-fn lying_of(mesh: &TriMesh, rest: Option<PrintRest>) -> (Lying, bool) {
+/// found. `resting` is the kernel's best rest, asked only when needed.
+fn lying_of(
+    mesh: &TriMesh,
+    rest: Option<PrintRest>,
+    resting: impl FnOnce() -> Option<DVec3>,
+) -> (Lying, bool) {
     let (turn, found) = match rest {
         Some(PrintRest::AsModelled) => (Quat::IDENTITY, true),
         Some(PrintRest::Face(face)) => match face_normal(mesh, face) {
             Some(down) => (face_down(mesh, Some(down)), true),
-            None => (face_down(mesh, resting_normal(mesh)), false),
+            None => (face_down(mesh, resting()), false),
         },
-        None => (face_down(mesh, resting_normal(mesh)), true),
+        None => (face_down(mesh, resting()), true),
     };
     let mut low = DVec3::splat(f64::INFINITY);
     let mut high = DVec3::splat(f64::NEG_INFINITY);
@@ -378,79 +413,6 @@ pub fn face_normal(mesh: &TriMesh, face: core_document::FaceKey) -> Option<DVec3
         .iter()
         .all(|n| n.normalize().dot(mean) >= flat)
         .then_some(mean)
-}
-
-/// The outward normal of the face the part rests on best: the largest
-/// flat face whose plane has the whole part on its inner side, among
-/// those within a hundredth of its area the one leaving the part lowest.
-/// `None` when no flat face can carry it.
-fn resting_normal(mesh: &TriMesh) -> Option<DVec3> {
-    let points: Vec<DVec3> = mesh
-        .positions
-        .iter()
-        .map(|p| DVec3::from_array(p.map(f64::from)))
-        .collect();
-    let (low, high) = points.iter().fold(
-        (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)),
-        |(l, h), p| (l.min(*p), h.max(*p)),
-    );
-    let reach = (high - low).length();
-    if !reach.is_finite() || reach <= 0.0 {
-        return None;
-    }
-    // Triangles grouped by the plane they lie in: its normal to a
-    // thousandth and its distance from the origin to a hundredth of a mm.
-    let mut planes: HashMap<[i64; 4], (f64, DVec3, f64)> = HashMap::new();
-    for t in mesh.indices.as_chunks::<3>().0 {
-        let [Some(a), Some(b), Some(c)] = t.map(|i| points.get(i as usize)) else {
-            continue;
-        };
-        let cross = (*b - *a).cross(*c - *a);
-        let twice = cross.length();
-        if twice <= 1e-12 {
-            continue;
-        }
-        let n = cross / twice;
-        let d = n.dot(*a);
-        let key = [
-            (n.x * 1e3).round() as i64,
-            (n.y * 1e3).round() as i64,
-            (n.z * 1e3).round() as i64,
-            (d * 1e2).round() as i64,
-        ];
-        let area = twice / 2.0;
-        let entry = planes.entry(key).or_insert((0.0, DVec3::ZERO, 0.0));
-        entry.0 += area;
-        entry.1 += n * area;
-        entry.2 += d * area;
-    }
-    let mut candidates: Vec<(f64, DVec3, f64)> = planes
-        .into_values()
-        .filter_map(|(area, n, d)| {
-            let n = n.try_normalize()?;
-            Some((area, n, d / area))
-        })
-        .collect();
-    candidates.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let tolerance = 1e-4 * reach + 1e-3;
-    let carrying: Vec<(f64, DVec3, f64)> = candidates
-        .into_iter()
-        .take(64)
-        .filter(|(_, n, d)| points.iter().all(|p| n.dot(*p) <= d + tolerance))
-        .map(|(area, n, d)| {
-            let height = d - points
-                .iter()
-                .map(|p| n.dot(*p))
-                .fold(f64::INFINITY, f64::min);
-            (area, n, height)
-        })
-        .collect();
-    let largest = carrying.first()?.0;
-    carrying
-        .into_iter()
-        .filter(|(area, ..)| *area >= largest * 0.99)
-        .min_by(|a, b| a.2.total_cmp(&b.2))
-        .map(|(_, n, _)| n)
 }
 
 /// The turn about the vertical, radians, that puts `points` in the
@@ -637,7 +599,13 @@ mod tests {
         let (document, bodies) =
             document_with(&[("Post", block([10.0, 20.0, 60.0], [5.0, -3.0, 7.0]))]);
         let parts = [part("Post", bodies.clone(), 1)];
-        let layout = lay_out(&document, &parts, &BED);
+        let layout = lay_out(
+            &document,
+            &parts,
+            &BED,
+            &kernel_ogeom::QUERIES,
+            &mut RestCache::default(),
+        );
         assert_eq!(layout.pieces.len(), 1);
         let mesh = piece_mesh(&document, &layout.pieces[0]).unwrap();
         let (lo, hi) = bounds(&mesh);
@@ -663,7 +631,13 @@ mod tests {
         let boss = block([10.0, 10.0, 20.0], [15.0, 15.0, 4.0]);
         let (document, bodies) = document_with(&[("Flange", joined(flange, boss))]);
         let parts = [part("Flange", bodies, 1)];
-        let layout = lay_out(&document, &parts, &BED);
+        let layout = lay_out(
+            &document,
+            &parts,
+            &BED,
+            &kernel_ogeom::QUERIES,
+            &mut RestCache::default(),
+        );
         let mesh = piece_mesh(&document, &layout.pieces[0]).unwrap();
         let (lo, hi) = bounds(&mesh);
         assert!(
@@ -685,13 +659,96 @@ mod tests {
         assert!((x1 - x0 - 40.0).abs() < 1e-3);
     }
 
+    /// A wide arm with a heavy block hanging off its end: the arm's
+    /// underside is the largest face the part could lie on, but the block
+    /// would tip it over; it lies on the block's end instead, the largest
+    /// face it stays on.
+    #[test]
+    fn a_part_does_not_rest_where_it_would_tip_over() {
+        let arm = block([100.0, 30.0, 2.0], [0.0, 0.0, 0.0]);
+        let weight = block([40.0, 10.0, 60.0], [100.0, 10.0, 2.0]);
+        let (document, bodies) = document_with(&[("Arm", joined(arm, weight))]);
+        let parts = [part("Arm", bodies, 1)];
+        let layout = lay_out(
+            &document,
+            &parts,
+            &BED,
+            &kernel_ogeom::QUERIES,
+            &mut RestCache::default(),
+        );
+        let mesh = piece_mesh(&document, &layout.pieces[0]).unwrap();
+        let (lo, hi) = bounds(&mesh);
+        assert!(
+            (hi[2] - lo[2] - 140.0).abs() < 1e-3,
+            "standing on the block's end: {lo:?} {hi:?}"
+        );
+    }
+
+    /// The kernel's rests, counting how often it is asked.
+    #[derive(Default)]
+    struct Counting(std::sync::atomic::AtomicUsize);
+
+    impl KernelQueries for Counting {
+        fn resting_faces(
+            &self,
+            mesh: &TriMesh,
+        ) -> kernel_api::KernelResult<Vec<kernel_api::RestingFace>> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            kernel_ogeom::QUERIES.resting_faces(mesh)
+        }
+
+        fn project_edge(
+            &self,
+            brep: &[u8],
+            near: [f64; 3],
+            plane: &kernel_api::ProfilePlane,
+        ) -> kernel_api::KernelResult<kernel_api::ProjectedEdge> {
+            kernel_ogeom::QUERIES.project_edge(brep, near, plane)
+        }
+    }
+
+    /// A layout made again for another bed asks the kernel nothing new; a
+    /// part built again is asked of afresh, and the cache lets its old
+    /// mesh go.
+    #[test]
+    fn rests_are_asked_once_per_mesh() {
+        let (mut document, bodies) =
+            document_with(&[("Post", block([10.0, 20.0, 60.0], [0.0; 3]))]);
+        let parts = [part("Post", bodies.clone(), 2)];
+        let kernel = Counting::default();
+        let mut rests = RestCache::default();
+        let asked = || kernel.0.load(std::sync::atomic::Ordering::Relaxed);
+        lay_out(&document, &parts, &BED, &kernel, &mut rests);
+        let wider = LayoutSettings {
+            bed_mm: [300.0, 300.0, 250.0],
+            ..BED
+        };
+        lay_out(&document, &parts, &wider, &kernel, &mut rests);
+        assert_eq!(asked(), 1);
+        document.derived_mut().set_imported_geometry(
+            bodies[0],
+            crate::test_support::geometry(block([10.0, 20.0, 30.0], [0.0; 3])),
+        );
+        let layout = lay_out(&document, &parts, &BED, &kernel, &mut rests);
+        assert_eq!(asked(), 2);
+        assert_eq!(rests.kept.len(), 1, "the old mesh's rest let go");
+        let (lo, hi) = bounds(&piece_mesh(&document, &layout.pieces[0]).unwrap());
+        assert!((hi[2] - lo[2] - 10.0).abs() < 1e-3, "on a long side");
+    }
+
     /// Copies go on in rows, a gap apart, none overlapping, all on the
     /// bed; what the bed cannot hold goes on a second plate.
     #[test]
     fn copies_pack_on_the_bed_without_touching() {
         let (document, bodies) = document_with(&[("Tile", block([50.0, 40.0, 3.0], [0.0; 3]))]);
         let parts = [part("Tile", bodies, 20)];
-        let layout = lay_out(&document, &parts, &BED);
+        let layout = lay_out(
+            &document,
+            &parts,
+            &BED,
+            &kernel_ogeom::QUERIES,
+            &mut RestCache::default(),
+        );
         assert_eq!(layout.pieces.len(), 20);
         assert_eq!(layout.pieces[3].name, "Tile 4");
         let boxes: Vec<(usize, [f32; 3], [f32; 3])> = layout
@@ -739,7 +796,13 @@ mod tests {
             part("Rail", vec![bodies[0]], 1),
             part("Slab", vec![bodies[1]], 1),
         ];
-        let layout = lay_out(&document, &parts, &small);
+        let layout = lay_out(
+            &document,
+            &parts,
+            &small,
+            &kernel_ogeom::QUERIES,
+            &mut RestCache::default(),
+        );
         assert_eq!(layout.too_big, ["Slab"]);
         assert_eq!(layout.too_tall, ["Rail", "Slab"]);
         let rail = layout.pieces.iter().find(|p| p.name == "Rail").unwrap();
@@ -761,7 +824,13 @@ mod tests {
             ..BED
         };
         let parts = [part("Cube", bodies, 1)];
-        let layout = lay_out(&document, &parts, &centred);
+        let layout = lay_out(
+            &document,
+            &parts,
+            &centred,
+            &kernel_ogeom::QUERIES,
+            &mut RestCache::default(),
+        );
         let (lo, _) = bounds(&piece_mesh(&document, &layout.pieces[0]).unwrap());
         assert!(
             (lo[0] + 107.5).abs() < 1e-3 && (lo[1] + 107.5).abs() < 1e-3,
@@ -788,7 +857,13 @@ mod tests {
         let top = core_document::FaceKey { name: 0, index: 1 };
         document.set_body_print_rest(bodies[0], Some(PrintRest::Face(top)));
         assert_ne!(layout_key(&document, &parts, &BED), before);
-        let layout = lay_out(&document, &parts, &BED);
+        let layout = lay_out(
+            &document,
+            &parts,
+            &BED,
+            &kernel_ogeom::QUERIES,
+            &mut RestCache::default(),
+        );
         assert!(layout.rest_lost.is_empty());
         let piece = &layout.pieces[0];
         let (lo, hi) = bounds(&piece_mesh(&document, piece).unwrap());
@@ -811,7 +886,13 @@ mod tests {
             document_with(&[("Post", block([10.0, 20.0, 60.0], [5.0, -3.0, 7.0]))]);
         document.set_body_print_rest(bodies[0], Some(PrintRest::AsModelled));
         let parts = [part("Post", bodies, 1)];
-        let layout = lay_out(&document, &parts, &BED);
+        let layout = lay_out(
+            &document,
+            &parts,
+            &BED,
+            &kernel_ogeom::QUERIES,
+            &mut RestCache::default(),
+        );
         let piece = &layout.pieces[0];
         assert!(
             piece.placement.quat().angle_between(Quat::IDENTITY) < 1e-5,
@@ -832,7 +913,13 @@ mod tests {
         let gone = core_document::FaceKey { name: 0, index: 9 };
         document.set_body_print_rest(bodies[0], Some(PrintRest::Face(gone)));
         let parts = [part("Post", bodies, 1)];
-        let layout = lay_out(&document, &parts, &BED);
+        let layout = lay_out(
+            &document,
+            &parts,
+            &BED,
+            &kernel_ogeom::QUERIES,
+            &mut RestCache::default(),
+        );
         assert_eq!(layout.rest_lost, ["Post"]);
         let (lo, hi) = bounds(&piece_mesh(&document, &layout.pieces[0]).unwrap());
         assert!((hi[2] - lo[2] - 10.0).abs() < 1e-3, "on its largest face");

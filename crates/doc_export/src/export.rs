@@ -895,7 +895,7 @@ mod tests {
     /// puts it: three boxes side by side on the bed, the model untouched.
     #[test]
     fn a_layout_export_writes_each_copy_on_the_bed() {
-        use doc_render::print_layout::{LayoutSettings, lay_out};
+        use doc_render::print_layout::{LayoutSettings, RestCache, lay_out};
         let mut doc = textured_box(false);
         let body = doc.bodies()[0].id;
         doc.set_body_placement(
@@ -915,7 +915,13 @@ mod tests {
             origin_center: false,
             gap_mm: 4.0,
         };
-        let layout = lay_out(&doc, &parts, &settings);
+        let layout = lay_out(
+            &doc,
+            &parts,
+            &settings,
+            &kernel_ogeom::QUERIES,
+            &mut RestCache::default(),
+        );
         let exported = export(&doc, ExportFormat::Stl, Some(&layout));
         assert_eq!(exported.written, 3);
         let (_, lo, hi) = stl_bounds(&exported.bytes);
@@ -978,7 +984,7 @@ mod tests {
     /// whichever of the part's bodies the layout prints.
     #[test]
     fn an_array_of_a_textured_body_exports_every_copy_textured() {
-        use doc_render::print_layout::{LayoutSettings, lay_out};
+        use doc_render::print_layout::{LayoutSettings, RestCache, lay_out};
         let single = export(&textured_box(true), ExportFormat::Stl, None);
         let mut doc = textured_box(true);
         let body = doc.bodies()[0].id;
@@ -1022,7 +1028,13 @@ mod tests {
             origin_center: false,
             gap_mm: 4.0,
         };
-        let layout = lay_out(&doc, &parts, &settings);
+        let layout = lay_out(
+            &doc,
+            &parts,
+            &settings,
+            &kernel_ogeom::QUERIES,
+            &mut RestCache::default(),
+        );
         assert_eq!(layout.pieces[0].body, copies[0]);
         let laid = export(&doc, ExportFormat::Stl, Some(&layout));
         assert_eq!(laid.written, 3);

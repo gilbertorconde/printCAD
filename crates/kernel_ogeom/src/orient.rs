@@ -79,6 +79,21 @@ pub(crate) fn orient(mesh: &TriMesh) -> KernelResult<Orientation> {
     })
 }
 
+/// The ways a closed mesh can lie on a flat bed, in the kernel's order.
+pub(crate) fn rests(mesh: &TriMesh) -> KernelResult<Vec<kernel_api::RestingFace>> {
+    let mesh = mesh_of(mesh)?;
+    let rests = ogeom::algo::resting_faces(&mesh, crate::tess::tolerances()).map_err(failed)?;
+    Ok(rests
+        .into_iter()
+        .map(|r| kernel_api::RestingFace {
+            down: r.down.vector().to_array(),
+            area: r.area,
+            height: r.height,
+            stable: r.stable,
+        })
+        .collect())
+}
+
 pub(crate) fn symmetry_plane(mesh: &TriMesh) -> KernelResult<SymmetryPlane> {
     let mesh = mesh_of(mesh)?;
     let frame = orient::principal_frame(&mesh, crate::tess::tolerances()).map_err(failed)?;

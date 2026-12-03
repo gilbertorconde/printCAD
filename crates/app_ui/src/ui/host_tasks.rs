@@ -713,7 +713,7 @@ fn print_layout_controls(
     }
     form.push(gap(GapSize::Medium));
     form.push(note(
-        "Each part rests on its largest flat face with nothing below it, turned to its \
+        "Each part rests on the largest face it stands steady on, turned to its \
          smallest footprint, unless its row above says otherwise: a body's menu in the view \
          chooses the face under the pointer. How many of each comes from the parts list's \
          Print column, every visible body once without one. The model stays where it is.",

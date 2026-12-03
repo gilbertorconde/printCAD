@@ -443,7 +443,13 @@ impl PrintCadApp {
         let key = layout_key(document, &parts, &settings);
         match &self.session.tools.print_layout {
             Some(shown) if shown.key == key => shown.layout.clone(),
-            _ => lay_out(document, &parts, &settings),
+            _ => lay_out(
+                document,
+                &parts,
+                &settings,
+                &kernel_ogeom::QUERIES,
+                &mut self.session.tools.print_rests.borrow_mut(),
+            ),
         }
     }
 }

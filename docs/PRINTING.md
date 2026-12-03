@@ -152,10 +152,11 @@ layout is only where export and the slicer put the copies.
   print above none and at least one visible body. A document whose
   benches keep no parts list prints every visible body that is not
   bought, once.
-- **How a part lies**: on its largest flat face that the whole part
-  stands on, no point of it below that face's plane; among faces within
-  a hundredth of that area, the one leaving the part lowest. A part with
-  no such face (a sphere) keeps the up of its own frame. It is then
+- **How a part lies**: on the largest face it stands steady on: no
+  point of it below that face's plane, and its centre of mass over what
+  it stands on, so a part whose largest face would tip it over lies on
+  another; among faces of one area, the one leaving the part lowest. A
+  part with no way to lie keeps the up of its own frame. It is then
   turned about the vertical to the smallest rectangle around its
   footprint, the rectangle's longer side along X.
 - **Choosing how a part lies**: a body's menu in the view, opened on a
