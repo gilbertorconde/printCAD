@@ -352,7 +352,7 @@ fn one_prism_from(
 
 /// The profile's faces as one shape to sweep: the face itself when there
 /// is one, else a compound of them.
-fn profile_faces(model: &mut Model, built: &BuiltProfile) -> Result<Shape, String> {
+pub(crate) fn profile_faces(model: &mut Model, built: &BuiltProfile) -> Result<Shape, String> {
     match built.faces.as_slice() {
         [] => Err("operation produced no solid".to_string()),
         [face] => Ok(face.clone()),
@@ -360,6 +360,29 @@ fn profile_faces(model: &mut Model, built: &BuiltProfile) -> Result<Shape, Strin
             .map(kept)
             .map_err(|e| format!("gathering the profile's regions failed: {e}")),
     }
+}
+
+/// `sweep` of the whole profile in one kernel call. The kernel takes
+/// several regions only where they clear each other as a whole, and
+/// refuses some it could sweep one by one (regions on both sides of a
+/// revolution's axis, regions at different radii stacked past a helix's
+/// pitch): when it refuses several, each region sweeps alone and the
+/// pieces fuse.
+fn whole_or_each_region(
+    model: &mut Model,
+    built: &BuiltProfile,
+    mut sweep: impl FnMut(&mut Model, &Shape) -> Result<Shape, String>,
+) -> Result<Shape, String> {
+    let faces = profile_faces(model, built)?;
+    let whole = sweep(model, &faces);
+    if whole.is_ok() || built.faces.len() < 2 {
+        return whole;
+    }
+    let mut parts = Vec::with_capacity(built.faces.len());
+    for face in &built.faces {
+        parts.push(sweep(model, face)?);
+    }
+    fuse_all(model, parts)
 }
 
 fn extrude_one_side(
@@ -534,9 +557,10 @@ fn up_to_shape(
         .map_err(|e| format!("stopping the sweep at the stop faces failed: {e}"))
 }
 
-/// The kernel's prism up to faces, one per region of the profile, its
-/// walls leaning by `taper_deg`: every line of the sweep ends on the
-/// first of `limits` it meets, `offset` past it along the sweep.
+/// The kernel's prism up to faces of the whole profile, its walls leaning
+/// by `taper_deg`: every line of the sweep ends on the first of `limits`
+/// it meets, `offset` past it along the sweep, and regions apart come out
+/// as separate solids.
 fn prism_until(
     model: &mut Model,
     built: &BuiltProfile,
@@ -548,15 +572,18 @@ fn prism_until(
     if taper_deg.abs() >= 89.9 {
         return Err("taper angle must be below 90 degrees".into());
     }
-    let taper = taper_deg.to_radians();
-    let mut parts = Vec::with_capacity(built.faces.len());
-    for face in &built.faces {
-        let part = make_prism_until_tapered(model, face, dir, taper, limits, offset, tol())
-            .map(kept)
-            .map_err(|e| e.to_string())?;
-        parts.push(part);
-    }
-    fuse_all(model, parts)
+    let faces = profile_faces(model, built)?;
+    make_prism_until_tapered(
+        model,
+        &faces,
+        dir,
+        taper_deg.to_radians(),
+        limits,
+        offset,
+        tol(),
+    )
+    .map(kept)
+    .map_err(|e| e.to_string())
 }
 
 fn up_to_plane(
@@ -763,8 +790,8 @@ fn prism_solid(
         return Err("extrusion distance must be positive".into());
     }
     let sweep = dir.vector() * distance;
+    let faces = profile_faces(model, built)?;
     if taper_deg.abs() <= 1e-9 {
-        let faces = profile_faces(model, built)?;
         return make_prism(model, &faces, sweep, tol())
             .map(kept)
             .map_err(|e| format!("prism extrusion failed: {e}"));
@@ -772,14 +799,9 @@ fn prism_solid(
     if taper_deg.abs() >= 89.9 {
         return Err("taper angle must be below 90 degrees".into());
     }
-    let mut parts = Vec::with_capacity(built.faces.len());
-    for face in &built.faces {
-        let part = make_prism_tapered(model, face, sweep, taper_deg.to_radians(), tol())
-            .map(kept)
-            .map_err(|e| format!("tapered prism failed: {e}"))?;
-        parts.push(part);
-    }
-    fuse_all(model, parts)
+    make_prism_tapered(model, &faces, sweep, taper_deg.to_radians(), tol())
+        .map(kept)
+        .map_err(|e| format!("tapered prism failed: {e}"))
 }
 
 /// Length that guarantees a prism from `from` along `dir` passes fully
@@ -934,14 +956,11 @@ fn revolve(
                 RevolveStop::Angle(angle) => (angle.to_degrees(), 0.0),
                 RevolveStop::Face(limit) => {
                     // Each point turns until its own circle meets the face.
-                    let mut parts = Vec::with_capacity(built.faces.len());
-                    for face in &built.faces {
-                        let part = make_revolution_until(model, face, axis, &limit, tol())
+                    return whole_or_each_region(model, built, |model, faces| {
+                        make_revolution_until(model, faces, axis, &limit, tol())
                             .map(kept)
-                            .map_err(|e| format!("revolve up to the face failed: {e}"))?;
-                        parts.push(part);
-                    }
-                    return fuse_all(model, parts);
+                            .map_err(|e| format!("revolve up to the face failed: {e}"))
+                    });
                 }
             }
         }
@@ -1220,11 +1239,10 @@ fn helix_about(
     };
     let axis = Axis::new(axis.location, direction);
     // Every point of the profile runs its own helix about the axis.
-    let mut parts = Vec::with_capacity(built.faces.len());
-    for face in &built.faces {
-        let part = ogeom::offset::make_helical_sweep(
+    whole_or_each_region(model, built, |model, faces| {
+        ogeom::offset::make_helical_sweep(
             model,
-            face,
+            faces,
             axis,
             extent.pitch,
             extent.turns,
@@ -1233,10 +1251,8 @@ fn helix_about(
             tol(),
         )
         .map(kept)
-        .map_err(|e| format!("helix sweep failed: {e}"))?;
-        parts.push(part);
-    }
-    fuse_all(model, parts)
+        .map_err(|e| format!("helix sweep failed: {e}"))
+    })
 }
 
 #[cfg(test)]

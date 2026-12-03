@@ -18,6 +18,7 @@ mod fillet_corpus;
 mod generated_profiles;
 mod imported_base;
 mod kernel_fillet_closed_edges;
+mod kernel_multiface_helix;
 mod kernel_multiface_revolution;
 mod kernel_orientation;
 mod kernel_scaled_revolution;
