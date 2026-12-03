@@ -748,7 +748,6 @@ fn points_on_a_ball_fit_back_onto_its_exact_face() {
 /// chord: the motion recovered to a nanometre, up to a turn about the
 /// axis.
 #[test]
-#[ignore = "kernel: icp_onto_shape's median cutoff drops the caps once the wall fits exactly (ogeom-rs#1430)"]
 fn points_on_a_round_solid_fit_back_onto_its_exact_faces() {
     use kernel_api::{DistanceTarget, PrimitiveKind, RegisterRequest};
     let solid = super::common::chain(&[super::common::primitive(PrimitiveKind::Cylinder {

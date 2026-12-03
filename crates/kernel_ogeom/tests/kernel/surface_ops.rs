@@ -1313,7 +1313,7 @@ fn curvature_is_read_at_points_on_the_faces() {
 /// them: `-1/10` both ways against a normal pointing out, `1/10` against
 /// one pointing in.
 #[test]
-#[ignore = "kernel: face_curvature_at reads poles but redraws the trim per point, 4x slower on a curvature map (ogeom-rs#1429)"]
+#[ignore = "kernel: FaceCurvatureProbe runs its global projection for f32 mesh points, 2x slower on a curvature map (ogeom-rs#1472)"]
 fn curvature_of_a_scaled_ball_is_read_everywhere_on_it() {
     use kernel_api::KernelQueries;
     use ogeom::math::{Frame, Point, Transform};
