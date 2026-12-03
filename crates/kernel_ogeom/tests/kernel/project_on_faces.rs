@@ -696,7 +696,6 @@ fn a_wrapped_ring_on_a_ball_raises_and_sinks_its_area() {
 /// rectangle of `a_sketch_running_past_the_face_embosses_what_lands`, cut
 /// into the side, holds the piece between its lower edge and the rim.
 #[test]
-#[ignore = "kernel: split_face_with lists no piece inside a loop running past a cylinder's rim, and skipping misses is 4x slower than the app's pre-filter (ogeom-rs#1434)"]
 fn the_kernel_says_which_loop_holds_each_piece_past_the_rim() {
     use ogeom::algo::{face_normal, make_cylinder, make_polygon};
     use ogeom::heal::{Projection, SplitOptions, split_face_with};
@@ -727,4 +726,125 @@ fn the_kernel_says_which_loop_holds_each_piece_past_the_rim() {
     let mut inside: Vec<Vec<usize>> = split.pieces.into_iter().map(|p| p.inside_of).collect();
     inside.sort();
     assert_eq!(inside, vec![vec![], vec![0]]);
+}
+
+/// Curves laid onto a drum whose side is two half faces, two closed on
+/// each half, split into one half: the two on the other half miss it, and
+/// leaving them out costs the split little next to cutting along the two
+/// that land, as it does for curves projected along a direction.
+#[test]
+#[ignore = "kernel: split_face_with skipping a curve that lies on the face's surface but misses the face costs nearly what cutting along one that lands does (ogeom-rs#1473)"]
+fn skipping_curves_laid_past_the_face_costs_little() {
+    use ogeom::algo::{
+        SheetMethod, SheetPlacement, SurfaceSheet, faces_from_planar_wires, make_edge, make_prism,
+        make_wire_welded,
+    };
+    use ogeom::geom::{CircleCurve, Curve, Line2d, PlanarCurve};
+    use ogeom::heal::{Projection, SplitOptions, split_face_with};
+    use ogeom::math::{Circle, Direction, Frame, Plane, Point2, Vector};
+    let tol = Tolerances::millimetres();
+    let mut model = Model::new();
+    let circle = Circle::new(Frame::WORLD, RADIUS, tol).unwrap();
+    let half = std::f64::consts::PI;
+    let arcs: Vec<Shape> = [(0.0, half), (half, 2.0 * half)]
+        .into_iter()
+        .map(|range| {
+            make_edge(
+                &mut model,
+                Curve::Circle(CircleCurve::new(circle)),
+                range,
+                tol,
+            )
+            .unwrap()
+            .shape
+        })
+        .collect();
+    let rim = make_wire_welded(&mut model, &arcs, 1e-6, tol)
+        .unwrap()
+        .shape;
+    let floor = faces_from_planar_wires(&mut model, Plane::new(Frame::WORLD), &[rim], tol)
+        .unwrap()
+        .faces
+        .remove(0);
+    let drum = make_prism(&mut model, &floor, Vector::new(0.0, 0.0, HEIGHT), tol)
+        .unwrap()
+        .shape;
+    let front = explore_unique(&model, &drum, ShapeType::Face)
+        .unwrap()
+        .into_iter()
+        .find(|f| {
+            classify_on_face(
+                &model,
+                f,
+                Point::new(0.0, -RADIUS, 10.0),
+                Deflection::default(),
+                tol,
+            )
+            .is_ok_and(|c| c == Containment::In)
+        })
+        .unwrap();
+    let placement = SheetPlacement {
+        at: Point::new(0.0, -RADIUS, 10.0),
+        x_direction: Direction::X,
+        method: SheetMethod::Geodesic,
+    };
+    let sheet = SurfaceSheet::new(&model, &front, &placement, 25.0, tol).unwrap();
+    // 3 mm squares on the sheet, the first two on the front half, the
+    // others round the drum on the back half.
+    let squares: Vec<Shape> = [(-8.0, -6.0), (-6.0, 2.0), (17.0, -6.0), (-21.0, 2.0)]
+        .into_iter()
+        .map(|(u, v)| {
+            let corners = [
+                Point2::new(u, v),
+                Point2::new(u + 3.0, v),
+                Point2::new(u + 3.0, v + 3.0),
+                Point2::new(u, v + 3.0),
+            ];
+            let mut edges = Vec::new();
+            for k in 0..4 {
+                let side = Line2d::segment(corners[k], corners[(k + 1) % 4], tol).unwrap();
+                edges.extend(
+                    sheet
+                        .chart_edges(&mut model, &PlanarCurve::Line(side), (0.0, 3.0), 1e-4)
+                        .unwrap(),
+                );
+            }
+            model.add_compound(&edges).unwrap()
+        })
+        .collect();
+    // Each split on a copy of the model, the two kinds taking turns.
+    let time = |curves: &[Shape]| {
+        let mut copy = model.clone();
+        let started = std::time::Instant::now();
+        let split = split_face_with(
+            &mut copy,
+            &drum,
+            &front,
+            curves,
+            Projection::OnFace,
+            SplitOptions { skip_misses: true },
+            tol,
+        )
+        .unwrap();
+        let took = started.elapsed().as_secs_f64();
+        assert_eq!(split.pieces.len(), 3, "{:?}", split.missed);
+        took
+    };
+    let (mut landing, mut all): (Vec<f64>, Vec<f64>) = (0..15)
+        .map(|_| (time(&squares[..2]), time(&squares)))
+        .unzip();
+    landing.sort_by(f64::total_cmp);
+    all.sort_by(f64::total_cmp);
+    let (landing, all) = (landing[7], all[7]);
+    eprintln!(
+        "EXP {:.2} ms all, {:.2} ms landing",
+        all * 1e3,
+        landing * 1e3
+    );
+    assert!(
+        all < 1.25 * landing,
+        "{:.1} ms with the misses, {:.1} ms without",
+        all * 1e3,
+        landing * 1e3
+    );
 }

@@ -223,10 +223,48 @@ impl Development {
         })
     }
 
+    /// Whether one of `regions`, faces on the sketch's plane, holds
+    /// `piece`, a face of the surface: whether the middle of its largest
+    /// drawn triangle, carried back onto the sketch's plane, lies in one.
+    /// A piece past the sheet's reach lies in none.
+    pub(super) fn covers(
+        &self,
+        model: &Model,
+        piece: &Shape,
+        regions: &[Shape],
+    ) -> Result<bool, String> {
+        let Ok(drawn) = triangulate_face(model, piece, Deflection::default(), tol()) else {
+            return Ok(false);
+        };
+        let largest = drawn
+            .triangles
+            .iter()
+            .map(|t| {
+                let [a, b, c] = t.map(|i| drawn.positions[i as usize]);
+                let middle = Point::new(
+                    (a.x + b.x + c.x) / 3.0,
+                    (a.y + b.y + c.y) / 3.0,
+                    (a.z + b.z + c.z) / 3.0,
+                );
+                (middle, (b - a).cross(c - a).magnitude())
+            })
+            .max_by(|x, y| x.1.total_cmp(&y.1));
+        let Some((inside, _)) = largest else {
+            return Ok(false);
+        };
+        let Some(on_plane) = self.unwrap(inside)? else {
+            return Ok(false);
+        };
+        Ok(regions.iter().any(|region| {
+            classify_on_face(model, region, on_plane, Deflection::default(), tol())
+                .is_ok_and(|c| c == Containment::In)
+        }))
+    }
+
     /// `p`, a point near the surface, carried back onto the sketch's plane:
     /// the sheet point landing where `p` meets the surface. `None` where `p`
     /// lies past the sheet's reach.
-    pub(super) fn unwrap(&self, p: Point) -> Result<Option<Point>, String> {
+    fn unwrap(&self, p: Point) -> Result<Option<Point>, String> {
         let found = self.sheet.sheet_point(p).map_err(|e| {
             format!("a point of the face cannot be carried back onto the sketch's plane: {e}")
         })?;

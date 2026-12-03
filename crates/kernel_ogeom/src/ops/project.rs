@@ -4,22 +4,21 @@
 //! Each picked face is split along the curves where they land on it; the
 //! pieces the sketch's regions cover are what an emboss raises and a
 //! deboss sinks: each piece thickened into a slab of its own, out of the
-//! solid or into it, then fused on or cut away. A piece is told to be in a
-//! region by a point inside it carried back onto the sketch's plane: along
-//! the normal from where the piece faces the plane, or back off the sheet
-//! it was wrapped by.
+//! solid or into it, then fused on or cut away. Projected, each wire of
+//! the sketch is one curve of the kernel's split, which leaves out the
+//! wires that miss a face and says which closed wires each piece lies
+//! inside; a piece is in a region where it lies inside the region's outer
+//! wire and none of its holes. Wrapped, a piece is told to be in a region
+//! by a point inside it carried back off the sheet it was wrapped by.
 
 use kernel_api::{FaceProbe, Profile, ProjectMode};
-use ogeom::algo::{Containment, classify_on_face, copied};
-use ogeom::heal::{Projection, split_face};
-use ogeom::math::{Direction, Point};
-use ogeom::mesh::{Deflection, triangulate_face};
+use ogeom::algo::copied;
+use ogeom::heal::{Projection, SplitOptions, split_face_with};
 use ogeom::offset::make_thick_sheet;
 use ogeom::topo::{Model, Shape};
 
 use super::tol;
 use super::wrap::Development;
-use crate::convert::point;
 use crate::profile::{self, BuiltWire};
 
 pub fn apply(
@@ -62,17 +61,32 @@ pub fn apply(
     } else {
         (None, Vec::new())
     };
+    let projected: Vec<Shape> = wires.iter().map(|w| w.wire.clone()).collect();
 
     // The picked faces split one after another; `pieces` holds what became
-    // of them so far, carried through every later split.
+    // of them so far, carried through every later split, each with whether
+    // a region of the sketch covers it where the split tells (projected);
+    // a wrapped piece is told after the splits, by `Development::covers`.
+    let covers = |inside_of: &[usize]| {
+        let mut at = 0;
+        built.groups.iter().any(|g| {
+            let outer = at;
+            let holes = outer + 1..outer + 1 + g.holes.len();
+            at = holes.end;
+            inside_of.contains(&outer) && !inside_of.iter().any(|i| holes.contains(i))
+        })
+    };
+    let options = SplitOptions { skip_misses: true };
     let mut shape = base.clone();
-    let mut pieces: Vec<Shape> = Vec::new();
+    let mut pieces: Vec<(Shape, Option<bool>)> = Vec::new();
     let mut cut_any = false;
     for pick in faces {
         let face = super::surface::picked_face(model, &shape, pick)?;
-        if pieces.iter().any(|p| p.node() == face.node()) {
+        if pieces.iter().any(|(p, _)| p.node() == face.node()) {
             continue;
         }
+        // A wrapped edge that misses the face costs the kernel's split
+        // more than sampling it here does, so only those landing go in.
         let (cuts, projection): (Vec<Shape>, Projection) = match &development {
             Some(development) => {
                 if !development.holds(model, &face) {
@@ -85,31 +99,44 @@ pub fn apply(
                     .collect();
                 (cuts, Projection::OnFace)
             }
-            None => {
-                let cuts = wires
-                    .iter()
-                    .flat_map(|w| w.edges.iter())
-                    .filter(|e| reaches(model, &face, e, along))
-                    .cloned()
-                    .collect();
-                (cuts, Projection::Along(along))
-            }
+            None => (projected.clone(), Projection::Along(along)),
         };
+        let told = |inside_of: &[usize]| development.is_none().then(|| covers(inside_of));
         if cuts.is_empty() {
-            // Nothing lands on it: it is wholly in a region or wholly out.
-            pieces.push(face);
+            pieces.push((face, None));
             continue;
         }
-        let split = split_face(model, &shape, &face, &cuts, projection, tol())
+        let split = split_face_with(model, &shape, &face, &cuts, projection, options, tol())
             .map_err(|e| format!("splitting a face along the sketch failed: {e}"))?;
-        crate::naming::record(&split.history);
-        let mut carried: Vec<Shape> = pieces
+        if split.missed.len() == cuts.len() {
+            // Nothing lands on it: it is wholly in a region or wholly out.
+            let covered = development
+                .is_none()
+                .then(|| split.pieces.iter().any(|p| covers(&p.inside_of)));
+            pieces.push((face, covered));
+            continue;
+        }
+        crate::naming::record(&split.built.history);
+        let mut carried: Vec<(Shape, Option<bool>)> = pieces
             .iter()
-            .flat_map(|p| split.history.trace(p).to_vec())
+            .flat_map(|(p, covered)| {
+                split
+                    .built
+                    .history
+                    .trace(p)
+                    .iter()
+                    .map(|q| (q.clone(), *covered))
+                    .collect::<Vec<_>>()
+            })
             .collect();
-        carried.extend(split.history.modified(&face).iter().cloned());
+        carried.extend(
+            split
+                .pieces
+                .iter()
+                .map(|p| (p.piece.clone(), told(&p.inside_of))),
+        );
         pieces = carried;
-        shape = split.shape;
+        shape = split.built.shape;
         cut_any = true;
     }
     if !cut_any {
@@ -124,22 +151,12 @@ pub fn apply(
     }
 
     let mut covered = Vec::new();
-    for piece in pieces {
-        let facing = development.is_none().then_some((sketch, along));
-        let Some(inside) = point_inside(model, &piece, facing) else {
-            continue;
+    for (piece, told) in pieces {
+        let in_region = match (told, &development) {
+            (Some(covered), _) => covered,
+            (None, Some(development)) => development.covers(model, &piece, &built.faces)?,
+            (None, None) => false,
         };
-        let on_plane = match &development {
-            Some(development) => match development.unwrap(inside)? {
-                Some(on_plane) => on_plane,
-                None => continue,
-            },
-            None => onto_plane(sketch, along, inside),
-        };
-        let in_region = built.faces.iter().any(|region| {
-            classify_on_face(model, region, on_plane, Deflection::default(), tol())
-                .is_ok_and(|c| c == Containment::In)
-        });
         if in_region {
             covered.push(piece);
         }
@@ -159,86 +176,6 @@ pub fn apply(
         shape = super::combine_solids(model, &shape, &slab, kind)?;
     }
     Ok(shape)
-}
-
-/// Whether some point of `edge`, carried along `along` either way, meets
-/// `face` as drawn. The edge is walked a quarter millimetre at a time, so a
-/// straight edge crossing the face with both ends off it is found.
-fn reaches(model: &Model, face: &Shape, edge: &Shape, along: Direction) -> bool {
-    let Ok(drawn) = triangulate_face(model, face, Deflection::default(), tol()) else {
-        return true;
-    };
-    let Ok(line) = ogeom::mesh::polyline_of_edge(model, edge, Deflection::default(), tol()) else {
-        return true;
-    };
-    let mut points = Vec::with_capacity(line.len());
-    for pair in line.windows(2) {
-        let steps = ((pair[0].distance(pair[1]) / 0.25).ceil() as usize).clamp(1, 400);
-        for k in 0..steps {
-            let f = k as f64 / steps as f64;
-            points.push(pair[0] + (pair[1] - pair[0]) * f);
-        }
-    }
-    points.extend(line.last().copied());
-    points.iter().any(|&p| {
-        drawn.triangles.iter().any(|t| {
-            let [a, b, c] = t.map(|i| drawn.positions[i as usize]);
-            super::sweep::ray_triangle(p, along, a, b, c).is_some()
-        })
-    })
-}
-
-/// A point well inside `face`: the middle of its largest drawn triangle,
-/// given a sketch's plane and normal its largest turned toward the plane
-/// where one is.
-///
-/// A piece wrapping round a solid also covers the far side, whose points
-/// carried straight onto the plane land in the same regions as the near
-/// side's: a point there would take the whole wrap for a region. The far
-/// side faces away from the plane, so it is passed over.
-fn point_inside(
-    model: &Model,
-    face: &Shape,
-    facing: Option<(&Profile, Direction)>,
-) -> Option<Point> {
-    let drawn = triangulate_face(model, face, Deflection::default(), tol()).ok()?;
-    let triangles: Vec<(Point, f64, bool)> = drawn
-        .triangles
-        .iter()
-        .map(|t| {
-            let [a, b, c] = t.map(|i| drawn.positions[i as usize]);
-            let middle = Point::new(
-                (a.x + b.x + c.x) / 3.0,
-                (a.y + b.y + c.y) / 3.0,
-                (a.z + b.z + c.z) / 3.0,
-            );
-            // Wound outward, so its normal faces the plane where it points
-            // back across the plane's normal from the side it stands on.
-            let normal = (b - a).cross(c - a);
-            let toward = facing.is_none_or(|(sketch, along)| {
-                let o = sketch.plane.origin;
-                let n = along.vector();
-                (middle - point(o)).dot(n) * normal.dot(n) <= 0.0
-            });
-            (middle, normal.magnitude(), toward)
-        })
-        .collect();
-    let largest = |facing_only: bool| {
-        triangles
-            .iter()
-            .filter(|t| t.2 || !facing_only)
-            .max_by(|x, y| x.1.total_cmp(&y.1))
-            .map(|t| t.0)
-    };
-    largest(true).or_else(|| largest(false))
-}
-
-/// `p` carried along `along` onto the sketch's plane.
-fn onto_plane(sketch: &Profile, along: Direction, p: Point) -> Point {
-    let o = sketch.plane.origin;
-    let n = along.vector();
-    let off = (p - point(o)).dot(n);
-    p - n * off
 }
 
 /// `piece` thickened by `height` out of the solid (`raise`) or into it:
