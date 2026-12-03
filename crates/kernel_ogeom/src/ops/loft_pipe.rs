@@ -462,25 +462,21 @@ fn pipe_from(
             .map_err(|e| format!("pipe sweep failed: {e}"));
     }
 
-    let mut parts = Vec::with_capacity(built.faces.len());
-    for face in &built.faces {
-        let placed = transformed(model, face, place)
-            .map(traced)
-            .map_err(|e| format!("placing the pipe profile failed: {e}"))?;
-        let part = make_pipe_shell_with(
-            model,
-            &placed,
-            &spine_wire,
-            &law,
-            corners,
-            SKIN_TOLERANCE,
-            tol(),
-        )
+    let faces = super::sweep::profile_faces(model, &built)?;
+    let placed = transformed(model, &faces, place)
         .map(traced)
-        .map_err(|e| format!("pipe sweep failed: {e}"))?;
-        parts.push(part);
-    }
-    fuse_all(model, parts)
+        .map_err(|e| format!("placing the pipe profile failed: {e}"))?;
+    make_pipe_shell_with(
+        model,
+        &placed,
+        &spine_wire,
+        &law,
+        corners,
+        SKIN_TOLERANCE,
+        tol(),
+    )
+    .map(traced)
+    .map_err(|e| format!("pipe sweep failed: {e}"))
 }
 
 /// Start point and unit tangent of a wire's first edge.

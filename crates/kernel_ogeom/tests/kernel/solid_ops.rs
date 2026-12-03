@@ -4334,3 +4334,207 @@ fn a_thickness_opening_no_face_seals_a_hollow() {
         assert!(is_sound(&built.brep_blob), "{what}");
     }
 }
+
+/// The volume `make` builds from `wires` on `base`, and the volume their
+/// regions build one at a time: base plus what each region adds alone.
+/// The regions' sweeps never meet, so the two agree.
+fn together_and_alone(
+    base: &[SolidOp],
+    wires: &[ProfileWire],
+    make: impl Fn(Vec<ProfileWire>) -> SolidOp,
+) -> (f64, f64) {
+    let with = |wires: Vec<ProfileWire>| {
+        let mut ops = base.to_vec();
+        ops.push(make(wires));
+        volume_of(&ops).unwrap_or_else(|e| panic!("builds: {e}"))
+    };
+    let base_volume = if base.is_empty() {
+        0.0
+    } else {
+        volume_of(base).unwrap()
+    };
+    let alone = wires
+        .iter()
+        .map(|wire| with(vec![wire.clone()]) - base_volume)
+        .sum::<f64>()
+        + base_volume;
+    (with(wires.to_vec()), alone)
+}
+
+fn assert_together_as_alone(what: &str, (together, alone): (f64, f64)) {
+    assert!(
+        (together - alone).abs() <= alone * 1e-4,
+        "{what}: together {together}, alone {alone}"
+    );
+}
+
+/// A profile of regions apart sweeps them all at once into what each
+/// sweeps alone: a tapered pad, a pad up to a curved face, a pipe and a
+/// helix.
+#[test]
+fn regions_apart_sweep_together_as_each_would_alone() {
+    let tapered = |wires| SolidOp::Sweep {
+        profile: Profile {
+            plane: xy_plane(),
+            wires,
+        },
+        kind: SweepKind::Extrude {
+            termination: ExtrudeTermination::Blind { distance: 5.0 },
+            second_side: None,
+            symmetric: false,
+            reversed: false,
+            taper_deg: 5.0,
+            direction: None,
+        },
+        op: BooleanOp::NewSolid,
+    };
+    let squares = [
+        rect_wire(0.0, 0.0, 4.0, 4.0),
+        rect_wire(10.0, 0.0, 14.0, 4.0),
+    ];
+    assert_together_as_alone("tapered pad", together_and_alone(&[], &squares, tapered));
+
+    // Two rectangles on the plane x = 30, padded back to a rod's side.
+    let rod = primitive(PrimitiveKind::Cylinder {
+        radius: 10.0,
+        height: 20.0,
+        angle_deg: 360.0,
+    });
+    let beside = ProfilePlane {
+        origin: [30.0, 0.0, 0.0],
+        x_axis: [0.0, 1.0, 0.0],
+        y_axis: [0.0, 0.0, 1.0],
+        normal: [1.0, 0.0, 0.0],
+    };
+    let to_rod = |wires| {
+        extrude_on(
+            beside,
+            wires,
+            ExtrudeTermination::UpToFace {
+                name: 0,
+                point: [10.0, 0.0, 10.0],
+                normal: [1.0, 0.0, 0.0],
+                offset: 0.0,
+            },
+            true,
+            BooleanOp::Fuse,
+        )
+    };
+    let bars = [
+        rect_wire(-2.0, 1.0, 2.0, 4.0),
+        rect_wire(-2.0, 12.0, 2.0, 16.0),
+    ];
+    assert_together_as_alone(
+        "pad up to a curved face",
+        together_and_alone(std::slice::from_ref(&rod), &bars, to_rod),
+    );
+
+    // The crescents of two crossing circles of radius 3, centred 3 apart
+    // at (0, 10) and (3, 10), meeting only where the circles cross.
+    let h = 6.75f64.sqrt();
+    let (top, bottom) = ([1.5, 10.0 + h], [1.5, 10.0 - h]);
+    let arc = |start, mid, end| ProfileSegment::Arc { start, mid, end };
+    let crescent = |segments| ProfileWire {
+        names: Vec::new(),
+        segments,
+    };
+    let crescents = [
+        crescent(vec![
+            arc(top, [-3.0, 10.0], bottom),
+            arc(bottom, [0.0, 10.0], top),
+        ]),
+        crescent(vec![
+            arc(bottom, [6.0, 10.0], top),
+            arc(top, [3.0, 10.0], bottom),
+        ]),
+    ];
+    assert_together_as_alone(
+        "crescents up to a curved face",
+        together_and_alone(&[rod], &crescents, to_rod),
+    );
+
+    let rise = vec![ProfileSegment::Line {
+        start: [0.0, 0.0],
+        end: [0.0, 20.0],
+    }];
+    let pipe = |wires: Vec<ProfileWire>| {
+        let mut op = pipe_along(wires[0].clone(), rise.clone());
+        if let SolidOp::Pipe { profile, .. } = &mut op {
+            profile.wires = wires;
+        }
+        op
+    };
+    let pair = [
+        rect_wire(-6.0, -2.0, -2.0, 2.0),
+        rect_wire(2.0, -2.0, 6.0, 2.0),
+    ];
+    let (piped, alone) = together_and_alone(&[], &pair, pipe);
+    assert_together_as_alone("pipe", (piped, alone));
+    assert_together_as_alone("pipe, area times length", (piped, 2.0 * 16.0 * 20.0));
+
+    let coils = [
+        rect_wire(10.0, 0.0, 12.0, 2.0),
+        rect_wire(16.0, 0.0, 18.0, 2.0),
+    ];
+    assert_together_as_alone("helix", together_and_alone(&[], &coils, helix_of_all));
+}
+
+/// `helix_of`'s coil at pitch 5 and two turns, of every wire given.
+fn helix_of_all(wires: Vec<ProfileWire>) -> SolidOp {
+    let mut op = helix_of(wires[0].clone(), 0.0, 5.0, 10.0);
+    if let SolidOp::Sweep { profile, .. } = &mut op {
+        profile.wires = wires;
+    }
+    op
+}
+
+/// Regions the kernel will not sweep in one call, though each sweeps
+/// alone, still build, each region on its own: a helix of two coils at
+/// different radii whose stack (6 mm) passes the pitch (5 mm), and a
+/// revolution up to a plate's face of regions on both sides of the axis.
+#[test]
+fn regions_the_kernel_refuses_together_sweep_one_by_one() {
+    let stacked = [
+        rect_wire(10.0, 0.0, 12.0, 2.0),
+        rect_wire(20.0, 4.0, 22.0, 6.0),
+    ];
+    let (together, alone) = together_and_alone(&[], &stacked, helix_of_all);
+    assert_together_as_alone("stacked helix", (together, alone));
+    let pappus = 2.0 * 4.0 * std::f64::consts::TAU * (11.0 + 21.0);
+    assert_together_as_alone("stacked helix, Pappus", (together, pappus));
+
+    // A plate x in [-2, -1] beside world Z. Turning about Z, the region at
+    // +X swings round to the plate's face x = -1 from the front, the region
+    // at -X through the plate to the same face, each within half a turn.
+    let plate = extrude_on(
+        xy_plane(),
+        vec![rect_wire(-2.0, -20.0, -1.0, 20.0)],
+        ExtrudeTermination::Blind { distance: 10.0 },
+        false,
+        BooleanOp::NewSolid,
+    );
+    let turn = |wires| SolidOp::Sweep {
+        profile: Profile {
+            plane: xz_plane(),
+            wires,
+        },
+        kind: SweepKind::Revolve {
+            axis_origin: [0.0, 0.0],
+            axis_dir: [0.0, 1.0],
+            angle_deg: 360.0,
+            second_angle_deg: None,
+            midplane: false,
+            reversed: false,
+            termination: RevolveTermination::UpToFace(probe([-1.0, 10.0, 5.0], [1.0, 0.0, 0.0])),
+        },
+        op: BooleanOp::Fuse,
+    };
+    let sides = [
+        rect_wire(5.0, 2.0, 10.0, 8.0),
+        rect_wire(-8.0, 2.0, -5.0, 8.0),
+    ];
+    assert_together_as_alone(
+        "revolve up to a face",
+        together_and_alone(&[plate], &sides, turn),
+    );
+}

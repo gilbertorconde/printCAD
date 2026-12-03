@@ -58,7 +58,11 @@
   (result out, `SolidOp::Boolean` tool in, via `io::native`). Errors carry the
   failing op index (`ChainError`). Profile wires group by containment:
   nested = holes, disjoint = separate solids (compounded when regions stay
-  disjoint). Patterns re-run the tool op under the transform rather than
+  disjoint). A sweep hands the kernel the whole profile in one call
+  (prisms, tapered or up to faces, revolutions up to a face, helices,
+  pipes); a plain revolution turns each region and fuses them, and a
+  helix or revolution up to a face whose regions the kernel refuses
+  together does the same (`whole_or_each_region` in `ops/sweep.rs`). Patterns re-run the tool op under the transform rather than
   instancing. A pattern with a path step (Design's Path Pattern, or a
   Multi Transform's Path step) plans `SolidOp::Pattern`, whose steps the
   chain turns into transforms where the op stands
