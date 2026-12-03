@@ -18,8 +18,11 @@
   side where every section has as many sides and the strips hold the
   tolerance, else one wall round the loop bearing every side's name; a
   tapering section down a line into a tangent arc is refused,
-  ogeom-rs#1454, and round a sharp corner the solid is unsound,
-  ogeom-rs#1451); a pipe's segment sweeps
+  ogeom-rs#1454; round a sharp corner each leg is mitred and its walls
+  are numbered pieces as a plain pipe's, the face the kernel leaves on the
+  mitre plane where the legs' sections differ comes of the whole section
+  and is named afresh, and that solid's snapshot does not read back,
+  ogeom-rs#1467); a pipe's segment sweeps
   a piece of wall per leg, a ruled loft's one per run between sections,
   numbered in the order the kernel built them (`naming::Walls::Along`;
   an extended corner whose angle changes is built of other pieces,

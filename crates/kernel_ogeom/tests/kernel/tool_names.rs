@@ -530,8 +530,8 @@ fn pipe(spine: Profile, corner: PipeCorner) -> Vec<SolidOp> {
 }
 
 /// Pipes: straight, round a corner turned each way, down an arc in the
-/// Frenet frame, with a hole, through a further section straight and down an
-/// arc, and along a block's edges.
+/// Frenet frame, with a hole, through a further section straight, down an
+/// arc and round a sharp corner, and along a block's edges.
 fn pipes() -> Vec<(&'static str, Vec<SolidOp>)> {
     let straight = || path(&[[0.0, 0.0], [0.0, 20.0]]);
     let with = |f: &dyn Fn(&mut SolidOp), ops: Vec<SolidOp>| {
@@ -592,6 +592,14 @@ fn pipes() -> Vec<(&'static str, Vec<SolidOp>)> {
             through(
                 bend(10.0),
                 across(10.0, 10.0),
+                vec![rect(-1.0, -1.0, 2.0, 2.0)],
+            ),
+        ),
+        (
+            "pipe through a section round a sharp corner",
+            through(
+                path(&ELBOW),
+                across(20.0, 20.0),
                 vec![rect(-1.0, -1.0, 2.0, 2.0)],
             ),
         ),
@@ -1122,7 +1130,7 @@ fn a_pipe_through_a_section_keeps_its_names_when_the_section_or_path_changes() {
 /// A pipe through a further section round a sharp corner is a sound
 /// solid.
 #[test]
-#[ignore = "kernel: make_pipe_sections leaves the two legs' rings unjoined at a sharp corner of the spine, a solid check calls invalid (ogeom-rs#1451)"]
+#[ignore = "kernel: make_pipe_sections round a sharp corner builds a valid solid whose native text leaves out an entity of the mitre face, so its snapshot does not read back (ogeom-rs#1467)"]
 fn a_pipe_through_a_section_round_a_sharp_corner_is_sound() {
     let ops = through(
         path(&ELBOW),
@@ -1135,6 +1143,54 @@ fn a_pipe_through_a_section_round_a_sharp_corner_is_sound() {
         )
         .expect("the pipe builds");
     assert!(crate::common::is_sound(&built.brep_blob), "a sound solid");
+}
+
+/// A pipe through a further section round a sharp corner names its walls
+/// leg after leg as a mitred pipe does: each side's first piece after the
+/// side, the pieces after it that name's numbered children, its ends the
+/// start and the end. The face on the mitre plane where the legs'
+/// sections differ comes of the whole section, no side, so it is named
+/// afresh. Every face bears a name of its own.
+#[test]
+fn a_pipe_through_a_section_round_a_sharp_corner_names_its_walls_leg_after_leg() {
+    let feature = 1007;
+    let ops = through(
+        path(&ELBOW),
+        across(20.0, 20.0),
+        vec![rect(-1.0, -1.0, 2.0, 2.0)],
+    );
+    let faces = measured(&ops);
+    let mut distinct: Vec<TopoName> = faces.iter().map(|(_, _, n)| *n).collect();
+    distinct.sort_unstable();
+    distinct.dedup();
+    assert_eq!(distinct.len(), faces.len(), "faces share a name");
+    for name in square_pipe_names() {
+        assert!(distinct.contains(&name), "no face named {name:016x}");
+    }
+    let side = |i: u8| naming::child(feature, &naming::name_of(&[i]).to_le_bytes());
+    let piece = |i: u8, k: u32| match k {
+        0 => side(i),
+        k => naming::child(side(i), &k.to_le_bytes()),
+    };
+    let ends = [&b"start"[..], b"end"].map(|end| naming::child(feature, end));
+    // The pieces past the corner: a side's walls on the second leg, and
+    // the first leg's run on to the mitre plane.
+    let later = faces
+        .iter()
+        .filter(|(_, _, n)| (1..=4u8).any(|i| (1..4).any(|k| piece(i, k) == *n)))
+        .count();
+    assert!(later >= 4, "{later} walls past the corner");
+    // The corner's halving plane is x + z = 20 mm, in tenths here.
+    let afresh: Vec<_> = faces
+        .iter()
+        .filter(|(_, _, n)| {
+            !ends.contains(n) && !(1..=4u8).any(|i| (0..4).any(|k| piece(i, k) == *n))
+        })
+        .collect();
+    assert!(
+        afresh.len() == 1 && (afresh[0].0[0] + afresh[0].0[2] - 200).abs() <= 2,
+        "faces named after no side off the mitre plane: {afresh:?}"
+    );
 }
 
 /// A section that narrows down a path running straight into a tangent
