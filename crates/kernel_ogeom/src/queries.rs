@@ -825,14 +825,14 @@ impl KernelQueries for OgeomQueries {
     }
 
     fn tangent_chain(&self, brep: &[u8], edge: u32) -> KernelResult<Vec<u32>> {
-        let (mut model, root) = tess::read_blob(brep)?;
+        let (model, root) = tess::read_blob(brep)?;
         let edges = explore_unique(&model, &root, ShapeType::Edge).map_err(other)?;
         let start = edges
             .get(edge as usize)
             .ok_or_else(|| other(format!("the shape has no edge {edge}")))?
             .clone();
         let chain =
-            crate::ops::dressup::tangent_chain(&mut model, &root, vec![start]).map_err(other)?;
+            crate::ops::dressup::tangent_chain(&model, &root, vec![start]).map_err(other)?;
         Ok(chain
             .iter()
             .filter_map(|e| edges.iter().position(|f| f.is_same(e)))

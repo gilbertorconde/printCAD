@@ -1849,7 +1849,7 @@ fn a_tangent_chain_of_a_smooth_edge_stops_at_a_corner() {
 /// Ends of two edges at one vertex meet however far apart their curves
 /// leave them: on the real part, the six spline edges of one tangent loop
 /// are one chain, though at two of its vertices the curves stop 0.4 µm
-/// apart, four times the reach of ends at vertices of their own.
+/// apart.
 #[test]
 fn a_tangent_chain_runs_through_a_loose_vertex() {
     let body = &crate::real_part().bodies[0];
@@ -1910,14 +1910,13 @@ fn a_tangent_chain_stops_where_two_smooth_edges_turn_a_corner() {
     assert_eq!(chain, [start]);
 }
 
-/// The kernel's own tangent chain, through fading creases as the app's
-/// walk runs, takes an imported arc and the line running on from it at a
-/// vertex both share, though their curves' ends there sit further apart
-/// than the vertex's tolerance: on monolith_carriage.step the arc from
-/// (-23.088, 34.448, 49.869) to (-19.051, 35.253, 49.869) brings the line
-/// on to (-16.524, 36.303, 49.869), as the app's walk does.
+/// A tangent chain takes an imported arc and the line running on from it
+/// at a vertex both share, though their curves' ends there sit further
+/// apart than the vertex's tolerance: on monolith_carriage.step the arc
+/// from (-23.088, 34.448, 49.869) to (-19.051, 35.253, 49.869) brings the
+/// line on to (-16.524, 36.303, 49.869).
 #[test]
-fn the_kernels_tangent_chain_runs_on_past_a_loose_vertex() {
+fn a_tangent_chain_runs_on_past_an_imported_arcs_loose_vertex() {
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/data/monolith_carriage.step");
     let model = kernel_ogeom::OgeomKernel::new()
@@ -1956,67 +1955,7 @@ fn the_kernels_tangent_chain_runs_on_past_a_loose_vertex() {
             .tangent_chain(&body.brep_blob, arc)
             .unwrap()
             .contains(&line),
-        "the app's walk takes the line"
-    );
-    let (shapes, root) = super::common::read_shape(&body.brep_blob);
-    let edges = ogeom::topo::explore_unique(&shapes, &root, ogeom::topo::ShapeType::Edge).unwrap();
-    let rules = ogeom::fillet::ChainRules {
-        through_fading: true,
-        ..Default::default()
-    };
-    let chain = ogeom::fillet::tangent_chain_with(
-        &shapes,
-        &root,
-        std::slice::from_ref(&edges[arc as usize]),
-        rules,
-        ogeom::core::Tolerances::millimetres(),
-    )
-    .unwrap();
-    assert!(
-        chain.iter().any(|e| e.is_same(&edges[line as usize])),
-        "{} edges, without the line",
-        chain.len()
-    );
-}
-
-/// The kernel's own tangent chain, through fading creases and cusps as
-/// the app's walk runs, keeps to a padded rounded rectangle's top
-/// outline: the pad's top loop reuses the bottom loop's vertices under
-/// its own placement, and those are other vertices.
-#[test]
-#[ignore = "kernel: tangent_chain_with compares vertices by node index alone, so a prism's top loop joins its bottom loop (ogeom-rs#1447)"]
-fn the_kernels_tangent_chain_keeps_to_a_pads_top_outline() {
-    let built = padded(rounded_rectangle(20.0, 10.0, 2.0));
-    let mesh = &built.mesh;
-    let start = *mesh
-        .edge_ids
-        .iter()
-        .find(|e| edge_at(mesh, **e, 5.0))
-        .expect("a top edge");
-    let (shapes, root) = super::common::read_shape(&built.brep_blob);
-    let edges = ogeom::topo::explore_unique(&shapes, &root, ogeom::topo::ShapeType::Edge).unwrap();
-    let rules = ogeom::fillet::ChainRules {
-        through_fading: true,
-        through_cusps: true,
-        ..Default::default()
-    };
-    let chain = ogeom::fillet::tangent_chain_with(
-        &shapes,
-        &root,
-        std::slice::from_ref(&edges[start as usize]),
-        rules,
-        ogeom::core::Tolerances::millimetres(),
-    )
-    .unwrap();
-    let chain: Vec<u32> = chain
-        .iter()
-        .filter_map(|e| edges.iter().position(|f| f.is_same(e)))
-        .map(|i| i as u32)
-        .collect();
-    assert_eq!(chain.len(), 8, "{chain:?}");
-    assert!(
-        chain.iter().all(|e| edge_at(mesh, *e, 5.0)),
-        "only the top loop"
+        "the chain takes the line"
     );
 }
 

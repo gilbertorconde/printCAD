@@ -10,7 +10,10 @@ use kernel_api::{
     ChamferCorner, ChamferSpec, EdgeSelection, FilletCorner, Overflow, RoundDistances,
     RoundProfile, ThicknessJoin,
 };
-use ogeom::fillet::{BlendRequest, BlendSection, Chamfer, LawStation, Vary};
+use ogeom::fillet::{
+    BlendRequest, BlendSection, ChainRules, Chamfer, LawStation, TANGENT_CHAIN_ANGLE, Vary,
+    tangent_chain_with,
+};
 use ogeom::geom::Curve3d as _;
 use ogeom::math::{Direction, Plane, Point, Vector};
 use ogeom::offset::{
@@ -1170,31 +1173,17 @@ fn chain_of(
     Ok(chain)
 }
 
-/// How far apart the ends of two edges with vertices of their own may lie
-/// and still meet, mm. Ends at one shared vertex meet however far apart
-/// the curves leave them.
-const END_REACH: f64 = 1e-4;
-
-/// The sine of the widest angle two edges may turn through where they
-/// meet and still run on tangentially (one degree).
-const TANGENT_SINE: f64 = 0.017_452;
-
-/// An end of an edge, placed: its point, the way the edge's curve runs
-/// there and the vertex it stands at.
+/// An end of an edge, placed: the way the edge's curve runs there and
+/// the vertex it stands at.
 struct EdgeEnd {
-    at: Point,
     along: Vector,
     vertex: Option<Shape>,
 }
 
 impl EdgeEnd {
-    /// Whether this end and `other` meet: at one vertex, or within
-    /// [`END_REACH`] of each other.
+    /// Whether this end and `other` stand at one vertex.
     fn meets(&self, other: &EdgeEnd) -> bool {
-        match (&self.vertex, &other.vertex) {
-            (Some(v), Some(w)) if v.is_same(w) => true,
-            _ => self.at.distance(other.at) <= END_REACH,
-        }
+        matches!((&self.vertex, &other.vertex), (Some(v), Some(w)) if v.is_same(w))
     }
 }
 
@@ -1217,7 +1206,6 @@ fn edge_ends(model: &Model, edge: &Shape) -> Option<[EdgeEnd; 2]> {
         })
         .collect();
     let end = |(at, along): (Point, Vector)| EdgeEnd {
-        at,
         along,
         vertex: vertices
             .iter()
@@ -1262,111 +1250,34 @@ fn edge_samples(model: &Model, edge: &Shape, fractions: &[f64]) -> Option<Vec<(P
         .collect()
 }
 
-/// Whether two ways run along one line, either way round.
+/// Whether two ways run along one line, either way round, within the
+/// kernel's tangent chain angle.
 fn parallel(a: Vector, b: Vector) -> bool {
     let (la, lb) = (a.magnitude(), b.magnitude());
-    la > 1e-12 && lb > 1e-12 && a.cross(b).magnitude() <= TANGENT_SINE * la * lb
+    la > 1e-12 && lb > 1e-12 && a.cross(b).magnitude() <= TANGENT_CHAIN_ANGLE.sin() * la * lb
 }
 
-/// `chain` and every edge of `solid` reached from it through ends where
-/// two edges meet tangentially: a picked side of a rounded corner brings
-/// the round and the side past it, and stops where the outline turns a
-/// corner. Where two creases meet at a point both fade at (each one's two
-/// faces turning tangent there, as the seam between two equal drums does
-/// at its poles), the chain runs on through it too, whatever the angle
-/// between the creases. An edge with no crease anywhere (a round meeting
-/// a flat face tangentially) never fades.
+/// `chain` and every edge of `solid` reached from it through vertices
+/// where two edges meet tangentially, the kernel's tangent chain: a picked
+/// side of a rounded corner brings the round and the side past it, and
+/// stops where the outline turns a corner. It runs on through a vertex
+/// where two edges meet back to back, and through one where both edges'
+/// creases fade (each one's two faces turning tangent there, as the seam
+/// between two equal drums does at its poles), whatever the angle between
+/// them. An edge with no crease anywhere (a round meeting a flat face
+/// tangentially) never fades.
 pub(crate) fn tangent_chain(
-    model: &mut Model,
+    model: &Model,
     solid: &Shape,
     chain: Vec<Shape>,
 ) -> Result<Vec<Shape>, String> {
-    let edges = explore_unique(model, solid, ShapeType::Edge)
-        .map_err(|e| format!("exploring the solid failed: {e}"))?;
-    let ends: Vec<Option<[EdgeEnd; 2]>> = edges.iter().map(|edge| edge_ends(model, edge)).collect();
-    let index_of = |shape: &Shape| edges.iter().position(|e| e.is_same(shape));
-    let mut taken = vec![false; edges.len()];
-    let mut queue: Vec<usize> = Vec::new();
-    for edge in &chain {
-        if let Some(i) = index_of(edge)
-            && !taken[i]
-        {
-            taken[i] = true;
-            queue.push(i);
-        }
-    }
-    let mut fades: std::collections::HashMap<(usize, usize), bool> = Default::default();
-    let mut creased: std::collections::HashMap<usize, bool> = Default::default();
-    let mut fading = |model: &mut Model, i: usize, end: usize, at: Point| -> bool {
-        *fades.entry((i, end)).or_insert_with(|| {
-            fades_at(model, solid, &edges[i], at)
-                && *creased
-                    .entry(i)
-                    .or_insert_with(|| has_crease(model, solid, &edges[i]))
-        })
+    let rules = ChainRules {
+        through_fading: true,
+        through_cusps: true,
+        ..ChainRules::new(TANGENT_CHAIN_ANGLE)
     };
-    let mut result = chain;
-    while let Some(i) = queue.pop() {
-        let Some(mine) = &ends[i] else { continue };
-        for (j, theirs) in ends.iter().enumerate() {
-            let Some(theirs) = theirs else { continue };
-            if taken[j] {
-                continue;
-            }
-            let mut meets = false;
-            for (a, p) in mine.iter().enumerate() {
-                for (b, q) in theirs.iter().enumerate() {
-                    if !p.meets(q) {
-                        continue;
-                    }
-                    if parallel(p.along, q.along)
-                        || (fading(model, i, a, p.at) && fading(model, j, b, q.at))
-                    {
-                        meets = true;
-                    }
-                }
-            }
-            if meets {
-                taken[j] = true;
-                queue.push(j);
-                result.push(edges[j].clone());
-            }
-        }
-    }
-    Ok(result)
-}
-
-/// Whether `edge`'s two faces turn tangent at `at`, an end of it: their
-/// outward normals there agree within the tangent angle.
-fn fades_at(model: &mut Model, solid: &Shape, edge: &Shape, at: Point) -> bool {
-    faces_agree_at(model, solid, edge, at) == Some(true)
-}
-
-/// Whether `edge` is a crease somewhere inside it: its two faces' outward
-/// normals disagree at one of seven points spread along it. A smooth edge
-/// (a round meeting a flat face tangentially, tangent all along) has none,
-/// so it never fades: two smooth edges meeting at a corner stop the chain.
-fn has_crease(model: &mut Model, solid: &Shape, edge: &Shape) -> bool {
-    let fractions: Vec<f64> = (1..8).map(|k| f64::from(k) / 8.0).collect();
-    let Some(inside) = edge_samples(model, edge, &fractions) else {
-        return false;
-    };
-    inside
-        .iter()
-        .any(|(p, _)| faces_agree_at(model, solid, edge, *p) == Some(false))
-}
-
-/// Whether `edge`'s two faces have outward normals agreeing within the
-/// tangent angle at `at`; none for an edge with other than two faces, or
-/// where a face has no normal.
-fn faces_agree_at(model: &mut Model, solid: &Shape, edge: &Shape, at: Point) -> Option<bool> {
-    let faces = faces_of_edge(model, solid, edge).ok()?;
-    let [a, b] = faces.as_slice() else {
-        return None;
-    };
-    let normal = |model: &mut Model, face: &Shape| crate::probe::outward_at(model, face, at).ok();
-    let ((_, n), (_, m)) = (normal(model, a)?, normal(model, b)?);
-    Some(n.dot(m) > 0.0 && parallel(n, m))
+    tangent_chain_with(model, solid, &chain, rules, tol())
+        .map_err(|e| format!("following the tangent chain failed: {e}"))
 }
 
 #[allow(clippy::too_many_arguments, reason = "the chamfer op's own fields")]
