@@ -1130,7 +1130,6 @@ fn a_pipe_through_a_section_keeps_its_names_when_the_section_or_path_changes() {
 /// A pipe through a further section round a sharp corner is a sound
 /// solid.
 #[test]
-#[ignore = "kernel: make_pipe_sections round a sharp corner builds a valid solid whose native text leaves out an entity of the mitre face, so its snapshot does not read back (ogeom-rs#1467)"]
 fn a_pipe_through_a_section_round_a_sharp_corner_is_sound() {
     let ops = through(
         path(&ELBOW),
