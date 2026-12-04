@@ -829,12 +829,14 @@ fn skipping_curves_laid_past_the_face_costs_little() {
         assert_eq!(split.pieces.len(), 3, "{:?}", split.missed);
         took
     };
-    let (mut landing, mut all): (Vec<f64>, Vec<f64>) = (0..15)
+    let (landing, all): (Vec<f64>, Vec<f64>) = (0..15)
         .map(|_| (time(&squares[..2]), time(&squares)))
         .unzip();
-    landing.sort_by(f64::total_cmp);
-    all.sort_by(f64::total_cmp);
-    let (landing, all) = (landing[7], all[7]);
+    // The fastest run of each kind: other work on the machine only ever
+    // adds time, and it can land on more of one kind's runs than the
+    // other's, which moves a median but not the minimum.
+    let fastest = |runs: &[f64]| runs.iter().copied().fold(f64::INFINITY, f64::min);
+    let (landing, all) = (fastest(&landing), fastest(&all));
     eprintln!(
         "EXP {:.2} ms all, {:.2} ms landing",
         all * 1e3,
