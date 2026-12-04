@@ -4,17 +4,14 @@
 //! sketch's x direction there. Lengths along every line through the middle
 //! are kept, and lengths across those lines stretch as the surface's
 //! curvature makes them; a cylinder and a cone, which unroll flat, keep
-//! every length. A point on the surface is carried back to the sketch by
-//! the sheet's inverse.
+//! every length.
 //!
 //! Each curve is carried as a curve in the surface's chart composed with
 //! the surface, so it lies on it exactly; the kernel fits the chart curve
 //! and hangs it as the edge's pcurve on every face of the surface, so a
 //! face split along it reads its trace there exactly.
 
-use ogeom::algo::{
-    Containment, SheetMethod, SheetPlacement, SurfaceSheet, approximate_within, classify_on_face,
-};
+use ogeom::algo::{SheetMethod, SheetPlacement, SurfaceSheet, approximate_within};
 use ogeom::geom::{
     BSpline2d, Curve, Curve3d as _, PlanarCurve, Surface as _, SurfaceGeometry, Transformable as _,
     project_on_surface,
@@ -134,30 +131,35 @@ impl Development {
         })
     }
 
-    /// `wires`' edges laid onto the surface, each with points along it: an
-    /// edge comes back as one edge per smooth stretch, cut too where it runs
+    /// Each of `wires`' edges laid onto the surface, wire by wire: an edge
+    /// comes back as one edge per smooth stretch, cut too where it runs
     /// through a pole of the surface's chart.
     pub(super) fn edges(
         &self,
         model: &mut Model,
         wires: &[&BuiltWire],
-    ) -> Result<Vec<(Shape, Vec<Point>)>, String> {
-        let stretches = wires
-            .iter()
-            .flat_map(|w| w.edges.iter())
-            .map(|edge| curve_of(model, edge).map(|(curve, range)| smooth_stretches(curve, range)))
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut out = Vec::new();
-        for (curve, range) in stretches.into_iter().flatten() {
-            let (planar, range) = self.on_sheet(&curve, range)?;
-            let made = self
-                .sheet
-                .chart_edges(model, &planar, range, FIT_TOLERANCE)
-                .map_err(|e| format!("laying a curve of the sketch onto the face failed: {e}"))?;
-            for edge in made {
-                let samples = samples_of(model, &edge)?;
-                out.push((edge, samples));
+    ) -> Result<Vec<Vec<Shape>>, String> {
+        let mut out = Vec::with_capacity(wires.len());
+        for wire in wires {
+            let stretches = wire
+                .edges
+                .iter()
+                .map(|edge| {
+                    curve_of(model, edge).map(|(curve, range)| smooth_stretches(curve, range))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut laid = Vec::new();
+            for (curve, range) in stretches.into_iter().flatten() {
+                let (planar, range) = self.on_sheet(&curve, range)?;
+                let made = self
+                    .sheet
+                    .chart_edges(model, &planar, range, FIT_TOLERANCE)
+                    .map_err(|e| {
+                        format!("laying a curve of the sketch onto the face failed: {e}")
+                    })?;
+                laid.extend(made);
             }
+            out.push(laid);
         }
         Ok(out)
     }
@@ -213,62 +215,6 @@ impl Development {
         let chart = BSpline2d::rational(fitted.curve.knots().clone(), control)
             .map_err(|e| format!("fitting a curve of the sketch failed: {e}"))?;
         Ok((PlanarCurve::BSpline(chart), domain))
-    }
-
-    /// Whether any of `points` lies on `face`.
-    pub(super) fn lands(model: &Model, face: &Shape, points: &[Point]) -> bool {
-        points.iter().any(|&p| {
-            classify_on_face(model, face, p, Deflection::default(), tol())
-                .is_ok_and(|c| c != Containment::Out)
-        })
-    }
-
-    /// Whether one of `regions`, faces on the sketch's plane, holds
-    /// `piece`, a face of the surface: whether the middle of its largest
-    /// drawn triangle, carried back onto the sketch's plane, lies in one.
-    /// A piece past the sheet's reach lies in none.
-    pub(super) fn covers(
-        &self,
-        model: &Model,
-        piece: &Shape,
-        regions: &[Shape],
-    ) -> Result<bool, String> {
-        let Ok(drawn) = triangulate_face(model, piece, Deflection::default(), tol()) else {
-            return Ok(false);
-        };
-        let largest = drawn
-            .triangles
-            .iter()
-            .map(|t| {
-                let [a, b, c] = t.map(|i| drawn.positions[i as usize]);
-                let middle = Point::new(
-                    (a.x + b.x + c.x) / 3.0,
-                    (a.y + b.y + c.y) / 3.0,
-                    (a.z + b.z + c.z) / 3.0,
-                );
-                (middle, (b - a).cross(c - a).magnitude())
-            })
-            .max_by(|x, y| x.1.total_cmp(&y.1));
-        let Some((inside, _)) = largest else {
-            return Ok(false);
-        };
-        let Some(on_plane) = self.unwrap(inside)? else {
-            return Ok(false);
-        };
-        Ok(regions.iter().any(|region| {
-            classify_on_face(model, region, on_plane, Deflection::default(), tol())
-                .is_ok_and(|c| c == Containment::In)
-        }))
-    }
-
-    /// `p`, a point near the surface, carried back onto the sketch's plane:
-    /// the sheet point landing where `p` meets the surface. `None` where `p`
-    /// lies past the sheet's reach.
-    fn unwrap(&self, p: Point) -> Result<Option<Point>, String> {
-        let found = self.sheet.sheet_point(p).map_err(|e| {
-            format!("a point of the face cannot be carried back onto the sketch's plane: {e}")
-        })?;
-        Ok(found.map(|q| self.middle + self.across * q.x + self.up * q.y))
     }
 }
 
@@ -334,23 +280,6 @@ fn landing(
         normal = -normal;
     }
     Ok((face.clone(), found.point, normal))
-}
-
-/// Points along `edge`, one every quarter millimetre or so, so a narrow
-/// face it crosses is found.
-fn samples_of(model: &Model, edge: &Shape) -> Result<Vec<Point>, String> {
-    let (curve, range) = curve_of(model, edge)?;
-    let at = |share: f64| {
-        curve
-            .point_at((range.1 - range.0).mul_add(share, range.0), tol())
-            .map_err(|e| format!("a wrapped curve does not evaluate: {e}"))
-    };
-    let coarse = (0..=16)
-        .map(|k| at(f64::from(k) / 16.0))
-        .collect::<Result<Vec<_>, _>>()?;
-    let length: f64 = coarse.windows(2).map(|w| w[0].distance(w[1])).sum();
-    let count = ((length / 0.25).ceil() as usize).clamp(16, 2000);
-    (0..=count).map(|k| at(k as f64 / count as f64)).collect()
 }
 
 /// The surface `face` lies on, placed as the face is.

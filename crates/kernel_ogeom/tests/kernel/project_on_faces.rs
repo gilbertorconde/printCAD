@@ -856,7 +856,6 @@ fn skipping_curves_laid_past_the_face_costs_little() {
 /// split little next to cutting along the two that land, as it does on the
 /// face the sheet was laid on.
 #[test]
-#[ignore = "kernel: split_face_with traces a curve laid on a face's surface past the face when its pcurve is on a coincident surface whose chart is turned (ogeom-rs#1494)"]
 fn skipping_curves_laid_past_a_face_on_a_turned_twin_surface_costs_little() {
     use ogeom::algo::{
         SheetMethod, SheetPlacement, SurfaceSheet, faces_from_planar_wires, make_edge, make_prism,
@@ -966,12 +965,12 @@ fn skipping_curves_laid_past_a_face_on_a_turned_twin_surface_costs_little() {
         assert_eq!(split.pieces.len(), 3, "{:?}", split.missed);
         took
     };
-    let (mut landing, mut all): (Vec<f64>, Vec<f64>) = (0..15)
+    let (landing, all): (Vec<f64>, Vec<f64>) = (0..15)
         .map(|_| (time(&squares[..2]), time(&squares)))
         .unzip();
-    landing.sort_by(f64::total_cmp);
-    all.sort_by(f64::total_cmp);
-    let (landing, all) = (landing[7], all[7]);
+    // The fastest run of each kind, as in the test above.
+    let fastest = |runs: &[f64]| runs.iter().copied().fold(f64::INFINITY, f64::min);
+    let (landing, all) = (fastest(&landing), fastest(&all));
     eprintln!(
         "EXP {:.2} ms all, {:.2} ms landing",
         all * 1e3,

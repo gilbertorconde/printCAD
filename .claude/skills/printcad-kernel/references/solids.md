@@ -72,11 +72,10 @@ polar coordinates from where its middle lands, its `+x` the sketch's x; a
 development on a cylinder or cone), each curve the kernel's `chart_edges` of
 its chart curve, cut at derivative jumps and at a pole, carrying that
 chart curve as its pcurve on every face of the surface, then
-`split_face_with` with `Projection::OnFace` along the edges whose sampled
-points land on the face (`Development::lands`). The kernel skips a curve
-laid past the face cheaply only where its pcurve is on the face's own
-surface; the other half of a drum extruded from two arcs is a second
-cylinder surface with a turned chart, where the misses are traced, so the
-kernel route is about 7% slower on a halved drum (ogeom-rs#1494). For
-Emboss/Deboss a piece's largest drawn triangle's middle carried back by the
-sheet's `sheet_point` into a region (`Development::covers`).
+`split_face_with` with `Projection::OnFace` and `skip_misses`, each
+sketch wire one entry, a compound of its laid edges. The kernel leaves out
+a curve whose pcurve lies clear of the face's chart window without
+tracing it, on the face's own surface or on a twin surface with a turned
+chart (the other half of a drum extruded from two arcs). For
+Emboss/Deboss a piece is in a region where `PieceOrigin::inside_of` puts
+it inside a group's outer wire and none of its holes, as for Project.
