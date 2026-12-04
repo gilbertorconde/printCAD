@@ -2179,3 +2179,72 @@ fn a_path_of_a_body_edge_and_a_sketch_line_a_hair_off_its_corner_chains() {
     let (_, hi) = bounds(&result);
     assert!((hi[0] - 20.0).abs() < 1e-3, "{hi:?}");
 }
+
+/// A tube of radius 10 along Y (y in -60..0) and a branch tube of radius 5
+/// rising through it along Z at y = -30, up to z = 25: the round rolled
+/// outside both meets each tangentially all round their crease, cutting
+/// the branch back to it, and the three are one sheet, built in well
+/// under the seconds a refusing blend would spend.
+#[test]
+fn a_round_joins_a_branch_tube_to_its_main_tube() {
+    let circle = |plane, r: f64, at: [f64; 2]| CurveSource::Sketch {
+        plane,
+        wire: super::common::circle_wire(at[0], at[1], r),
+    };
+    let ops = vec![
+        SurfaceOp::Extrude {
+            curves: vec![circle(
+                plane([0.0, -60.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]),
+                10.0,
+                [0.0, 0.0],
+            )],
+            direction: [0.0, 1.0, 0.0],
+            length: 60.0,
+            symmetric: false,
+        },
+        SurfaceOp::Extrude {
+            curves: vec![circle(xy(0.0), 5.0, [0.0, -30.0])],
+            direction: [0.0, 0.0, 1.0],
+            length: 25.0,
+            symmetric: false,
+        },
+        SurfaceOp::FilletFaces {
+            first: kernel_api::FaceProbe {
+                point: [5.0, -30.0, 20.0],
+                normal: [0.0; 3],
+                name: 0,
+            },
+            second: kernel_api::FaceProbe {
+                point: [0.0, -50.0, 10.0],
+                normal: [0.0; 3],
+                name: 0,
+            },
+            radius: 2.0,
+            flip: [false, false],
+        },
+    ];
+    let started = std::time::Instant::now();
+    let result = build(ops).unwrap();
+    let took = started.elapsed();
+    assert_eq!(census(&result), (3, 0), "two tubes and the round");
+    assert_eq!(shells(&result), 1, "one sheet");
+    let (lo, hi) = bounds(&result);
+    assert!(
+        (lo[0] + 10.0).abs() < 1e-3 && (lo[1] + 60.0).abs() < 1e-3 && (lo[2] + 10.0).abs() < 1e-3,
+        "{lo:?}"
+    );
+    assert!(
+        (hi[1]).abs() < 1e-3 && (hi[2] - 25.0).abs() < 1e-3,
+        "{hi:?}"
+    );
+    let joins = {
+        use kernel_api::KernelQueries;
+        kernel_ogeom::QUERIES.continuity(&result.brep_blob).unwrap()
+    };
+    assert!(!joins.is_empty(), "the round meets the tubes");
+    assert!(
+        joins.iter().all(|j| j.angle_deg < 0.1),
+        "tangent: {joins:?}"
+    );
+    assert!(took.as_secs_f64() < 10.0, "the round took {took:?}");
+}

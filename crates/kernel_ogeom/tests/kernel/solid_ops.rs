@@ -4269,6 +4269,76 @@ mod heavy {
         let built = try_chain(&ops).expect("the arm's edges and the hub's foot round as one chain");
         assert!(crate::common::is_sound(&built.brep_blob));
     }
+
+    /// A main pipe of radius 10 along Y (y in -60..0) with a branch of
+    /// radius 5 rising from it along Z at y = -30, up to z = 25: the tee
+    /// whose crease a round fills.
+    fn tee() -> Vec<SolidOp> {
+        vec![
+            extrude_on(
+                xz_plane(),
+                vec![circle_wire(0.0, 0.0, 10.0)],
+                ExtrudeTermination::Blind { distance: 60.0 },
+                false,
+                BooleanOp::NewSolid,
+            ),
+            extrude_on(
+                xy_plane(),
+                vec![circle_wire(0.0, -30.0, 5.0)],
+                ExtrudeTermination::Blind { distance: 25.0 },
+                false,
+                BooleanOp::Fuse,
+            ),
+        ]
+    }
+
+    /// A round of 2 picked between the branch and the main pipe of a tee
+    /// fills their crease all round, as a round of the crease's edge does,
+    /// and builds in seconds, not the minutes a blend spends before it
+    /// refuses.
+    #[test]
+    fn a_round_between_a_tee_branch_and_its_main_pipe_fills_the_crease() {
+        let plain = volume_of(&tee()).unwrap();
+        let mut blend = tee();
+        blend.push(SolidOp::BlendFaces {
+            radius: 2.0,
+            faces: [
+                probe([5.0, -30.0, 20.0], [1.0, 0.0, 0.0]),
+                probe([0.0, -50.0, 10.0], [0.0, 0.0, 1.0]),
+            ],
+        });
+        let started = std::time::Instant::now();
+        let rounded = try_chain(&blend).unwrap_or_else(|e| panic!("the tee's blend: {e}"));
+        let took = started.elapsed();
+        assert!(is_sound(&rounded.brep_blob), "the blended tee is sound");
+        // The crease rides over the main pipe at z = sqrt(100 - x^2).
+        let z = 75f64.sqrt();
+        let mut fillet = tee();
+        fillet.push(SolidOp::Fillet {
+            radius: 2.0,
+            edges: EdgeSelection::Near(vec![[5.0, -30.0, z], [-5.0, -30.0, z]]),
+            follow_tangent: true,
+            corner: Default::default(),
+            distances: None,
+            auto: false,
+            variable: None,
+            overflow: Default::default(),
+        });
+        let filled = volume_of(&fillet).unwrap() - plain;
+        let added = volume(&rounded.brep_blob) - plain;
+        // Less than the ring a crease on a flat plate would take, the main
+        // pipe falling away from the branch.
+        let flat_ring = (1.0 - std::f64::consts::FRAC_PI_4) * 4.0 * std::f64::consts::TAU * 5.0;
+        assert!(
+            added > 0.2 * flat_ring && added < flat_ring,
+            "the blend added {added}, a flat ring {flat_ring}"
+        );
+        assert!(
+            (added - filled).abs() <= 1e-3 * filled,
+            "the blend added {added}, the crease's round {filled}"
+        );
+        assert!(took.as_secs_f64() < 30.0, "the blend took {took:?}");
+    }
 }
 
 /// A thickness on both sides of the block's faces, opened at its top: the
@@ -4488,12 +4558,14 @@ fn helix_of_all(wires: Vec<ProfileWire>) -> SolidOp {
     op
 }
 
-/// Regions the kernel will not sweep in one call, though each sweeps
-/// alone, still build, each region on its own: a helix of two coils at
+/// Regions whose sweeps never meet build in one sweep as each would
+/// alone: a helix of two coils at
 /// different radii whose stack (6 mm) passes the pitch (5 mm), and a
 /// revolution up to a plate's face of regions on both sides of the axis.
+/// Regions on both sides of the axis turned a whole turn overlap, and
+/// make the one ring they both sweep.
 #[test]
-fn regions_the_kernel_refuses_together_sweep_one_by_one() {
+fn regions_on_both_sides_or_stacked_past_the_pitch_sweep_together() {
     let stacked = [
         rect_wire(10.0, 0.0, 12.0, 2.0),
         rect_wire(20.0, 4.0, 22.0, 6.0),
@@ -4536,5 +4608,33 @@ fn regions_the_kernel_refuses_together_sweep_one_by_one() {
     assert_together_as_alone(
         "revolve up to a face",
         together_and_alone(&[plate], &sides, turn),
+    );
+    // Rectangles x in 5..10 and -10..-5, z in 2..8, turned whole about Z:
+    // both sweep the ring of radii 5 and 10, 6 high.
+    let whole = |wires| SolidOp::Sweep {
+        profile: Profile {
+            plane: xz_plane(),
+            wires,
+        },
+        kind: SweepKind::Revolve {
+            axis_origin: [0.0, 0.0],
+            axis_dir: [0.0, 1.0],
+            angle_deg: 360.0,
+            second_angle_deg: None,
+            midplane: false,
+            reversed: false,
+            termination: RevolveTermination::Angle,
+        },
+        op: BooleanOp::NewSolid,
+    };
+    let mirrored = vec![
+        rect_wire(5.0, 2.0, 10.0, 8.0),
+        rect_wire(-10.0, 2.0, -5.0, 8.0),
+    ];
+    let ring = volume_of(&[whole(mirrored)]).unwrap_or_else(|e| panic!("builds: {e}"));
+    let want = std::f64::consts::PI * (100.0 - 25.0) * 6.0;
+    assert!(
+        (ring - want).abs() <= want * 1e-3,
+        "mirrored revolve: {ring}, want {want}"
     );
 }

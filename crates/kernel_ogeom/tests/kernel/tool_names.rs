@@ -1196,7 +1196,6 @@ fn a_pipe_through_a_section_round_a_sharp_corner_names_its_walls_leg_after_leg()
 /// arc, or out of one, builds a wall a side named after it, as down the
 /// arc alone.
 #[test]
-#[ignore = "kernel: make_pipe_sections misses the skin tolerance down a line into a tangent arc, and builds one wall round the loop down an arc into a line (ogeom-rs#1454)"]
 fn a_pipe_through_a_section_names_its_walls_down_a_line_and_an_arc() {
     use ProfileSegment::{Arc, Line};
     let h = std::f64::consts::FRAC_1_SQRT_2;
@@ -1244,7 +1243,6 @@ fn a_pipe_through_a_section_names_its_walls_down_a_line_and_an_arc() {
 /// A pipe through a further section with a hole names its bore after the
 /// hole and its far end as the end, down an arc too.
 #[test]
-#[ignore = "kernel: make_pipe_sections records no wall history and no start or end for sections with holes (ogeom-rs#1453)"]
 fn a_pipe_through_a_holed_section_names_its_bore_and_ends() {
     let feature = 1007;
     let mut want: Vec<TopoName> = square_pipe_names()
