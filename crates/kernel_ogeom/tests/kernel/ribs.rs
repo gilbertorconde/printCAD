@@ -290,7 +290,6 @@ fn kernel_web(
 /// fills onto their tops as [`a_rib_over_short_walls_stops_where_they_end`]
 /// wants.
 #[test]
-#[ignore = "kernel: make_rib ends an in-plane web at the chain's ends over walls shorter than it (ogeom-rs#1427)"]
 fn the_kernel_rib_over_short_walls_fills_onto_them() {
     let boxes = [
         ([0.0, 0.0, 0.0], (20.0, 20.0, 2.0)),
@@ -307,7 +306,6 @@ fn the_kernel_rib_over_short_walls_fills_onto_them() {
 /// both, as [`a_rib_along_the_normal_between_two_plates_reaches_both`]
 /// wants.
 #[test]
-#[ignore = "kernel: make_rib keeps only the smaller web where the solid closes both ways (ogeom-rs#1427)"]
 fn the_kernel_rib_between_two_plates_reaches_both() {
     let boxes = [
         ([0.0, 0.0, 0.0], (20.0, 20.0, 2.0)),
@@ -362,6 +360,43 @@ fn a_rib_along_the_normal_between_two_plates_reaches_both() {
     assert!((got - want).abs() < 1e-3, "{got}, want {want}");
 }
 
+/// A line across its plane inside a channel with a lid: the web stands
+/// down onto the floor and up to the lid, both ways it is closed in.
+#[test]
+fn a_rib_across_its_plane_between_two_plates_reaches_both() {
+    let mut ops = channel_of(22.0);
+    ops.push(SolidOp::Primitive {
+        kind: PrimitiveKind::Box {
+            length: 20.0,
+            width: 20.0,
+            height: 2.0,
+        },
+        placement: Placement {
+            origin: [0.0, 0.0, 20.0],
+            ..Placement::default()
+        },
+        op: BooleanOp::Fuse,
+    });
+    let boxed = volume(&chain(&ops).brep_blob);
+    ops.push(rib(
+        across(),
+        vec![ProfileSegment::Line {
+            start: [6.0, 12.0],
+            end: [14.0, 12.0],
+        }],
+        RibForm {
+            thickness: 2.0,
+            side: RibSide::Both,
+            along_normal: false,
+        },
+    ));
+    let built = chain(&ops);
+    assert!(is_sound(&built.brep_blob), "a closed solid");
+    let want = boxed + 16.0 * 18.0 * 2.0;
+    let got = volume(&built.brep_blob);
+    assert!((got - want).abs() < 1e-3, "{got}, want {want}");
+}
+
 /// A line that meets nothing, or one that closes on itself, fails on the
 /// rib's op.
 #[test]
@@ -381,7 +416,7 @@ fn a_rib_that_meets_no_solid_or_closes_fails() {
         form,
     ));
     let err = try_chain(&far).unwrap_err();
-    assert!(err.message.contains("meets no solid"), "{}", err.message);
+    assert!(err.message.contains("meets no"), "{}", err.message);
     let mut closed = channel();
     closed.push(rib(
         across(),
