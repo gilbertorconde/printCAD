@@ -26,7 +26,6 @@ fn square(model: &mut Model, x0: f64, z0: f64, t: Tolerances) -> Shape {
 /// the two coils stay 4 apart radially. Pappus: two turns of each square
 /// about its centroid's radius.
 #[test]
-#[ignore = "kernel: make_helical_sweep refuses faces stacked past the pitch though their turns never meet (ogeom-rs#1465)"]
 fn coils_at_different_radii_stacked_past_the_pitch_sweep_apart() {
     let t = Tolerances::millimetres();
     let mut model = Model::new();

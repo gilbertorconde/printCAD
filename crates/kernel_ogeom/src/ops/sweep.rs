@@ -23,7 +23,7 @@ use ogeom::math::{Axis, Circle, Direction, Frame, Plane, Point, Transform};
 use ogeom::offset::{make_prism_until_tapered, make_revolution_until};
 use ogeom::topo::{Model, NodeData, Shape};
 
-use super::{fuse_all, tol};
+use super::tol;
 use crate::convert::{array, point, vector};
 use crate::profile::{self, BuiltProfile};
 use crate::tess;
@@ -360,29 +360,6 @@ pub(crate) fn profile_faces(model: &mut Model, built: &BuiltProfile) -> Result<S
             .map(kept)
             .map_err(|e| format!("gathering the profile's regions failed: {e}")),
     }
-}
-
-/// `sweep` of the whole profile in one kernel call. The kernel takes
-/// several regions only where they clear each other as a whole, and
-/// refuses some it could sweep one by one (regions on both sides of a
-/// revolution's axis, regions at different radii stacked past a helix's
-/// pitch): when it refuses several, each region sweeps alone and the
-/// pieces fuse.
-fn whole_or_each_region(
-    model: &mut Model,
-    built: &BuiltProfile,
-    mut sweep: impl FnMut(&mut Model, &Shape) -> Result<Shape, String>,
-) -> Result<Shape, String> {
-    let faces = profile_faces(model, built)?;
-    let whole = sweep(model, &faces);
-    if whole.is_ok() || built.faces.len() < 2 {
-        return whole;
-    }
-    let mut parts = Vec::with_capacity(built.faces.len());
-    for face in &built.faces {
-        parts.push(sweep(model, face)?);
-    }
-    fuse_all(model, parts)
 }
 
 fn extrude_one_side(
@@ -956,11 +933,10 @@ fn revolve(
                 RevolveStop::Angle(angle) => (angle.to_degrees(), 0.0),
                 RevolveStop::Face(limit) => {
                     // Each point turns until its own circle meets the face.
-                    return whole_or_each_region(model, built, |model, faces| {
-                        make_revolution_until(model, faces, axis, &limit, tol())
-                            .map(kept)
-                            .map_err(|e| format!("revolve up to the face failed: {e}"))
-                    });
+                    let faces = profile_faces(model, built)?;
+                    return make_revolution_until(model, &faces, axis, &limit, tol())
+                        .map(kept)
+                        .map_err(|e| format!("revolve up to the face failed: {e}"));
                 }
             }
         }
@@ -983,23 +959,21 @@ fn revolve(
     // an unaligned angle instead.
     let seam_offset = if total_rad >= TAU { 1.0 } else { 0.0 };
 
-    let mut parts = Vec::with_capacity(built.faces.len());
-    for face in &built.faces {
-        let pre_angle = seam_offset - backward.to_radians();
-        let sweep_face = if pre_angle != 0.0 {
-            let pre = Transform::rotation(axis, pre_angle);
-            ogeom::algo::transformed(model, face, pre)
-                .map(kept)
-                .map_err(|e| format!("pre-rotating the revolve profile failed: {e}"))?
-        } else {
-            face.clone()
-        };
-        let part = make_revolution(model, &sweep_face, axis, total_rad, tol())
+    // Every region turns in the one sweep: regions on both sides of the
+    // axis fuse where their solids overlap.
+    let faces = profile_faces(model, built)?;
+    let pre_angle = seam_offset - backward.to_radians();
+    let sweep_faces = if pre_angle != 0.0 {
+        let pre = Transform::rotation(axis, pre_angle);
+        ogeom::algo::transformed(model, &faces, pre)
             .map(kept)
-            .map_err(|e| format!("revolve operation failed: {e}"))?;
-        parts.push(part);
-    }
-    fuse_all(model, parts)
+            .map_err(|e| format!("pre-rotating the revolve profile failed: {e}"))?
+    } else {
+        faces
+    };
+    make_revolution(model, &sweep_faces, axis, total_rad, tol())
+        .map(kept)
+        .map_err(|e| format!("revolve operation failed: {e}"))
 }
 
 /// Where a revolution that stops on a face stops.
@@ -1239,20 +1213,19 @@ fn helix_about(
     };
     let axis = Axis::new(axis.location, direction);
     // Every point of the profile runs its own helix about the axis.
-    whole_or_each_region(model, built, |model, faces| {
-        ogeom::offset::make_helical_sweep(
-            model,
-            faces,
-            axis,
-            extent.pitch,
-            extent.turns,
-            left_handed,
-            extent.growth,
-            tol(),
-        )
-        .map(kept)
-        .map_err(|e| format!("helix sweep failed: {e}"))
-    })
+    let faces = profile_faces(model, built)?;
+    ogeom::offset::make_helical_sweep(
+        model,
+        &faces,
+        axis,
+        extent.pitch,
+        extent.turns,
+        left_handed,
+        extent.growth,
+        tol(),
+    )
+    .map(kept)
+    .map_err(|e| format!("helix sweep failed: {e}"))
 }
 
 #[cfg(test)]

@@ -11,14 +11,15 @@
   the kernel's record of the tool's build (`naming::ToolBuild`) where it
   has one (prisms, tapered prisms, revolutions, lofts, pipes) and
   by the segment's middle lying on the wall where it does not (helices,
-  whose walls one segment makes turn after turn, spline segments, a pipe
-  through further sections with holes, ogeom-rs#1453, whose far end is
-  then named afresh down a curved path); a loft's walls take the first
-  section's names, as do a pipe's through further sections (a wall per
-  side where every section has as many sides and the strips hold the
-  tolerance, else one wall round the loop bearing every side's name; a
-  tapering section down a line into a tangent arc is refused,
-  ogeom-rs#1454; round a sharp corner each leg is mitred and its walls
+  whose walls one segment makes turn after turn, spline segments); a
+  loft's walls take the first section's names, as do a pipe's through
+  further sections (a wall per side where every section has as many
+  sides and the strips hold the tolerance, else one wall round the loop
+  bearing every side's name; down a line into a tangent arc, an arc into
+  a line or a line, arc and line, a wall per side too; through sections
+  with holes each outer side its wall and each hole its bore, a hole
+  whose side counts differ between sections one bore bearing every side's
+  name, and the ends the first section's start and end); round a sharp corner each leg is mitred and its walls
   are numbered pieces as a plain pipe's, the face the kernel leaves on the
   mitre plane where the legs' sections differ comes of the whole section
   and is named afresh, and that solid's snapshot does not read back,

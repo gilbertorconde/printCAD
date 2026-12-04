@@ -23,7 +23,6 @@ fn rect(model: &mut Model, x0: f64, x1: f64, t: Tolerances) -> Shape {
 /// a whole turn about Y in one call: both sweep the same ring of radii 2
 /// and 4 and height 3, volume `pi (16 - 4) 3`.
 #[test]
-#[ignore = "kernel: make_revolution refuses a profile of faces on both sides of the axis (ogeom-rs#1456)"]
 fn regions_mirrored_about_the_axis_turn_into_one_ring() {
     let t = Tolerances::millimetres();
     let mut model = Model::new();
@@ -57,7 +56,6 @@ fn volume(model: &Model, shape: &Shape, t: Tolerances) -> f64 {
 /// beside the axis: each stops on it within half a turn, short of the
 /// other's sweep, so together they make what each makes alone.
 #[test]
-#[ignore = "kernel: make_revolution_until refuses a profile of faces on both sides of the axis (ogeom-rs#1466)"]
 fn regions_on_both_sides_turn_up_to_a_plane_beside_the_axis() {
     let t = Tolerances::millimetres();
     let mut model = Model::new();
