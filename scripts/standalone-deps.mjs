@@ -3,8 +3,8 @@
 // a dependency. Traverse normal, build, dev and target edges.
 
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, appendFileSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 
 export function checkStandaloneDependencies({ root, source, name, modes, allowed, runTests = false }) {
   // The checks below resolve offline: fetch what the lock file names first,
@@ -12,7 +12,13 @@ export function checkStandaloneDependencies({ root, source, name, modes, allowed
   execFileSync("cargo", ["fetch", "--locked", "--manifest-path", join(root, "Cargo.toml")], {
     stdio: "inherit",
   });
-  const checks = join(root, "target", "standalone-checks");
+  // A build cache may make `target` a link to a folder it has since cleared;
+  // make the folder again so the checks have somewhere to go.
+  const target = join(root, "target");
+  if (lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink() && !existsSync(target)) {
+    mkdirSync(resolve(dirname(target), readlinkSync(target)), { recursive: true });
+  }
+  const checks = join(target, "standalone-checks");
   mkdirSync(checks, { recursive: true });
   const temporary = mkdtempSync(join(checks, `${name}-`));
   const copy = join(temporary, name);
