@@ -1313,7 +1313,6 @@ fn curvature_is_read_at_points_on_the_faces() {
 /// them: `-1/10` both ways against a normal pointing out, `1/10` against
 /// one pointing in.
 #[test]
-#[ignore = "kernel: FaceCurvatureProbe::at is 1.14x projection plus curvature over a face's own vertices (ogeom-rs#1516)"]
 fn curvature_of_a_scaled_ball_is_read_everywhere_on_it() {
     use kernel_api::KernelQueries;
     use ogeom::math::{Frame, Point, Transform};

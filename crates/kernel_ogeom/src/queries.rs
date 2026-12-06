@@ -28,15 +28,6 @@ fn other(message: impl std::fmt::Display) -> KernelError {
     KernelError::Other(anyhow::anyhow!("{message}"))
 }
 
-/// How far the foot found for a point asked its curvature may stand from
-/// it and still be taken: the points lie on the surface, so a foot further
-/// off is a wrong one (a ball's pole beside it) and the surface is searched
-/// again, more finely (mm).
-const CURVATURE_REACH: f64 = 1e-3;
-
-/// Seeds per direction for each search of a surface afresh, coarse first.
-const CURVATURE_SEEDS: [usize; 2] = [16, 64];
-
 /// A shared solid smaller than this, in mm³, is taken for two faces that
 /// touch: what a boolean of flush faces leaves behind.
 const TOUCHING_MM3: f64 = 1e-6;
@@ -286,7 +277,6 @@ impl KernelQueries for OgeomQueries {
         brep: &[u8],
         faces: &[kernel_api::FacePoints],
     ) -> KernelResult<Vec<Vec<Option<[f64; 2]>>>> {
-        use ogeom::geom::Surface as _;
         let tol = tess::tolerances();
         let (mut model, root) = tess::read_blob(brep)?;
         let mut out = Vec::with_capacity(faces.len());
@@ -298,64 +288,33 @@ impl KernelQueries for OgeomQueries {
                 Reach::Pick,
             )
             .map_err(other)?;
-            let Some(NodeData::Face(data)) = model.node(&face).map(|n| n.data()) else {
-                out.push(vec![None; points.len()]);
-                continue;
-            };
-            let Some(surface) = model.geometry().surface(data.surface).cloned() else {
-                out.push(vec![None; points.len()]);
-                continue;
-            };
-            let placement = face.transform(model.datums()).map_err(other)?;
-            let back = placement.inverse().map_err(other)?;
-            let scale = placement.scale_factor();
-            let mut guess: Option<(f64, f64)> = None;
+            // The points are the face's own mesh vertices, rounded to f32:
+            // each lies on the face, off its surface by at most that
+            // rounding.
+            let reach = points
+                .iter()
+                .flat_map(|(p, _)| p.iter())
+                .fold(0.0_f64, |m, c| m.max(c.abs()))
+                * f64::from(f32::EPSILON);
+            let probe = ogeom::fillet::FaceCurvatureProbe::new(&model, &face, tol)
+                .map_err(other)?
+                .with_reach(reach)
+                .on_face();
+            let mut hint = None;
             let mut read = Vec::with_capacity(points.len());
             for (p, n) in points {
-                let target = back.apply(point(p));
-                let facing = back.apply_vector(vector(n));
-                // From the last point's foot first, the surface searched
-                // afresh where that lands far off or on a pole.
-                let at = |foot: ogeom::geom::SurfaceProjection| {
-                    let (u, v) = foot.parameters;
-                    surface
-                        .curvature_at(u, v, tol)
-                        .ok()
-                        .map(|c| (foot.parameters, c))
-                };
-                let found = guess
-                    .and_then(|g| {
-                        ogeom::geom::project_on_surface_from(&surface, target, g, tol).ok()
-                    })
-                    .filter(|f| f.distance <= CURVATURE_REACH)
-                    .and_then(at)
-                    .or_else(|| {
-                        let mut best: Option<ogeom::geom::SurfaceProjection> = None;
-                        for seeds in CURVATURE_SEEDS {
-                            if let Ok(foot) =
-                                ogeom::geom::project_on_surface(&surface, target, seeds, tol)
-                                && best.is_none_or(|b| foot.distance < b.distance)
-                            {
-                                best = Some(foot);
-                            }
-                            if best.is_some_and(|b| b.distance <= CURVATURE_REACH) {
-                                break;
-                            }
-                        }
-                        best.and_then(at)
-                    });
-                let Some((parameters, c)) = found else {
+                let Ok(found) = probe.at(point(p), hint) else {
                     read.push(None);
                     continue;
                 };
-                guess = Some(parameters);
-                // The surface's curvatures are signed against its own
-                // normal: turned round where the asked one faces away.
-                let (max, min) = (c.max / scale, c.min / scale);
-                read.push(Some(if c.normal.vector().dot(facing) < 0.0 {
-                    [-min, -max]
+                hint = Some(found.uv);
+                // Signed against the face's outward normal: turned round
+                // where the asked normal faces away from it.
+                let c = found.curvature;
+                read.push(Some(if c.normal.vector().dot(vector(n)) < 0.0 {
+                    [-c.min, -c.max]
                 } else {
-                    [max, min]
+                    [c.max, c.min]
                 }));
             }
             out.push(read);
