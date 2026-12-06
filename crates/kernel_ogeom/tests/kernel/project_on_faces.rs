@@ -829,26 +829,22 @@ fn skipping_curves_laid_past_the_face_costs_little() {
         assert_eq!(split.pieces.len(), 3, "{:?}", split.missed);
         took
     };
-    let (landing, all): (Vec<f64>, Vec<f64>) = (0..15)
-        .map(|_| (time(&squares[..2]), time(&squares)))
-        .unzip();
-    // The fastest run of each kind: other work on the machine only ever
-    // adds time, and it can land on more of one kind's runs than the
-    // other's, which moves a median but not the minimum.
-    let fastest = |runs: &[f64]| runs.iter().copied().fold(f64::INFINITY, f64::min);
-    let (landing, all) = (fastest(&landing), fastest(&all));
-    eprintln!(
-        "EXP {:.2} ms all, {:.2} ms landing",
-        all * 1e3,
-        landing * 1e3
-    );
+    let ratio = typical_ratio((0..15).map(|_| (time(&squares[..2]), time(&squares))));
     assert!(
-        all < 1.25 * landing,
-        "{:.1} ms with the misses, {:.1} ms without",
-        all * 1e3,
-        landing * 1e3
+        ratio < 1.25,
+        "the misses cost {ratio:.2}x the landing curves alone"
     );
 }
+
+/// The median of the second time over the first across `pairs`. Each pair
+/// runs back to back, so other work on the machine slows both of a pair
+/// alike, and a pair it slows unevenly lands at either end of the median.
+fn typical_ratio(pairs: impl Iterator<Item = (f64, f64)>) -> f64 {
+    let mut ratios: Vec<f64> = pairs.map(|(first, second)| second / first).collect();
+    ratios.sort_by(f64::total_cmp);
+    ratios[ratios.len() / 2]
+}
+
 /// The drum of `skipping_curves_laid_past_the_face_costs_little`, its two
 /// half faces on two surfaces of one cylinder whose charts are turned half
 /// a turn apart, the sheet laid on the front and the back split: the two
@@ -965,21 +961,9 @@ fn skipping_curves_laid_past_a_face_on_a_turned_twin_surface_costs_little() {
         assert_eq!(split.pieces.len(), 3, "{:?}", split.missed);
         took
     };
-    let (landing, all): (Vec<f64>, Vec<f64>) = (0..15)
-        .map(|_| (time(&squares[..2]), time(&squares)))
-        .unzip();
-    // The fastest run of each kind, as in the test above.
-    let fastest = |runs: &[f64]| runs.iter().copied().fold(f64::INFINITY, f64::min);
-    let (landing, all) = (fastest(&landing), fastest(&all));
-    eprintln!(
-        "EXP {:.2} ms all, {:.2} ms landing",
-        all * 1e3,
-        landing * 1e3
-    );
+    let ratio = typical_ratio((0..15).map(|_| (time(&squares[..2]), time(&squares))));
     assert!(
-        all < 1.25 * landing,
-        "{:.1} ms with the misses, {:.1} ms without",
-        all * 1e3,
-        landing * 1e3
+        ratio < 1.25,
+        "the misses cost {ratio:.2}x the landing curves alone"
     );
 }
