@@ -4,6 +4,31 @@ Each release is a `## <version>` heading, its topics `### <topic>`, and one
 bullet per change. The start page's What's new shows these, the running
 version first.
 
+## 0.21.0
+
+### Design
+- Lofts and pipes through several sections name each wall after the profile segment that swept it, and their ends start and end. Some loft and rib faces carry new names, so a pick on one in an older file may need picking again.
+- A pipe through a section at a sharp corner of its path is mitred at the corner.
+- Tapered up-to-shape pads, and pads up to a curved face, stop exactly on the faces they reach.
+- A sketch of several regions pads, pockets and sweeps in one step.
+- Ribs are built by the kernel's own rib.
+- Tangent chains are followed by the kernel and run past an imported arc's loose vertex.
+- Surface paths, rails and boundaries join a body's edge and a sketch line that meet within the join tolerance.
+- Project and wrap split faces through the kernel, skipping curves that miss the face.
+- A nearly flat arc builds whole.
+
+### Mesh
+- Scan fits onto round solids keep the points on their caps.
+
+### Measure and inspect
+- Curvature maps read correctly everywhere, poles of a ball included.
+
+### Print layout
+- Each part rests on the largest face it stands steady on, never one it would tip over from, and a layout made again for another bed reuses the rests it found.
+
+### Kernel
+- Built on ogeom 0.23.5.
+
 ## 0.20.0
 
 ### Design
