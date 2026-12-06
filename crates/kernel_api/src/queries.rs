@@ -233,7 +233,7 @@ pub trait KernelQueries: Send + Sync {
     /// against, in the shape's own frame; the answer gives, per point, the
     /// largest and the smallest normal curvature (1/mm): negative where the
     /// face bulges toward that normal, positive where it hollows away.
-    /// `None` where the surface has no normal (a pole, an apex).
+    /// `None` where the surface has no curvature (an apex).
     fn curvature(
         &self,
         _brep: &[u8],
