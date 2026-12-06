@@ -566,14 +566,25 @@ fn dressed(
     try_chain(&chain)
 }
 
+/// The cases whose builds take seconds, run with the heavy tests; each
+/// has a quicker kin in the default suite (the same floor rounded, the
+/// same chain bevelled).
+const SLOW: [&str; 3] = [
+    "lever pocket floor chamfer",
+    "kidney pocket floor chamfer",
+    "tangent chain fillet",
+];
+
+/// Every case but the [`SLOW`] ones.
 #[test]
 fn every_case_comes_to_its_volume() {
-    let wrong = wrong_cases();
+    let wrong = wrong_cases(false);
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-/// Each case that does not come to what it wants, with why.
-fn wrong_cases() -> Vec<String> {
+/// Each case, of the [`SLOW`] ones or the rest, that does not come to
+/// what it wants, with why.
+fn wrong_cases(slow: bool) -> Vec<String> {
     let mut wrong = Vec::new();
     for Case {
         name,
@@ -581,6 +592,8 @@ fn wrong_cases() -> Vec<String> {
         op,
         want,
     } in cases()
+        .into_iter()
+        .filter(|case| SLOW.contains(&case.name) == slow)
     {
         let built = dressed(base, op);
         let verdict = match (&want, built) {
@@ -982,4 +995,18 @@ fn a_padded_step_chamfers_as_the_one_piece_step_does() {
         (padded - whole).abs() < 1e-6 * whole,
         "{padded} against {whole}"
     );
+}
+
+/// What needs a long build, compiled and run only with the `heavy-tests`
+/// feature (`node scripts/test-budget.mjs --heavy`).
+#[cfg(feature = "heavy-tests")]
+mod heavy {
+    use super::*;
+
+    /// The [`SLOW`] cases.
+    #[test]
+    fn every_slow_case_comes_to_its_volume() {
+        let wrong = wrong_cases(true);
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
 }

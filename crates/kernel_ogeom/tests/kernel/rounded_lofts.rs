@@ -222,27 +222,34 @@ fn a_loft_fuses_onto_the_frames_it_touches_or_enters() {
     }
 }
 
-/// A hollow tube made in a body of its own and added to the frames' body
-/// by a Boolean: the frames and the tube, which meet along the frames'
-/// facing faces, as one solid.
-#[test]
-fn a_rounded_tube_body_joins_the_frames_by_a_boolean() {
-    let (doc, frames) = settled(
-        r#"
-        local frames, tube = "BODY", "TUBE"
-        frame(0, 72.5, 5, frames); frame(40, 67.5, 5, frames)
-        local s = pc.sketch.new{body=tube, plane="XY", offset=5}
-        rr(s, 72.5, 3)
-        local c = pc.sketch.new{body=tube, plane="XY", offset=40}; rr(c, 67.5, 3)
-        pc.design.loft{sketch=s, ruled=true, sections={s, c}}
-        local s2 = pc.sketch.new{body=tube, plane="XY", offset=5}; rr(s2, 70, 2)
-        local c2 = pc.sketch.new{body=tube, plane="XY", offset=40}; rr(c2, 65, 2)
-        pc.design.subtractive_loft{sketch=s2, ruled=true, sections={s2, c2}}
-        pc.design.boolean{body=frames, tool_body=tube}
-        "#,
-    );
-    assert!(is_sound(&blob(&doc, frames)));
-    let tube = ruled_volume(72.5, 5.0, 67.5, 40.0, 3.0, 5.0, 40.0)
-        - ruled_volume(70.0, 5.0, 65.0, 40.0, 2.0, 5.0, 40.0);
-    assert_volume(body_volume(&doc, frames), frames_volume() + tube);
+/// What needs a long build, compiled and run only with the `heavy-tests`
+/// feature (`node scripts/test-budget.mjs --heavy`).
+#[cfg(feature = "heavy-tests")]
+mod heavy {
+    use super::*;
+
+    /// A hollow tube made in a body of its own and added to the frames' body
+    /// by a Boolean: the frames and the tube, which meet along the frames'
+    /// facing faces, as one solid.
+    #[test]
+    fn a_rounded_tube_body_joins_the_frames_by_a_boolean() {
+        let (doc, frames) = settled(
+            r#"
+            local frames, tube = "BODY", "TUBE"
+            frame(0, 72.5, 5, frames); frame(40, 67.5, 5, frames)
+            local s = pc.sketch.new{body=tube, plane="XY", offset=5}
+            rr(s, 72.5, 3)
+            local c = pc.sketch.new{body=tube, plane="XY", offset=40}; rr(c, 67.5, 3)
+            pc.design.loft{sketch=s, ruled=true, sections={s, c}}
+            local s2 = pc.sketch.new{body=tube, plane="XY", offset=5}; rr(s2, 70, 2)
+            local c2 = pc.sketch.new{body=tube, plane="XY", offset=40}; rr(c2, 65, 2)
+            pc.design.subtractive_loft{sketch=s2, ruled=true, sections={s2, c2}}
+            pc.design.boolean{body=frames, tool_body=tube}
+            "#,
+        );
+        assert!(is_sound(&blob(&doc, frames)));
+        let tube = ruled_volume(72.5, 5.0, 67.5, 40.0, 3.0, 5.0, 40.0)
+            - ruled_volume(70.0, 5.0, 65.0, 40.0, 2.0, 5.0, 40.0);
+        assert_volume(body_volume(&doc, frames), frames_volume() + tube);
+    }
 }

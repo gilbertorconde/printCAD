@@ -608,28 +608,16 @@ fn a_refused_point_chamfer_offers_the_size_that_fits() {
     at(fits).unwrap_or_else(|e| panic!("{fits} fits: {}", e.message));
 }
 
-/// Two bands overlapping across a thin wall, each edge rounding alone:
-/// the kernel's refusal comes at the fillet's op and names one edge on
-/// each side of the wall, never an upright one, and the largest radius
-/// that fits is half the wall.
-#[test]
-fn a_dress_up_overlapping_across_a_wall_names_both_sides() {
+/// A dress-up of every edge of a 20 x 20 x 2 plate at 1.5 mm, too big
+/// for its 2 mm sides, whose top and bottom bands overlap across that
+/// wall while each edge builds alone: the kernel's refusal comes at the
+/// dress-up's op and names one edge on each side of the wall, never an
+/// upright one, and the largest size that fits is half the wall.
+fn names_both_sides_of_a_wall(dress_up: SolidOp) {
     let plate = box_of(20.0, 20.0, 2.0);
-    let err = try_chain(&[
-        plate,
-        SolidOp::Fillet {
-            radius: 1.5,
-            edges: EdgeSelection::All,
-            follow_tangent: false,
-            corner: Default::default(),
-            distances: None,
-            auto: false,
-            variable: None,
-            overflow: Default::default(),
-        },
-    ])
-    .expect_err("top and bottom bands overlap on the 2 mm sides");
-    assert_eq!(err.op_index, 1, "refused at the fillet");
+    let err =
+        try_chain(&[plate, dress_up]).expect_err("top and bottom bands overlap on the 2 mm sides");
+    assert_eq!(err.op_index, 1, "refused at the dress-up");
     let [a, b] = err.edges.failing.as_slice() else {
         panic!("a pair named: {}", err.message);
     };
@@ -645,8 +633,24 @@ fn a_dress_up_overlapping_across_a_wall_names_both_sides() {
         "one on top, one below: {}",
         err.message
     );
-    let fits = 1.5 * err.edges.fits.expect("a smaller radius fits");
+    let fits = 1.5 * err.edges.fits.expect("a smaller size fits");
     assert!((fits - 1.0).abs() < 0.01, "{fits} mm fits");
+}
+
+/// Two bevels overlapping across a thin wall, each edge bevelling alone:
+/// the refusal names one edge on each side of the wall, never an upright
+/// one, and the largest distance that fits is half the wall
+/// ([`names_both_sides_of_a_wall`]).
+#[test]
+fn a_chamfer_overlapping_across_a_wall_names_both_sides() {
+    names_both_sides_of_a_wall(SolidOp::Chamfer {
+        spec: ChamferSpec::EqualDistance { distance: 1.5 },
+        flip: false,
+        edges: EdgeSelection::All,
+        follow_tangent: false,
+        corner: Default::default(),
+        overflow: Default::default(),
+    });
 }
 
 /// The size limit a preview of `op(small)` on `base` finds.
@@ -4166,6 +4170,24 @@ fn a_tangent_chain_runs_on_through_a_pinch() {
 #[cfg(feature = "heavy-tests")]
 mod heavy {
     use super::*;
+
+    /// Two bands overlapping across a thin wall, each edge rounding alone:
+    /// the kernel's refusal comes at the fillet's op and names one edge on
+    /// each side of the wall, never an upright one, and the largest radius
+    /// that fits is half the wall.
+    #[test]
+    fn a_dress_up_overlapping_across_a_wall_names_both_sides() {
+        names_both_sides_of_a_wall(SolidOp::Fillet {
+            radius: 1.5,
+            edges: EdgeSelection::All,
+            follow_tangent: false,
+            corner: Default::default(),
+            distances: None,
+            auto: false,
+            variable: None,
+            overflow: Default::default(),
+        });
+    }
 
     #[test]
     fn a_refused_fillet_names_its_failing_edge() {
