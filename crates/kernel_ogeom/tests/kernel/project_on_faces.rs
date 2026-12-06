@@ -237,33 +237,6 @@ fn rectangle_slab(mode: ProjectMode) -> f64 {
 }
 
 #[test]
-fn a_projection_marks_only_the_side_facing_the_sketch() {
-    // Facing -X the side's far half carries the rectangle too, carried
-    // back along the plane's normal, and must stay untouched; it is
-    // embossed and debossed. The sides facing +Y and -Y mirror each other
-    // across the seam's plane, one embossed, the other debossed.
-    let (emboss, deboss) = ((ProjectMode::Emboss, 1.0), (ProjectMode::Deboss, -1.0));
-    let cases = [
-        ((-1.0, 0.0), emboss),
-        ((-1.0, 0.0), deboss),
-        ((0.0, 1.0), emboss),
-        ((0.0, -1.0), deboss),
-    ];
-    for ((dx, dy), (mode, sign)) in cases {
-        let (plain, result) = onto_the_side_facing(dx, dy, mode);
-        let result = result.unwrap_or_else(|e| panic!("({dx}, {dy}) {mode:?}: {}", e.message));
-        let (_, sound) = faces_and_soundness(&result);
-        assert!(sound, "({dx}, {dy}) {mode:?} checks sound");
-        let moved = volume(&result) - plain;
-        let expected = sign * rectangle_slab(mode);
-        assert!(
-            (moved - expected).abs() < 0.02 * expected.abs(),
-            "({dx}, {dy}) {mode:?}: {moved} vs {expected}"
-        );
-    }
-}
-
-#[test]
 fn a_projection_across_the_cylinders_seam() {
     // The cylinder's seam runs up its +X side, through the rectangle.
     for mode in [ProjectMode::Emboss, ProjectMode::Deboss] {
@@ -372,26 +345,35 @@ fn a_wrapped_rectangle_keeps_its_width_round_a_cylinder() {
         (area - width * tall).abs() < 1e-3 * width * tall,
         "{area} mm²"
     );
+}
 
-    let plain = std::f64::consts::PI * RADIUS * RADIUS * HEIGHT;
-    let thick = 1.0;
-    for (mode, sign) in [(ProjectMode::Emboss, 1.0), (ProjectMode::Deboss, -1.0)] {
-        let result = wrap_onto(
-            cylinder(),
-            rectangle_facing_minus_y(width, tall, 10.0, 15.0),
-            vec![side()],
-            mode,
-            thick,
-        )
-        .unwrap_or_else(|e| panic!("{mode:?}: {}", e.message));
-        let (_, sound) = faces_and_soundness(&result);
-        assert!(sound, "{mode:?} checks sound");
-        // An emboss's ring sector runs from the radius out, a deboss's in.
-        let expected = width * tall * thick * (1.0 + sign * thick / (2.0 * RADIUS));
-        let moved = sign * (volume(&result) - plain);
+/// An 8 × 8 square with a 2 × 2 hole in its middle, wrapped onto the
+/// cylinder's side: a cylinder unrolls without stretching, so the ring's
+/// face covers the square less the hole and the hole's own face covers the
+/// hole, each spanning its width over the radius.
+#[test]
+fn a_wrapped_ring_keeps_its_hole_on_a_cylinder() {
+    let mut ring = rectangle_facing_minus_y(8.0, 8.0, 10.0, 15.0);
+    let line = |start: [f64; 2], end: [f64; 2]| ProfileSegment::Line { start, end };
+    ring.wires.push(ProfileWire::new(vec![
+        line([-1.0, 9.0], [1.0, 9.0]),
+        line([1.0, 9.0], [1.0, 11.0]),
+        line([1.0, 11.0], [-1.0, 11.0]),
+        line([-1.0, 11.0], [-1.0, 9.0]),
+    ]));
+    let split = wrap_onto(cylinder(), ring, vec![side()], ProjectMode::Split, 0.0)
+        .unwrap_or_else(|e| panic!("{}", e.message));
+    let (_, sound) = faces_and_soundness(&split);
+    assert!(sound, "the wrapped ring checks sound");
+    for (what, at, width, area) in [
+        ("ring", [0.0, -RADIUS, 12.5], 8.0, 60.0),
+        ("hole", [0.0, -RADIUS, 10.0], 2.0, 4.0),
+    ] {
+        let (found, span) = face_at(&split, at);
+        assert!((found - area).abs() < 1e-3 * area, "{what}: {found} mm²");
         assert!(
-            (moved - expected).abs() < 5e-3 * expected,
-            "{mode:?}: {moved} vs {expected}"
+            (span - width / RADIUS).abs() < 1e-3,
+            "{what}: {span} radians"
         );
     }
 }
@@ -629,66 +611,6 @@ fn a_projected_sketch_spans_two_faces() {
         (gained - expected).abs() < 0.01 * expected,
         "{gained} vs {expected}"
     );
-}
-
-/// An 8 × 8 square with a 2 × 2 hole in its middle, wrapped onto the
-/// equator of a ball of radius 20, raised and sunk 1 mm: the ring's area on
-/// the ball, carried in geodesic polar coordinates (each length from the
-/// middle kept, so an area shrinks by `r² / 6R²` on average over it), times
-/// the shell's depth per area.
-#[test]
-fn a_wrapped_ring_on_a_ball_raises_and_sinks_its_area() {
-    let radius: f64 = 20.0;
-    let ball = SolidOp::Primitive {
-        kind: PrimitiveKind::Sphere {
-            radius,
-            angle1_deg: -90.0,
-            angle2_deg: 90.0,
-            angle3_deg: 360.0,
-        },
-        placement: Placement::default(),
-        op: BooleanOp::NewSolid,
-    };
-    let plain = 4.0 / 3.0 * std::f64::consts::PI * radius.powi(3);
-    let mut ring = rectangle_facing_minus_y(8.0, 8.0, 0.0, 30.0);
-    let line = |start: [f64; 2], end: [f64; 2]| ProfileSegment::Line { start, end };
-    ring.wires.push(ProfileWire::new(vec![
-        line([-1.0, -1.0], [1.0, -1.0]),
-        line([1.0, -1.0], [1.0, 1.0]),
-        line([1.0, 1.0], [-1.0, 1.0]),
-        line([-1.0, 1.0], [-1.0, -1.0]),
-    ]));
-    // A square of half side `a` has `r²` averaging `2a² / 3`.
-    let on_ball = |a: f64| (2.0 * a).powi(2) * (1.0 - 2.0 * a * a / 3.0 / (6.0 * radius * radius));
-    let area = on_ball(4.0) - on_ball(1.0);
-    let face = FaceProbe {
-        point: [0.0, -radius, 0.0],
-        normal: [0.0, -1.0, 0.0],
-        name: 0,
-    };
-    for (mode, sign, depth) in [
-        (
-            ProjectMode::Emboss,
-            1.0,
-            (radius + 1.0).powi(3) - radius.powi(3),
-        ),
-        (
-            ProjectMode::Deboss,
-            -1.0,
-            radius.powi(3) - (radius - 1.0).powi(3),
-        ),
-    ] {
-        let wrapped = wrap_onto(ball.clone(), ring.clone(), vec![face], mode, 1.0)
-            .unwrap_or_else(|e| panic!("{mode:?}: {}", e.message));
-        let (_, sound) = faces_and_soundness(&wrapped);
-        assert!(sound, "{mode:?} checks sound");
-        let expected = sign * area * depth / (3.0 * radius * radius);
-        let moved = volume(&wrapped) - plain;
-        assert!(
-            (moved - expected).abs() < 0.01 * expected.abs(),
-            "{mode:?}: {moved} vs {expected}"
-        );
-    }
 }
 
 /// The kernel's split says which closed curve each piece of a cylinder's
@@ -966,4 +888,128 @@ fn skipping_curves_laid_past_a_face_on_a_turned_twin_surface_costs_little() {
         ratio < 1.25,
         "the misses cost {ratio:.2}x the landing curves alone"
     );
+}
+
+/// What needs a long build, compiled and run only with the `heavy-tests`
+/// feature (`node scripts/test-budget.mjs --heavy`).
+#[cfg(feature = "heavy-tests")]
+mod heavy {
+    use super::*;
+
+    #[test]
+    fn a_projection_marks_only_the_side_facing_the_sketch() {
+        // Facing -X the side's far half carries the rectangle too, carried
+        // back along the plane's normal, and must stay untouched; it is
+        // embossed and debossed. The sides facing +Y and -Y mirror each other
+        // across the seam's plane, one embossed, the other debossed.
+        let (emboss, deboss) = ((ProjectMode::Emboss, 1.0), (ProjectMode::Deboss, -1.0));
+        let cases = [
+            ((-1.0, 0.0), emboss),
+            ((-1.0, 0.0), deboss),
+            ((0.0, 1.0), emboss),
+            ((0.0, -1.0), deboss),
+        ];
+        for ((dx, dy), (mode, sign)) in cases {
+            let (plain, result) = onto_the_side_facing(dx, dy, mode);
+            let result = result.unwrap_or_else(|e| panic!("({dx}, {dy}) {mode:?}: {}", e.message));
+            let (_, sound) = faces_and_soundness(&result);
+            assert!(sound, "({dx}, {dy}) {mode:?} checks sound");
+            let moved = volume(&result) - plain;
+            let expected = sign * rectangle_slab(mode);
+            assert!(
+                (moved - expected).abs() < 0.02 * expected.abs(),
+                "({dx}, {dy}) {mode:?}: {moved} vs {expected}"
+            );
+        }
+    }
+
+    /// An 8 × 8 square with a 2 × 2 hole in its middle, wrapped onto the
+    /// equator of a ball of radius 20, raised and sunk 1 mm: the ring's area on
+    /// the ball, carried in geodesic polar coordinates (each length from the
+    /// middle kept, so an area shrinks by `r² / 6R²` on average over it), times
+    /// the shell's depth per area.
+    #[test]
+    fn a_wrapped_ring_on_a_ball_raises_and_sinks_its_area() {
+        let radius: f64 = 20.0;
+        let ball = SolidOp::Primitive {
+            kind: PrimitiveKind::Sphere {
+                radius,
+                angle1_deg: -90.0,
+                angle2_deg: 90.0,
+                angle3_deg: 360.0,
+            },
+            placement: Placement::default(),
+            op: BooleanOp::NewSolid,
+        };
+        let plain = 4.0 / 3.0 * std::f64::consts::PI * radius.powi(3);
+        let mut ring = rectangle_facing_minus_y(8.0, 8.0, 0.0, 30.0);
+        let line = |start: [f64; 2], end: [f64; 2]| ProfileSegment::Line { start, end };
+        ring.wires.push(ProfileWire::new(vec![
+            line([-1.0, -1.0], [1.0, -1.0]),
+            line([1.0, -1.0], [1.0, 1.0]),
+            line([1.0, 1.0], [-1.0, 1.0]),
+            line([-1.0, 1.0], [-1.0, -1.0]),
+        ]));
+        // A square of half side `a` has `r²` averaging `2a² / 3`.
+        let on_ball =
+            |a: f64| (2.0 * a).powi(2) * (1.0 - 2.0 * a * a / 3.0 / (6.0 * radius * radius));
+        let area = on_ball(4.0) - on_ball(1.0);
+        let face = FaceProbe {
+            point: [0.0, -radius, 0.0],
+            normal: [0.0, -1.0, 0.0],
+            name: 0,
+        };
+        for (mode, sign, depth) in [
+            (
+                ProjectMode::Emboss,
+                1.0,
+                (radius + 1.0).powi(3) - radius.powi(3),
+            ),
+            (
+                ProjectMode::Deboss,
+                -1.0,
+                radius.powi(3) - (radius - 1.0).powi(3),
+            ),
+        ] {
+            let wrapped = wrap_onto(ball.clone(), ring.clone(), vec![face], mode, 1.0)
+                .unwrap_or_else(|e| panic!("{mode:?}: {}", e.message));
+            let (_, sound) = faces_and_soundness(&wrapped);
+            assert!(sound, "{mode:?} checks sound");
+            let expected = sign * area * depth / (3.0 * radius * radius);
+            let moved = volume(&wrapped) - plain;
+            assert!(
+                (moved - expected).abs() < 0.01 * expected.abs(),
+                "{mode:?}: {moved} vs {expected}"
+            );
+        }
+    }
+
+    /// The 20 mm rectangle of
+    /// [`a_wrapped_rectangle_keeps_its_width_round_a_cylinder`] raised and
+    /// sunk 1 mm: an emboss's ring sector runs from the radius out, a
+    /// deboss's in.
+    #[test]
+    fn a_wrapped_rectangle_raises_and_sinks_its_width_round_a_cylinder() {
+        let (width, tall) = (20.0, 4.0);
+        let plain = std::f64::consts::PI * RADIUS * RADIUS * HEIGHT;
+        let thick = 1.0;
+        for (mode, sign) in [(ProjectMode::Emboss, 1.0), (ProjectMode::Deboss, -1.0)] {
+            let result = wrap_onto(
+                cylinder(),
+                rectangle_facing_minus_y(width, tall, 10.0, 15.0),
+                vec![side()],
+                mode,
+                thick,
+            )
+            .unwrap_or_else(|e| panic!("{mode:?}: {}", e.message));
+            let (_, sound) = faces_and_soundness(&result);
+            assert!(sound, "{mode:?} checks sound");
+            let expected = width * tall * thick * (1.0 + sign * thick / (2.0 * RADIUS));
+            let moved = sign * (volume(&result) - plain);
+            assert!(
+                (moved - expected).abs() < 5e-3 * expected,
+                "{mode:?}: {moved} vs {expected}"
+            );
+        }
+    }
 }
