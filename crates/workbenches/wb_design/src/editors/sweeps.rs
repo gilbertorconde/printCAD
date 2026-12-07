@@ -2,7 +2,7 @@
 //! turned about, the sections lofted through, the path swept along and
 //! how the profile turns on it.
 
-use bench_api::Select;
+use bench_api::{NoteKind, Select};
 use core_document::{BodyId, FeatureId, WorkbenchRuntimeContext};
 
 use crate::feature::{
@@ -11,6 +11,7 @@ use crate::feature::{
 };
 use crate::form::Form;
 
+use super::extrude::face_profile_row;
 use super::{
     Bounds, CHOICE_WIDTH, Formulas, Kind, bare, choice_shown, coords, deg_drag, edge_pick_row,
     face_pick_row, label_row, mm_drag, mono_value, number_drag, offset_drag, pick, picked_edges,
@@ -35,6 +36,7 @@ pub(super) fn sweep_editor(
             boolean_tolerance: _,
             regions,
             sketch,
+            profile_face,
             angle_deg,
             axis,
             project_axis,
@@ -51,6 +53,7 @@ pub(super) fn sweep_editor(
             boolean_tolerance: _,
             regions,
             sketch,
+            profile_face,
             angle_deg,
             axis,
             project_axis,
@@ -61,7 +64,12 @@ pub(super) fn sweep_editor(
             mode,
             up_to_face,
         } => {
-            changed |= regions_rows(f, ctx, *sketch, regions);
+            changed |= face_profile_row(f, ctx, body, profile_face);
+            if let (Some(sketch), None) = (*sketch, profile_face.as_ref()) {
+                changed |= regions_rows(f, ctx, sketch, regions);
+            }
+            // A face turned in place of a sketch has none of a sketch's axes.
+            let sketch = sketch.filter(|_| profile_face.is_none());
             // Each face the body borrows is a target of its own.
             let targets: Vec<(RevolveMode, String)> =
                 crate::borrow::faces_of_body(ctx.document, body)
@@ -99,7 +107,7 @@ pub(super) fn sweep_editor(
                 }
                 RevolveMode::ToFirst | RevolveMode::ToLast | RevolveMode::UpToBorrowed(_) => {}
             }
-            changed |= revolve_axis_editor(f, ctx, body, *sketch, axis, false);
+            changed |= revolve_axis_editor(f, ctx, body, sketch, axis, false);
             changed |= project_axis_row(f, axis, project_axis);
             if *mode == RevolveMode::Angle {
                 changed |= f.check(midplane, "Midplane", "");
@@ -117,13 +125,16 @@ pub(super) fn sweep_editor(
                 }
             }
             changed |= f.check(reversed, "Reversed", "");
-            changed |= deg_drag(
-                f,
-                fx,
-                start_angle_deg,
-                ("Start angle:", "start_angle"),
-                -360.0..=360.0,
-            );
+            // A face turns from where it lies.
+            if sketch.is_some() {
+                changed |= deg_drag(
+                    f,
+                    fx,
+                    start_angle_deg,
+                    ("Start angle:", "start_angle"),
+                    -360.0..=360.0,
+                );
+            }
         }
         DesignFeature::Loft {
             keep_inside: _,
@@ -184,19 +195,32 @@ pub(super) fn sweep_editor(
                     }
                 }
             }
-            let picked = ctx.selected_face_in(body).map(FacePick::of);
-            f.flow("Add face", false, |f| {
+            // Every flat face picked, in the order picked, that is not a
+            // section already.
+            let picked: Vec<LoftSection> = crate::DesignWorkbench::selected_flat_faces(ctx, body)
+                .into_iter()
+                .map(LoftSection::Face)
+                .filter(|section| !sections.contains(section))
+                .collect();
+            f.flow("Add faces", false, |f| {
                 if use_button(
                     f,
-                    "Use selected face",
-                    picked.is_some(),
-                    "Click a flat face of the solid first, then press this",
-                ) && let Some(pick) = picked
-                {
-                    sections.push(LoftSection::Face(pick));
+                    "Use selected faces",
+                    !picked.is_empty(),
+                    "Click flat faces of the solid (Ctrl adds more), then press this",
+                ) {
+                    sections.extend(picked);
                     changed = true;
                 }
             });
+            if sections.len() < 2 {
+                f.note(
+                    NoteKind::Info,
+                    None,
+                    "A loft needs two sections or more: add a sketch, a datum point or a flat \
+                     face of the solid",
+                );
+            }
             changed |= f.check(ruled, "Ruled (straight transitions)", "");
             changed |= f.check(closed, "Closed (loop back)", "");
             changed |= f.check(subtractive, "Subtractive", "");
@@ -221,7 +245,7 @@ pub(super) fn sweep_editor(
                 ctx,
                 (body, feature_id),
                 spine,
-                profile_face,
+                (*profile, profile_face),
                 (path_edges, path_borrowed, path_curves),
             );
             changed |= pipe_orientation_editor(f, ctx, fx, (body, feature_id), *spine, orientation);
@@ -248,7 +272,7 @@ pub(super) fn sweep_editor(
                 changed = true;
             }
             if let Some(new) = sketch_combo(f, ctx, body, feature_id, None, "Add section:")
-                && new != *profile
+                && Some(new) != *profile
                 && new != *spine
                 && !sections.contains(&new)
             {
@@ -278,6 +302,7 @@ pub(super) fn sweep_editor(
             refine: _,
             boolean_tolerance: _,
             sketch,
+            profile_face,
             axis,
             project_axis,
             mode,
@@ -291,7 +316,9 @@ pub(super) fn sweep_editor(
             growth,
             keep_inside,
         } => {
-            changed |= revolve_axis_editor(f, ctx, body, *sketch, axis, true);
+            changed |= face_profile_row(f, ctx, body, profile_face);
+            let sketch = sketch.filter(|_| profile_face.is_none());
+            changed |= revolve_axis_editor(f, ctx, body, sketch, axis, true);
             changed |= project_axis_row(f, axis, project_axis);
             changed |= pick(f, "Mode", &HelixMode::ALL, mode, |candidate| {
                 candidate.label()
@@ -367,12 +394,15 @@ fn turns_field(f: &mut Form, fx: &mut Formulas, turns: &mut f32) -> bool {
 fn axis_choices(
     ctx: &WorkbenchRuntimeContext,
     body: BodyId,
-    sketch: FeatureId,
+    sketch: Option<FeatureId>,
 ) -> Vec<(RevolveAxis, String)> {
     let mut choices = Vec::new();
-    if let Some(sketch) = ctx.document.feature_values(sketch).and_then(|data| {
-        <sketch_model::SketchFeature as core_document::WorkbenchFeature>::from_json(data).ok()
-    }) {
+    if let Some(sketch) = sketch
+        .and_then(|sketch| ctx.document.feature_values(sketch))
+        .and_then(|data| {
+            <sketch_model::SketchFeature as core_document::WorkbenchFeature>::from_json(data).ok()
+        })
+    {
         let mut n = 0;
         for element in &sketch.sketch.geometry {
             if let sketch_model::sketch::GeometryElement::Line(line) = element {
@@ -401,12 +431,14 @@ fn axis_choices(
 }
 
 /// What a revolution or helix spins about: the sketch's axes, a custom
-/// axis, a line of the sketch, a datum line or a picked edge.
+/// axis, a line of the sketch, a datum line or a picked edge. With no
+/// `sketch` (a face turned in place of one) only those standing apart from
+/// a sketch are offered.
 fn revolve_axis_editor(
     f: &mut Form,
     ctx: &WorkbenchRuntimeContext,
     body: BodyId,
-    sketch: FeatureId,
+    sketch: Option<FeatureId>,
     axis: &mut RevolveAxis,
     helix: bool,
 ) -> bool {
@@ -455,6 +487,9 @@ fn revolve_axis_editor(
         })),
         "Picked edge".to_string(),
     ));
+    if sketch.is_none() {
+        candidates.retain(|(candidate, _)| !candidate.needs_sketch());
+    }
     let at = candidates
         .iter()
         .position(|(candidate, _)| match (&*axis, candidate) {
@@ -468,6 +503,14 @@ fn revolve_axis_editor(
     if let Some(i) = choice_shown(f, "Axis", shown, names, at) {
         *axis = candidates[i].0;
         changed = true;
+    }
+    if sketch.is_none() && axis.needs_sketch() {
+        f.note(
+            NoteKind::Info,
+            None,
+            "A face turns about an edge of the solid, a datum line or one of the body's axes: \
+             click an edge and choose Picked edge, or choose a datum line",
+        );
     }
     if let RevolveAxis::Edge(edge) = axis {
         let mut pick = Some(*edge);
@@ -519,7 +562,7 @@ fn pipe_inputs_editor(
     ctx: &WorkbenchRuntimeContext,
     (body, feature_id): (BodyId, FeatureId),
     spine: &mut FeatureId,
-    profile_face: &mut Option<FacePick>,
+    (profile, profile_face): (Option<FeatureId>, &mut Option<FacePick>),
     (path_edges, path_borrowed, path_curves): (
         &mut Vec<EdgePick>,
         &mut Vec<crate::feature::BorrowedRef>,
@@ -544,7 +587,7 @@ fn pipe_inputs_editor(
             *profile_face = Some(pick);
             changed = true;
         }
-        if profile_face.is_some() && small_button(f, "Use the sketch", "") {
+        if profile_face.is_some() && profile.is_some() && small_button(f, "Use the sketch", "") {
             *profile_face = None;
             changed = true;
         }

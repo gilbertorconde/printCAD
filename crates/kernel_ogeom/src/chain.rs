@@ -807,6 +807,21 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
 
                 combine(&mut model, base.as_ref(), tool, *op, withheld[index]).map_err(&err)?
             }
+            SolidOp::SweepFaceAbout {
+                face,
+                plane,
+                kind,
+                op,
+            } => {
+                let tool =
+                    ops::sweep::build_face_about_tool(&mut model, base.as_ref(), face, plane, kind)
+                        .map_err(&err)?;
+                tool_names = Some(tool_names_fresh(&model, &tool, tag));
+                tool_snapshot = ToolSnapshot::of(solid_op, *op, Some(tool.clone()));
+                keep(&tool, *op);
+
+                combine(&mut model, base.as_ref(), tool, *op, withheld[index]).map_err(&err)?
+            }
             SolidOp::SweepFaceOf {
                 shape,
                 transform,

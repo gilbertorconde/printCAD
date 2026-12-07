@@ -78,6 +78,11 @@ pub fn op_label(op: &SolidOp) -> &'static str {
         },
         SolidOp::RevolveToFaceOf { .. } if subtractive => "Groove",
         SolidOp::RevolveToFaceOf { .. } => "Revolution",
+        SolidOp::SweepFaceAbout { kind, .. } => match kind {
+            SweepKind::Revolve { .. } if subtractive => "Groove",
+            SweepKind::Revolve { .. } => "Revolution",
+            _ => "Helix",
+        },
         SolidOp::SweepFace { .. } | SolidOp::SweepFaceOf { .. } if subtractive => "Pocket",
         SolidOp::SweepFace { .. } | SolidOp::SweepFaceOf { .. } => "Pad",
         SolidOp::Loft { .. } | SolidOp::LoftThrough { .. } => "Loft",

@@ -40,7 +40,16 @@ fn choosing(
             profile_face: None,
             ..
         } => *sketch,
-        DesignFeature::Revolution { sketch, .. } | DesignFeature::Groove { sketch, .. } => *sketch,
+        DesignFeature::Revolution {
+            sketch: Some(sketch),
+            profile_face: None,
+            ..
+        }
+        | DesignFeature::Groove {
+            sketch: Some(sketch),
+            profile_face: None,
+            ..
+        } => *sketch,
         _ => return None,
     };
     if crate::build::sketch_regions(document, sketch).len() < 2 {

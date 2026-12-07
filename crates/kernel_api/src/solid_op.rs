@@ -839,6 +839,16 @@ pub enum SolidOp {
         kind: SweepKind,
         op: BooleanOp,
     },
+    /// Turn a flat face of the running solid about an axis, as a sketch's
+    /// profile on the face's plane turns: `kind` is a `Revolve`, `Helix` or
+    /// `HelixNormal`, its axis given in `plane`'s coordinates, a plane the
+    /// face lies on.
+    SweepFaceAbout {
+        face: FaceProbe,
+        plane: ProfilePlane,
+        kind: SweepKind,
+        op: BooleanOp,
+    },
     /// Extrude a flat face of another shape (native-format `shape`, moved by
     /// `transform` into this body's frame): the face of it at `point`, a
     /// face another body lends this one.
@@ -1574,6 +1584,7 @@ impl SolidOp {
         match self.inner() {
             SolidOp::Sweep { op, .. }
             | SolidOp::SweepFace { op, .. }
+            | SolidOp::SweepFaceAbout { op, .. }
             | SolidOp::SweepFaceOf { op, .. }
             | SolidOp::RevolveToFaceOf { op, .. }
             | SolidOp::Loft { op, .. }

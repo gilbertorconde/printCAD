@@ -39,7 +39,7 @@ pub(crate) use patterns::{
 };
 use patterns::{compose_steps, mat_mul, mat_rotation, mat_translation, normalize, plan_pattern};
 use ribs::rib_op;
-pub(crate) use sweeps::axis_in_sketch;
+pub(crate) use sweeps::{axis_in_sketch, axis_on_plane, face_profile_plane};
 use sweeps::{datum_direction, plan_sweep};
 use threads::thread_ops;
 pub(crate) use threads::{

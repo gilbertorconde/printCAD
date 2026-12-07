@@ -7,15 +7,16 @@ impl DesignFeature {
     /// The sketch this feature consumes, when it is sketch-based.
     pub fn sketch(&self) -> Option<FeatureId> {
         match self {
-            DesignFeature::Pad { sketch, .. } | DesignFeature::Pocket { sketch, .. } => *sketch,
-            DesignFeature::Revolution { sketch, .. }
+            DesignFeature::Pad { sketch, .. }
+            | DesignFeature::Pocket { sketch, .. }
+            | DesignFeature::Revolution { sketch, .. }
             | DesignFeature::Groove { sketch, .. }
-            | DesignFeature::Helix { sketch, .. }
-            | DesignFeature::Hole { sketch, .. }
+            | DesignFeature::Helix { sketch, .. } => *sketch,
+            DesignFeature::Hole { sketch, .. }
             | DesignFeature::Project { sketch, .. }
             | DesignFeature::Rib { sketch, .. }
             | DesignFeature::Text { sketch, .. } => Some(*sketch),
-            DesignFeature::Pipe { profile, .. } => Some(*profile),
+            DesignFeature::Pipe { profile, .. } => *profile,
             _ => None,
         }
     }
@@ -46,7 +47,8 @@ impl DesignFeature {
                 sections,
                 ..
             } => {
-                let mut all = vec![*profile, *spine];
+                let mut all: Vec<FeatureId> = profile.iter().copied().collect();
+                all.push(*spine);
                 all.extend(orientation.path());
                 all.extend(sections.iter().copied());
                 all

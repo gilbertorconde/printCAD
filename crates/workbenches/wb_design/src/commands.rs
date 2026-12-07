@@ -845,14 +845,24 @@ mod tests {
         assert!(s.doc.feature_tree().all_nodes().next().is_none());
     }
 
-    /// A command missing its sketch is told which argument to give, not
-    /// what to select in the window.
+    /// A command missing its profile is told which arguments to give, a
+    /// sketch or a face, not what to select in the window.
     #[test]
     fn a_command_refusal_names_the_argument() {
         let mut s = Session::new();
         let body = s.doc.create_body(None);
-        let err = s.run("design.revolve", json!({"body": body})).unwrap_err();
-        assert!(err.to_string().contains("give `sketch`"), "{err}");
+        for (id, wanted) in [
+            ("design.revolve", "a flat face of the solid as `face_point`"),
+            ("design.pipe", "a flat face of the solid as `face_point`"),
+            ("design.helix", "a flat face of the solid as `face_point`"),
+            (
+                "design.loft",
+                "It needs sections: give `sections`, `sketch`",
+            ),
+        ] {
+            let err = s.run(id, json!({"body": body})).unwrap_err().to_string();
+            assert!(err.contains(wanted), "{id}: {err}");
+        }
     }
 
     /// A loft's sketch is its first section: given with more sections it
@@ -892,8 +902,6 @@ mod tests {
             json!([0.0, 0.0, 40.0])
         );
         assert_eq!(fields["Loft"]["sections"].as_array().map(Vec::len), Some(2));
-        let err = s.run("design.loft", json!({"body": body})).unwrap_err();
-        assert!(err.to_string().contains("give `sketch`"), "{err}");
     }
 
     /// A kind that takes values, given by its name alone, is refused with
@@ -937,7 +945,8 @@ mod tests {
         let id = datum.0.to_string();
         let mut revolve = DesignFeature::Revolution {
             regions: Vec::new(),
-            sketch: FeatureId::new(),
+            sketch: Some(FeatureId::new()),
+            profile_face: None,
             angle_deg: 360.0,
             axis: crate::feature::RevolveAxis::default(),
             project_axis: false,

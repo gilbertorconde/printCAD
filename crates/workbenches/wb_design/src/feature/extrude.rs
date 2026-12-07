@@ -51,6 +51,20 @@ impl RevolveAxis {
             RevolveAxis::SketchNormal => "Sketch normal",
         }
     }
+
+    /// Whether the axis is the sketch's own (its axes, a line of it, one
+    /// given in its coordinates or its normal), which a face turned in
+    /// place of a sketch does not have.
+    pub fn needs_sketch(&self) -> bool {
+        matches!(
+            self,
+            RevolveAxis::SketchY
+                | RevolveAxis::SketchX
+                | RevolveAxis::Custom { .. }
+                | RevolveAxis::SketchLine(_)
+                | RevolveAxis::SketchNormal
+        )
+    }
 }
 
 /// Where a revolution or groove stops turning.

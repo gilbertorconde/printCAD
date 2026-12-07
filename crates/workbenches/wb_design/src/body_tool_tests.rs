@@ -98,11 +98,12 @@ fn a_picked_flat_face_is_the_plane_a_new_mirror_starts_with() {
     assert_eq!(mirror_with(Some(round)), MirrorPlane::YZ);
 }
 
-/// Pad and Pocket take a flat face of the solid as their profile: with
-/// one picked they are there to click, with a curved one or nothing
+/// Pad, Pocket and the sweeps (Revolution, Groove, Loft, Pipe, Helix and
+/// their cutting kinds) take a flat face of the solid as their profile:
+/// with one picked they are there to click, with a curved one or nothing
 /// they are not, and the pad made has the face for its profile.
 #[test]
-fn a_picked_flat_face_is_a_pad_s_or_pocket_s_profile() {
+fn a_picked_flat_face_is_a_profile_for_every_tool_that_takes_one() {
     let mut wb = DesignWorkbench::default();
     let mut doc = Document::new("t");
     let body = doc.create_body(None);
@@ -124,21 +125,27 @@ fn a_picked_flat_face_is_a_pad_s_or_pocket_s_profile() {
     };
     let mut ctx = core_document::testing::ctx(&mut doc);
     ctx.selected_body_id = Some(body.0);
-    let tools = |wb: &DesignWorkbench, ctx: &WorkbenchRuntimeContext| {
-        (
-            wb.is_tool_enabled("design.pad", ctx),
-            wb.is_tool_enabled("design.pocket", ctx),
-        )
+    const TAKING_A_FACE: [&str; 10] = [
+        "design.pad",
+        "design.pocket",
+        "design.revolve",
+        "design.groove",
+        "design.loft",
+        "design.subtractive_loft",
+        "design.pipe",
+        "design.subtractive_pipe",
+        "design.helix",
+        "design.subtractive_helix",
+    ];
+    let enabled = |wb: &DesignWorkbench, ctx: &WorkbenchRuntimeContext| {
+        TAKING_A_FACE.map(|tool| (tool, wb.is_tool_enabled(tool, ctx)))
     };
-    assert_eq!(tools(&wb, &ctx), (false, false), "nothing picked");
+    let all = |on: bool| TAKING_A_FACE.map(|tool| (tool, on));
+    assert_eq!(enabled(&wb, &ctx), all(false), "nothing picked");
     ctx.selected_face = Some(top(Some(round)));
-    assert_eq!(
-        tools(&wb, &ctx),
-        (false, false),
-        "a curved face has no plane"
-    );
+    assert_eq!(enabled(&wb, &ctx), all(false), "a curved face has no plane");
     ctx.selected_face = Some(top(Some(flat)));
-    assert_eq!(tools(&wb, &ctx), (true, true), "a flat face is a profile");
+    assert_eq!(enabled(&wb, &ctx), all(true), "a flat face is a profile");
 
     wb.on_input(
         &WorkbenchInputEvent::ToolActivated,

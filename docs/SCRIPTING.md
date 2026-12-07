@@ -3851,7 +3851,7 @@ assert(pc.doc.feature{id = gear}.fields.generator == nil, "a plain sketch")
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.pad")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -3888,7 +3888,7 @@ assert(math.abs(m.min[1]) < 1e-6 and math.abs(m.max[1] - 10) < 1e-6)
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.pocket")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -3924,7 +3924,7 @@ assert(#pc.doc.faces{body = body} == 10, "six faces and four walls")
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.revolve")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -3935,7 +3935,8 @@ Notes:
 - It turns the sketch about the sketch's own y axis through its origin (`axis = "SketchY"`; on an XZ sketch that is the world's Z), 360 degrees when `angle_deg` is left out; `axis = "SketchX"` or `axis = {Custom = {origin = {x, y}, dir = {x, y}}}` in sketch coordinates turn it about another.
 - A profile that touches the axis makes a solid of revolution; one that crosses it fails at `pc.doc.rebuild()` (the profile sits on the axis).
 - An edge, datum line or body axis taken as the axis must run along the sketch plane; with `project_axis = true` one tilted to it turns about its shadow on the plane, and only one square to it is refused. Groove and helix take it too.
-- It is refused without a sketch.
+- With no sketch, `face_point` and `face_normal` name a flat face of the solid to turn instead (`profile_face`). A face has no sketch axes: its `axis` is an edge, `{Edge = {point = {x, y, z}, direction = {x, y, z}}}` in the body's own frame, a datum line `{Datum = id}` or a body axis, and its build fails, saying what to pick, until it has one. It turns from where it lies: `start_angle_deg` is for a sketch. Groove and helix take a face the same way.
+- It is refused with neither a sketch nor a face.
 
 See also `pc.doc.rebuild`, `pc.design.set`, `pc.design.groove`, `pc.design.helix`.
 
@@ -3957,7 +3958,7 @@ assert(math.abs(volume - math.pi * (15 ^ 2 - 10 ^ 2) * 20) < 1e-3, volume)
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.groove")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -3991,7 +3992,7 @@ assert(math.abs(volume - (math.pi * 100 * 20 - math.pi * (100 - 64) * 4)) < 1e-3
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.loft")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -3999,7 +4000,7 @@ assert(math.abs(volume - (math.pi * 100 * 20 - math.pi * (100 - 64) * 4)) < 1e-3
 Notes:
 
 - It makes the feature and builds nothing: a feature that cannot build is told by `pc.doc.rebuild()`, in the list it returns, and its body stays the solid before it. A misspelt field is refused here, naming the fields the feature has.
-- `sections = {a, b, ...}` lists the sections in order: sketch ids, or flat faces of the body's solid, each `{point = {x, y, z}, normal = {x, y, z}}` in the body's own frame, mixed as needed. Given only `sketch`, the loft has that one section and fails at `pc.doc.rebuild()` (a loft needs at least two sections); given `sketch` and `sections`, the sketch goes first.
+- `sections = {a, b, ...}` lists the sections in order: sketch ids, or flat faces of the body's solid, each `{point = {x, y, z}, normal = {x, y, z}}` in the body's own frame, mixed as needed. Given only `sketch`, the loft has that one section and fails at `pc.doc.rebuild()` (a loft needs at least two sections); given `sketch` and `sections`, the sketch goes first. The toolbar's Loft with no sketch selected takes every flat face picked in the view as a section, in the order picked, after the selected sketch when there is one.
 - It goes in the first sketch's body; with faces only, it needs `body` (or a selected body). Later sketches may be of other bodies. A sketch of a single point as the first or last section closes the loft to a tip.
 - `ruled = true` joins the sections with straight walls; else the walls run smoothly through them. `closed = true` loops back to the first.
 
@@ -4026,7 +4027,7 @@ assert(#pc.doc.faces{body = body} == 6)
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.subtractive_loft")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -4034,7 +4035,7 @@ assert(#pc.doc.faces{body = body} == 6)
 Notes:
 
 - It makes the feature and builds nothing: a feature that cannot build is told by `pc.doc.rebuild()`, in the list it returns, and its body stays the solid before it. A misspelt field is refused here, naming the fields the feature has.
-- `sections = {a, b, ...}` lists the sections in order: sketch ids, or flat faces of the body's solid, each `{point = {x, y, z}, normal = {x, y, z}}` in the body's own frame, mixed as needed. Given only `sketch`, the loft has that one section and fails at `pc.doc.rebuild()` (a loft needs at least two sections); given `sketch` and `sections`, the sketch goes first.
+- `sections = {a, b, ...}` lists the sections in order: sketch ids, or flat faces of the body's solid, each `{point = {x, y, z}, normal = {x, y, z}}` in the body's own frame, mixed as needed. Given only `sketch`, the loft has that one section and fails at `pc.doc.rebuild()` (a loft needs at least two sections); given `sketch` and `sections`, the sketch goes first. The toolbar's Loft with no sketch selected takes every flat face picked in the view as a section, in the order picked, after the selected sketch when there is one.
 - It goes in the first sketch's body; with faces only, it needs `body` (or a selected body). Later sketches may be of other bodies. A sketch of a single point as the first or last section closes the loft to a tip.
 - `ruled = true` joins the sections with straight walls; else the walls run smoothly through them. `closed = true` loops back to the first.
 - It is refused in a body with no solid feature yet.
@@ -4063,7 +4064,7 @@ assert(math.abs(volume - (4000 - math.pi * 25 * 6 / 3)) < 1e-3, volume)
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.pipe")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -4071,10 +4072,10 @@ assert(math.abs(volume - (4000 - math.pi * 25 * 6 / 3)) < 1e-3, volume)
 Notes:
 
 - It makes the feature and builds nothing: a feature that cannot build is told by `pc.doc.rebuild()`, in the list it returns, and its body stays the solid before it. A misspelt field is refused here, naming the fields the feature has.
-- `sketch` is the profile. The path is `spine`, a sketch id; left out, it is the latest other sketch of the profile's body. The profile sits at either end of the path, and the pipe runs from there.
+- `sketch` is the profile; with no sketch, `face_point` and `face_normal` name a flat face of the solid to sweep instead (`profile_face`). The path is `spine`, a sketch id; left out, it is the latest other sketch of the profile's body (the body's latest sketch, for a face). `path_edges`, edges of the solid each `{point = {x, y, z}, direction = {x, y, z}}`, run it along them instead. The profile sits at either end of the path, and the pipe runs from there.
 - `spine` may be a sketch of any body. Left out, it is refused when the profile's body has no other sketch.
 - A path's sharp corners are mitred (`corner = "Transformed"`); `orientation` sets how the profile turns along it.
-- `path_curves`, ids of the path sketch's curves, makes the path of those alone, one chain; left out, the path is every curve the sketch draws. The toolbar's Pipe with curves of a sketch picked in the view takes that sketch's picked curves as the path and the body's latest other sketch as the profile.
+- `path_curves`, ids of the path sketch's curves, makes the path of those alone, one chain; left out, the path is every curve the sketch draws. The toolbar's Pipe with curves of a sketch picked in the view takes that sketch's picked curves as the path, and as the profile a flat face of the solid picked with them, else the body's latest other sketch.
 
 See also `pc.doc.rebuild`, `pc.design.set`, `pc.design.subtractive_pipe`, `pc.sketch.polyline`.
 
@@ -4099,7 +4100,7 @@ assert(math.abs(volume - math.pi * 4 * 35) < 1e-3, volume)
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.subtractive_pipe")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -4107,10 +4108,10 @@ assert(math.abs(volume - math.pi * 4 * 35) < 1e-3, volume)
 Notes:
 
 - It makes the feature and builds nothing: a feature that cannot build is told by `pc.doc.rebuild()`, in the list it returns, and its body stays the solid before it. A misspelt field is refused here, naming the fields the feature has.
-- `sketch` is the profile. The path is `spine`, a sketch id; left out, it is the latest other sketch of the profile's body. The profile sits at either end of the path, and the pipe runs from there.
+- `sketch` is the profile; with no sketch, `face_point` and `face_normal` name a flat face of the solid to sweep instead (`profile_face`). The path is `spine`, a sketch id; left out, it is the latest other sketch of the profile's body (the body's latest sketch, for a face). `path_edges`, edges of the solid each `{point = {x, y, z}, direction = {x, y, z}}`, run it along them instead. The profile sits at either end of the path, and the pipe runs from there.
 - `spine` may be a sketch of any body. Left out, it is refused when the profile's body has no other sketch.
 - A path's sharp corners are mitred (`corner = "Transformed"`); `orientation` sets how the profile turns along it.
-- `path_curves`, ids of the path sketch's curves, makes the path of those alone, one chain; left out, the path is every curve the sketch draws. The toolbar's Pipe with curves of a sketch picked in the view takes that sketch's picked curves as the path and the body's latest other sketch as the profile.
+- `path_curves`, ids of the path sketch's curves, makes the path of those alone, one chain; left out, the path is every curve the sketch draws. The toolbar's Pipe with curves of a sketch picked in the view takes that sketch's picked curves as the path, and as the profile a flat face of the solid picked with them, else the body's latest other sketch.
 - It is refused in a body with no solid feature yet.
 
 See also `pc.doc.rebuild`, `pc.design.set`, `pc.design.pipe`.
@@ -4137,7 +4138,7 @@ assert(math.abs(volume - (2000 - math.pi * 4 * 20 / 2)) < 1e-3, volume)
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.helix")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -4145,7 +4146,7 @@ assert(math.abs(volume - (2000 - math.pi * 4 * 20 / 2)) < 1e-3, volume)
 Notes:
 
 - It makes the feature and builds nothing: a feature that cannot build is told by `pc.doc.rebuild()`, in the list it returns, and its body stays the solid before it. A misspelt field is refused here, naming the fields the feature has.
-- It sweeps the sketch along a helix about the sketch's y axis through its origin (`axis`, as `design.revolve` takes it). `mode` says which two of `pitch`, `height` and `turns` count: PitchHeight (the default: 5 mm pitch, 20 mm high; `turns` is then ignored), PitchTurns, HeightTurns, or HeightTurnsGrowth with `growth` per turn.
+- It sweeps the sketch along a helix about the sketch's y axis through its origin (`axis`, as `design.revolve` takes it), or a flat face of the solid named by `face_point` and `face_normal`, which turns about an edge, a datum line or a body axis as a revolution's face does. `mode` says which two of `pitch`, `height` and `turns` count: PitchHeight (the default: 5 mm pitch, 20 mm high; `turns` is then ignored), PitchTurns, HeightTurns, or HeightTurnsGrowth with `growth` per turn.
 - `left_handed`, `cone_angle_deg` and `reversed` are fields too.
 
 See also `pc.doc.rebuild`, `pc.design.set`, `pc.design.subtractive_helix`, `pc.design.revolve`.
@@ -4168,7 +4169,7 @@ assert(math.abs(volume - 4 * 2 * math.pi * 10 / 4) < 1e-3, volume)
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.subtractive_helix")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -4176,7 +4177,7 @@ assert(math.abs(volume - 4 * 2 * math.pi * 10 / 4) < 1e-3, volume)
 Notes:
 
 - It makes the feature and builds nothing: a feature that cannot build is told by `pc.doc.rebuild()`, in the list it returns, and its body stays the solid before it. A misspelt field is refused here, naming the fields the feature has.
-- It sweeps the sketch along a helix about the sketch's y axis through its origin (`axis`, as `design.revolve` takes it). `mode` says which two of `pitch`, `height` and `turns` count: PitchHeight (the default: 5 mm pitch, 20 mm high; `turns` is then ignored), PitchTurns, HeightTurns, or HeightTurnsGrowth with `growth` per turn.
+- It sweeps the sketch along a helix about the sketch's y axis through its origin (`axis`, as `design.revolve` takes it), or a flat face of the solid named by `face_point` and `face_normal`, which turns about an edge, a datum line or a body axis as a revolution's face does. `mode` says which two of `pitch`, `height` and `turns` count: PitchHeight (the default: 5 mm pitch, 20 mm high; `turns` is then ignored), PitchTurns, HeightTurns, or HeightTurnsGrowth with `growth` per turn.
 - `left_handed`, `cone_angle_deg` and `reversed` are fields too.
 - It is refused in a body with no solid feature yet. `keep_inside = true` keeps what the sweep shares with the body instead of cutting it.
 
@@ -4204,7 +4205,7 @@ assert(math.abs(volume - (math.pi * 100 * 10 - cut)) < 1e-2, volume)
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - `variant` (string, optional): box (the default), cylinder, sphere, cone, torus, ellipsoid, prism, wedge or tube
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.primitive")` list every one, with its kind, default and forms
@@ -4238,7 +4239,7 @@ assert(math.abs(m.max[3] - 11) < 1e-6, "the post stands on the box")
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - `variant` (string, optional): box (the default), cylinder, sphere, cone, torus, ellipsoid, prism, wedge or tube
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.subtractive_primitive")` list every one, with its kind, default and forms
@@ -4273,7 +4274,7 @@ assert(math.abs(volume - (1000 - math.pi * 9 * 10)) < 1e-3, volume)
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.hole")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -4312,7 +4313,7 @@ assert(math.abs(volume - (30 * 20 * 6 - bore * 3.3 - hex * 2.7)) < 1e-3, volume)
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.thread")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -4349,7 +4350,7 @@ assert(cut > ring * 0.3 and cut < ring * 0.7, cut)
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.rib")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -4388,7 +4389,7 @@ assert(math.abs(web - 16 * 10 * 2) < 1e-3, web)
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.fillet")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -4428,7 +4429,7 @@ assert(math.abs(volume - want) < 0.01, volume)
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.chamfer")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -4466,7 +4467,7 @@ assert(math.abs(volume - (12000 - taken)) < 0.01, volume)
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.draft")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -4502,7 +4503,7 @@ assert(math.abs(m.volume - (2000 + lean * 10 / 2 * 10)) < 1e-3, m.volume)
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.thickness")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -4534,7 +4535,7 @@ assert(math.abs(volume - (2000 - 18 * 8 * 9)) < 1e-3, volume)
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.delete_faces")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -4568,7 +4569,7 @@ assert(#pc.doc.faces{body = body} == 6)
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.offset_faces")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -4604,7 +4605,7 @@ assert(math.abs(volume - (1000 - math.pi * 9 * 5)) < 1e-3, volume)
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.scale_body")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -4638,7 +4639,7 @@ assert(math.abs(m.max[1] - 30) < 1e-6 and math.abs(m.max[2] - 10) < 1e-6)
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.offset_solid")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -4675,7 +4676,7 @@ assert(math.abs(x - 8) < 1e-6 and math.abs(pc.doc.measure{body = body}.volume - 
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.move_faces")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -4709,7 +4710,7 @@ assert(math.abs(m.max[3] - (10 + 10 * math.tan(math.rad(10)))) < 1e-4, m.max[3])
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.project")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -4748,7 +4749,7 @@ assert(math.abs(volume - (math.pi * 100 * 20 + added)) < 0.1 * added, volume)
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.text")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -4780,7 +4781,7 @@ assert(m.volume > 40 * 20 * 10, "material added")
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.mirror")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -4816,7 +4817,7 @@ assert(math.abs(volume - (1000 + 2 * 36)) < 1e-6, volume)
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.linear_pattern")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -4864,7 +4865,7 @@ assert(math.abs(volume - (30 * 10 - 2 * math.pi * 4) * 4) < 1e-3, volume)
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.polar_pattern")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -4901,7 +4902,7 @@ assert(math.abs(volume - (math.pi * 400 - 6 * math.pi * 4) * 3) < 1e-3, volume)
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.circular_pattern")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -4944,7 +4945,7 @@ assert(math.abs(volume - (math.pi * 900 - 12 * math.pi * 4) * 3) < 1e-3, volume)
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.point_pattern")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -4985,7 +4986,7 @@ assert(math.abs(volume - (1200 - 4 * math.pi * 2.25) * 4) < 1e-3, volume)
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.path_pattern")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -5031,7 +5032,7 @@ assert(math.abs(volume - (6400 - 5 * math.pi * 4) * 4) < 1e-3, volume)
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.fill_pattern")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -5071,7 +5072,7 @@ assert(math.abs(volume - (1200 - 18 * math.pi * 2.25) * 4) < 1e-3, volume)
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.scaled")` list every one, with its kind, default and forms
 - Returns the feature's id
@@ -5109,7 +5110,7 @@ assert(math.abs(m.volume - 9625) < 1e-3, m.volume)
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
 - `name` (string, optional): Its name in the tree
-- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a pocket, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
 - `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
 - Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.boolean")` list every one, with its kind, default and forms
 - Returns the feature's id

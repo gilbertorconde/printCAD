@@ -406,9 +406,10 @@ pub(super) fn table(t: &mut CommandTable<DesignWorkbench>) {
                 "face_point",
                 ParamKind::List,
                 "A face it takes as the viewport's picked face (a thickness's \
-                 opening, a draft's neutral plane, a mirror's plane, the profile of a pad or a \
-                 pocket, a thread's round face, or a hole's place, given no sketch): a point of \
-                 it, {x, y, z}, in the body's own frame",
+                 opening, a draft's neutral plane, a mirror's plane, the profile of a pad, \
+                 pocket, revolution, groove, pipe or helix or a loft's section, a thread's \
+                 round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in \
+                 the body's own frame",
             )
             .optional(
                 "face_normal",

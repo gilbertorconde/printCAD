@@ -174,10 +174,9 @@ Tools are enabled only when their input exists:
 | Tools | Need |
 | --- | --- |
 | New sketch, primitives, datums | A body |
-| Pad | A sketch, or a flat face of the solid |
-| Revolution, loft, pipe, helix | A sketch |
-| Pocket | A solid, and a sketch or a flat face of it |
-| Groove, hole | A sketch and an existing solid |
+| Pad, revolution, loft, pipe, helix | A sketch, or a flat face of the solid |
+| Pocket, groove, cutting loft, pipe or helix | A solid, and a sketch or a flat face of it |
+| Hole | A sketch and an existing solid |
 | Fillet, chamfer, draft, thickness, face tools, patterns, booleans | A solid |
 
 A Design feature added to a surface body, or to an imported body that cannot
@@ -346,12 +345,34 @@ path sketch's curves as checks, every one ticked while the pipe takes the
 whole sketch, and the feature's `path_curves` field holds the ones it
 takes.
 
+**Faces in place of a sketch.** With no sketch selected in the tree, flat
+faces of the solid clicked in the view are what a sweep takes:
+
+- A **loft** takes every flat face picked (Ctrl adds more) as a section,
+  in the order picked. With a sketch selected too, the sketch is the first
+  section and the faces follow. Its task's **Use selected faces** adds the
+  faces picked since, and it says what to add while it has fewer than two
+  sections.
+- A **pipe** sweeps the picked face along the body's latest sketch, or
+  along the curves picked on a sketch. Its task's **Use selected face**
+  takes another face, and **Use selected edges** runs it along edges of the
+  solid instead.
+- A **revolution**, **groove** or **helix** turns the picked face about an
+  edge of the solid picked with it (Ctrl+click), or a datum line selected
+  in the tree. Its axis list offers only those, the body's axes and
+  borrowed edges, since a face has no sketch axes; with none chosen, the
+  task and the feature's error say to pick one. A face turns from where it
+  lies, so it has no start angle.
+
+The property panel's **Profile** swaps a face for a sketch and back, as it
+does for a pad.
+
 **Where it starts.** A pad, pocket or hole starts on its sketch's plane.
 Its **Start at** list moves the start to a datum plane of the body, the
 plane of another of its sketches, or **Selected face** (a flat face
 clicked in the view first). **Start offset** moves it on from there,
 either side of zero. A revolution's or groove's **Start angle** turns
-where it starts about its axis.
+where its sketch starts about its axis.
 
 **Primitives.** The additive and subtractive primitives (the toolbar's
 Primitive lists) are a box, cylinder, sphere, cone, torus, ellipsoid,

@@ -14,7 +14,8 @@ fn revolution_and_groove_map_to_revolve_kind() {
             regions: Vec::new(),
             refine: false,
             boolean_tolerance: None,
-            sketch: sketch_id,
+            sketch: Some(sketch_id),
+            profile_face: None,
             angle_deg: 270.0,
             axis: RevolveAxis::SketchY,
             project_axis: false,
@@ -35,7 +36,8 @@ fn revolution_and_groove_map_to_revolve_kind() {
             keep_inside: false,
             refine: false,
             boolean_tolerance: None,
-            sketch: sketch_id,
+            sketch: Some(sketch_id),
+            profile_face: None,
             angle_deg: 90.0,
             axis: RevolveAxis::SketchX,
             project_axis: false,
@@ -180,7 +182,8 @@ fn a_revolution_takes_its_end_mode() {
             regions: Vec::new(),
             refine: false,
             boolean_tolerance: None,
-            sketch,
+            sketch: Some(sketch),
+            profile_face: None,
             angle_deg: 360.0,
             axis: RevolveAxis::SketchY,
             project_axis: false,
@@ -318,7 +321,8 @@ fn helix(sketch: FeatureId, mode: HelixMode, height: f32, growth: f32) -> Design
     DesignFeature::Helix {
         refine: false,
         boolean_tolerance: None,
-        sketch,
+        sketch: Some(sketch),
+        profile_face: None,
         axis: RevolveAxis::SketchY,
         project_axis: false,
         mode,
@@ -419,7 +423,7 @@ fn a_subtractive_helix_kept_inside_keeps_the_common() {
         ..
     } = &mut cut
     {
-        *sketch = sketch_id;
+        *sketch = Some(sketch_id);
         *subtractive = false;
     }
     add(&mut doc, body, cut, "Helix");
@@ -441,7 +445,7 @@ fn a_pipe_hands_its_orientation_corners_and_sections_to_the_kernel() {
         profile_face: None,
         refine: false,
         boolean_tolerance: None,
-        profile,
+        profile: Some(profile),
         spine,
         orientation,
         corner: PipeCorner::Round,

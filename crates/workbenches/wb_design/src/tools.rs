@@ -97,6 +97,45 @@ impl DesignWorkbench {
             }
         };
 
+        // With no sketch chosen, a flat face picked on the solid is the
+        // profile of a revolution, groove, pipe or helix.
+        let swept_profile = || -> Result<(Option<FeatureId>, Option<FacePick>), String> {
+            if sketch.is_some() {
+                return Ok((sketch, None));
+            }
+            match Self::selected_profile_face(ctx, body) {
+                Some(face) if has_solid => Ok((None, Some(face))),
+                _ => Err(given.say(
+                    "Select a sketch in the tree, or click a flat face of the solid, first",
+                    "It needs a profile: give `sketch`, or a flat face of the solid as \
+                     `face_point` with `face_normal`",
+                )),
+            }
+        };
+        // What a face turns about: an edge picked on the solid, else a
+        // datum line selected in the tree. A script gives it as `axis`.
+        let face_axis = || -> RevolveAxis {
+            if given.scripted {
+                return RevolveAxis::default();
+            }
+            if let Some(edge) = ctx.selected_edges_in(body).first() {
+                return RevolveAxis::Edge(EdgePick::of(edge));
+            }
+            ctx.active_document_object
+                .filter(|id| {
+                    core_document::datums_of_body(ctx.document, body)
+                        .iter()
+                        .any(|(datum, _, d)| {
+                            datum == id && matches!(d.shape, core_document::DatumShape::Line { .. })
+                        })
+                })
+                .map_or_else(RevolveAxis::default, RevolveAxis::Datum)
+        };
+        let turn_axis = |sketch: Option<FeatureId>| match sketch {
+            Some(_) => picked_axis(sketch),
+            None => face_axis(),
+        };
+
         let feature = match tool {
             "design.pad" => {
                 let (sketch, profile_face, profile_borrowed) = extrude_profile()?;
@@ -159,35 +198,41 @@ impl DesignWorkbench {
                     "Pocket",
                 )
             }
-            "design.revolve" => (
-                DesignFeature::Revolution {
-                    regions: picked_regions(sketch),
-                    refine: false,
-                    boolean_tolerance: None,
-                    sketch: need_sketch(sketch)?,
-                    angle_deg: 360.0,
-                    axis: picked_axis(sketch),
-                    project_axis: false,
-                    reversed: false,
-                    midplane: false,
-                    second_angle_deg: None,
-                    start_angle_deg: 0.0,
-                    mode: RevolveMode::Angle,
-                    up_to_face: None,
-                },
-                "Revolution",
-            ),
+            "design.revolve" => {
+                let (sketch, profile_face) = swept_profile()?;
+                (
+                    DesignFeature::Revolution {
+                        regions: picked_regions(sketch),
+                        refine: false,
+                        boolean_tolerance: None,
+                        sketch,
+                        profile_face,
+                        angle_deg: 360.0,
+                        axis: turn_axis(sketch),
+                        project_axis: false,
+                        reversed: false,
+                        midplane: false,
+                        second_angle_deg: None,
+                        start_angle_deg: 0.0,
+                        mode: RevolveMode::Angle,
+                        up_to_face: None,
+                    },
+                    "Revolution",
+                )
+            }
             "design.groove" => {
                 need_material(has_solid)?;
+                let (sketch, profile_face) = swept_profile()?;
                 (
                     DesignFeature::Groove {
                         regions: picked_regions(sketch),
                         keep_inside: false,
                         refine: false,
                         boolean_tolerance: None,
-                        sketch: need_sketch(sketch)?,
+                        sketch,
+                        profile_face,
                         angle_deg: 360.0,
-                        axis: picked_axis(sketch),
+                        axis: turn_axis(sketch),
                         project_axis: false,
                         reversed: false,
                         midplane: false,
@@ -204,11 +249,31 @@ impl DesignWorkbench {
                 if subtractive {
                     need_material(has_solid)?;
                 }
-                // Sections given whole (faces, say) need no sketch first.
-                let sections = match sketch {
-                    None if given.sections => Vec::new(),
-                    _ => vec![crate::feature::LoftSection::Feature(need_sketch(sketch)?)],
+                // The selected sketch first, then each flat face picked on
+                // the solid in the order picked. Sections given whole need
+                // neither.
+                let faces: Vec<FacePick> = if given.scripted {
+                    Self::selected_profile_face(ctx, body).into_iter().collect()
+                } else {
+                    Self::selected_flat_faces(ctx, body)
                 };
+                let sections: Vec<crate::feature::LoftSection> = if given.sections {
+                    Vec::new()
+                } else {
+                    sketch
+                        .map(crate::feature::LoftSection::Feature)
+                        .into_iter()
+                        .chain(faces.into_iter().map(crate::feature::LoftSection::Face))
+                        .collect()
+                };
+                if sections.is_empty() && !given.sections {
+                    return Err(given.say(
+                        "Select a sketch in the tree, or click flat faces of the solid (Ctrl \
+                         adds more), first",
+                        "It needs sections: give `sections`, `sketch`, or a flat face of the \
+                         solid as `face_point` with `face_normal`",
+                    ));
+                }
                 (
                     DesignFeature::Loft {
                         keep_inside: false,
@@ -229,48 +294,56 @@ impl DesignWorkbench {
                 }
                 // The latest sketch of the body other than `not`: a pipe
                 // along its own profile builds nothing.
-                let other_sketch = |not: FeatureId| {
+                let other_sketch = |not: Option<FeatureId>| {
                     ctx.document
                         .feature_tree()
                         .all_nodes()
                         .filter(|(id, n)| {
                             n.workbench_id.as_str() == sketch_model::KIND
                                 && n.body == Some(body)
-                                && **id != not
+                                && Some(**id) != not
                         })
                         .max_by_key(|(_, n)| n.seq)
                         .map(|(id, _)| *id)
                 };
                 // Curves picked on the selected sketch are the path, and
-                // the profile is the body's latest other sketch.
+                // the profile is a flat face picked on the solid, else the
+                // body's latest other sketch.
                 let path_curves = match (sketch, given.spine) {
                     (Some(s), None) => region_pick::picked_curves(ctx, s),
                     _ => Vec::new(),
                 };
-                let (profile, spine) = if let Some(path) =
+                let picked_face = Self::selected_profile_face(ctx, body).filter(|_| has_solid);
+                let (profile, profile_face, spine) = if let Some(path) =
                     sketch.filter(|_| !path_curves.is_empty())
                 {
-                    let profile = other_sketch(path).ok_or_else(|| {
-                        "A pipe along picked curves needs a second sketch for its profile; \
-                         draw one first"
-                            .to_string()
-                    })?;
-                    (profile, path)
+                    match picked_face {
+                        Some(face) => (None, Some(face), path),
+                        None => {
+                            let profile = other_sketch(Some(path)).ok_or_else(|| {
+                                "A pipe along picked curves needs a flat face of the solid or \
+                                 a second sketch for its profile; click a face or draw one \
+                                 first"
+                                    .to_string()
+                            })?;
+                            (Some(profile), None, path)
+                        }
+                    }
                 } else {
-                    let profile = need_sketch(sketch)?;
+                    let (profile, profile_face) = swept_profile()?;
                     // The path is the one given, else the body's latest
-                    // other sketch.
+                    // sketch other than the profile.
                     let spine = given
                         .spine
                         .or_else(|| other_sketch(profile))
                         .ok_or_else(|| {
                             given.say(
-                                "A pipe needs a second sketch for its path; draw one first",
+                                "A pipe needs a sketch for its path; draw one first",
                                 "A pipe needs a path: give `spine`, a sketch, or draw a second \
-                                 sketch in the profile's body",
+                             sketch in the profile's body",
                             )
                         })?;
-                    (profile, spine)
+                    (profile, profile_face, spine)
                 };
                 (
                     DesignFeature::Pipe {
@@ -278,7 +351,7 @@ impl DesignWorkbench {
                         path_borrowed: Vec::new(),
                         path_curves,
                         path_edges: Vec::new(),
-                        profile_face: None,
+                        profile_face,
                         refine: false,
                         boolean_tolerance: None,
                         profile,
@@ -296,12 +369,17 @@ impl DesignWorkbench {
                 if subtractive {
                     need_material(has_solid)?;
                 }
+                let (sketch, profile_face) = swept_profile()?;
                 (
                     DesignFeature::Helix {
                         refine: false,
                         boolean_tolerance: None,
-                        sketch: need_sketch(sketch)?,
-                        axis: RevolveAxis::default(),
+                        sketch,
+                        profile_face,
+                        axis: match sketch {
+                            Some(_) => RevolveAxis::default(),
+                            None => face_axis(),
+                        },
                         project_axis: false,
                         mode: HelixMode::PitchHeight,
                         pitch: 5.0,
