@@ -150,11 +150,20 @@ pub fn apply(
     } else {
         kernel_api::BoolKind::Cut
     };
-    for piece in covered {
-        let slab = slab(model, &piece, height, raise)?;
-        shape = super::combine_solids(model, &shape, &slab, kind)?;
-    }
-    Ok(shape)
+    // Every slab goes on or comes off in one boolean: the general fuse
+    // meets the solid once for all of them, where a boolean per slab
+    // meets the whole solid again for each letter.
+    let slabs = covered
+        .iter()
+        .map(|piece| slab(model, piece, height, raise))
+        .collect::<Result<Vec<_>, _>>()?;
+    let tool = match slabs.as_slice() {
+        [one] => one.clone(),
+        _ => model
+            .add_compound(&slabs)
+            .map_err(|e| format!("gathering the slabs failed: {e}"))?,
+    };
+    super::bool_once(model, &shape, &tool, kind)
 }
 
 /// `piece` thickened by `height` out of the solid (`raise`) or into it:
