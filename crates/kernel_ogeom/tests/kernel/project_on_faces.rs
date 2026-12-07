@@ -412,6 +412,60 @@ fn cone() -> SolidOp {
     }
 }
 
+/// A 24 x 2 strip wrapped onto the cone's side at the height its middle
+/// lands, 9 mm from the axis: it runs round the axis along that circle,
+/// as a line of text should, so its face spans only the strip's own 2 mm
+/// up the slant (1.91 mm in height) and its 24 mm width round the circle.
+/// A development of the cone carries it off the circle instead, its ends
+/// sagging some 2.1 mm towards the cone's wide foot.
+#[test]
+#[ignore = "kernel: no sheet method lays a sheet along a surface of revolution's parallels (ogeom-rs#1574)"]
+fn a_wrapped_strip_runs_round_a_cone_at_one_height() {
+    let (width, tall) = (24.0, 2.0);
+    let side = FaceProbe {
+        point: [0.0, -9.0, 10.0],
+        normal: [0.0, -1.0, 0.3],
+        name: 0,
+    };
+    let split = wrap_onto(
+        cone(),
+        rectangle_facing_minus_y(width, tall, 10.0, 20.0),
+        vec![side],
+        ProjectMode::Split,
+        0.0,
+    )
+    .unwrap_or_else(|e| panic!("{}", e.message));
+    let (_, sound) = faces_and_soundness(&split);
+    assert!(sound, "the wrapped split checks sound");
+    let (model, shape) = read(&split);
+    let tol = Tolerances::millimetres();
+    let fine = Deflection {
+        chord: 1e-3,
+        ..Deflection::default()
+    };
+    let at = Point::new(0.0, -9.0, 10.0);
+    let face = explore_unique(&model, &shape, ShapeType::Face)
+        .unwrap()
+        .into_iter()
+        .find(|f| {
+            classify_on_face(&model, f, at, Deflection::default(), tol)
+                .is_ok_and(|c| c == Containment::In)
+        })
+        .expect("a face holds the strip's middle");
+    let drawn = triangulate_face(&model, &face, fine, tol).unwrap();
+    let heights = drawn.positions.iter().map(|p| p.z);
+    let low = heights.clone().fold(f64::INFINITY, f64::min);
+    let high = heights.fold(f64::NEG_INFINITY, f64::max);
+    // The slant rises 20 over a run of 6.
+    let rise = tall * 20.0 / (20.0_f64 * 20.0 + 6.0 * 6.0).sqrt();
+    assert!(
+        (high - low - rise).abs() < 1e-3 && ((low + high) / 2.0 - 10.0).abs() < 1e-3,
+        "the strip spans z {low:.3} to {high:.3}, want {rise:.3} about 10"
+    );
+    let (_, span) = face_at(&split, [0.0, -9.0, 10.0]);
+    assert!((span - width / 9.0).abs() < 1e-3, "{span} radians");
+}
+
 #[test]
 fn a_wrapped_rectangle_keeps_its_area_on_a_cone() {
     let (width, tall) = (16.0, 6.0);
