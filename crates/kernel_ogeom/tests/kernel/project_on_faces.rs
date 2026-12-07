@@ -419,7 +419,6 @@ fn cone() -> SolidOp {
 /// A development of the cone carries it off the circle instead, its ends
 /// sagging some 2.1 mm towards the cone's wide foot.
 #[test]
-#[ignore = "kernel: no sheet method lays a sheet along a surface of revolution's parallels (ogeom-rs#1574)"]
 fn a_wrapped_strip_runs_round_a_cone_at_one_height() {
     let (width, tall) = (24.0, 2.0);
     let side = FaceProbe {
