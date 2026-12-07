@@ -422,6 +422,7 @@ impl DesignWorkbench {
         let has_body = body.is_some();
         let has_sketch = Self::selected_sketch(ctx).is_some();
         let has_solid = body.map(|b| Self::body_has_solid(ctx, b)).unwrap_or(false);
+        let face_picked = body.is_some_and(|b| Self::selected_profile_face(ctx, b).is_some());
         match base_tool_id(tool_id) {
             "design.new_body" => true,
             "design.scan_deviation"
@@ -455,13 +456,16 @@ impl DesignWorkbench {
                 has_solid
                     && (has_sketch || body.is_some_and(|b| Self::profile_without_sketch(ctx, b)))
             }
-            "design.revolve" | "design.loft" | "design.pipe" | "design.helix" => has_sketch,
+            // A sweep also starts from flat faces of the solid picked in
+            // the view: its profile, or a loft's sections.
+            "design.revolve" | "design.loft" | "design.pipe" | "design.helix" => {
+                has_sketch || (has_solid && face_picked)
+            }
             "design.groove"
-            | "design.hole"
-            | "design.project"
             | "design.subtractive_loft"
             | "design.subtractive_pipe"
-            | "design.subtractive_helix" => has_sketch && has_solid,
+            | "design.subtractive_helix" => has_solid && (has_sketch || face_picked),
+            "design.hole" | "design.project" => has_sketch && has_solid,
             "design.rib" => has_sketch && has_solid,
             "design.subtractive_primitive" | "design.text" | "design.thread" => has_solid,
             "design.fillet"

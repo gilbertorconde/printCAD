@@ -579,6 +579,7 @@ fn fill_handles(maker: &Maker, part: &DesignFeature) -> Vec<Option<Handle>> {
 fn revolve_handles(maker: &Maker, part: &DesignFeature) -> Vec<Option<Handle>> {
     let (DesignFeature::Revolution {
         sketch,
+        profile_face,
         axis,
         project_axis,
         reversed,
@@ -590,6 +591,7 @@ fn revolve_handles(maker: &Maker, part: &DesignFeature) -> Vec<Option<Handle>> {
     }
     | DesignFeature::Groove {
         sketch,
+        profile_face,
         axis,
         project_axis,
         reversed,
@@ -602,11 +604,19 @@ fn revolve_handles(maker: &Maker, part: &DesignFeature) -> Vec<Option<Handle>> {
     else {
         return Vec::new();
     };
-    let Some(ring) = revolve_ring(maker, *sketch, axis, *project_axis, *reversed) else {
+    let profile = match (profile_face, sketch) {
+        (Some(face), _) => Err(face),
+        (None, Some(sketch)) => Ok(*sketch),
+        (None, None) => return Vec::new(),
+    };
+    let Some(ring) = revolve_ring(maker, profile, axis, *project_axis, *reversed) else {
         return Vec::new();
     };
-    let mut start = maker
-        .handle("/start_angle_deg", ring.arc(0.0, 1.0), Range::Signed)
+    // A face turns from where it lies: it has no start angle.
+    let mut start = profile
+        .is_ok()
+        .then(|| maker.handle("/start_angle_deg", ring.arc(0.0, 1.0), Range::Signed))
+        .flatten()
         .map(Handle::set_beside);
     if let Some(h) = &mut start {
         h.most = 360.0;
@@ -673,15 +683,26 @@ impl Ring {
 
 fn revolve_ring(
     maker: &Maker,
-    sketch: FeatureId,
+    profile: Result<FeatureId, &crate::feature::FacePick>,
     axis: &crate::feature::RevolveAxis,
     project: bool,
     reversed: bool,
 ) -> Option<Ring> {
-    let sketch_feature = crate::build::load_sketch(maker.document, sketch).ok()?;
-    let (point, way) =
-        crate::build::axis_in_sketch(maker.document, &sketch_feature, axis, project).ok()?;
-    let plane = sketch_model::profile::plane_of(&sketch_feature.plane);
+    let (plane, (point, way), middle) = match profile {
+        Ok(sketch) => {
+            let sketch_feature = crate::build::load_sketch(maker.document, sketch).ok()?;
+            let plane = sketch_model::profile::plane_of(&sketch_feature.plane);
+            let on = crate::build::axis_in_sketch(maker.document, &sketch_feature, axis, project)
+                .ok()?;
+            (plane, on, sketch_centre(maker.document, sketch)?.0)
+        }
+        Err(face) => {
+            let plane = crate::build::face_profile_plane(face);
+            let on =
+                crate::build::axis_on_plane(maker.document, &plane, None, axis, project).ok()?;
+            (plane, on, face.point)
+        }
+    };
     let at = |p: [f64; 2]| -> [f64; 3] {
         std::array::from_fn(|k| plane.origin[k] + plane.x_axis[k] * p[0] + plane.y_axis[k] * p[1])
     };
@@ -689,7 +710,6 @@ fn revolve_ring(
         std::array::from_fn(|k| plane.x_axis[k] * way[0] + plane.y_axis[k] * way[1]);
     let pivot = maker.world64(at(point));
     let axis = maker.world_dir64(along) * if reversed { -1.0 } else { 1.0 };
-    let (middle, _) = sketch_centre(maker.document, sketch)?;
     let middle = maker.world(middle);
     let foot = pivot + axis * (middle - pivot).dot(axis);
     let out = middle - foot;

@@ -56,7 +56,30 @@ pub(crate) fn axis_in_sketch(
     axis: &RevolveAxis,
     project: bool,
 ) -> Result<([f64; 2], [f64; 2]), String> {
-    let plane = profile::plane_of(&sketch.plane);
+    axis_on_plane(
+        document,
+        &profile::plane_of(&sketch.plane),
+        Some(sketch),
+        axis,
+        project,
+    )
+}
+
+/// Where an axis lies on `plane`, a point and a direction in its own
+/// coordinates, as [`axis_in_sketch`] finds it. With no `sketch` (a face
+/// turned in place of one) the axis is one standing apart from a sketch:
+/// a picked edge, a datum line, a borrowed edge or one of the body's axes.
+pub(crate) fn axis_on_plane(
+    document: &Document,
+    plane: &kernel_api::ProfilePlane,
+    sketch: Option<&SketchFeature>,
+    axis: &RevolveAxis,
+    project: bool,
+) -> Result<([f64; 2], [f64; 2]), String> {
+    let plane = *plane;
+    if sketch.is_none() && axis.needs_sketch() {
+        return Err(FACE_AXIS.into());
+    }
     let onto_plane = |point: [f64; 3], dir: [f64; 3], what: &str| {
         let d = normalize(dir).map_err(|_| format!("the {what} has no direction"))?;
         let n = normalize(plane.normal).map_err(|_| "the sketch has no normal".to_string())?;
@@ -125,6 +148,7 @@ pub(crate) fn axis_in_sketch(
             )?
         }
         RevolveAxis::SketchLine(id) => {
+            let sketch = sketch.ok_or(FACE_AXIS)?;
             let Some(GeometryElement::Line(line)) = sketch.sketch.get_geometry(*id) else {
                 return Err("the axis line is not a line of the sketch".into());
             };
@@ -143,6 +167,20 @@ pub(crate) fn axis_in_sketch(
         return Err("revolution axis direction is zero".into());
     }
     Ok((origin, dir))
+}
+
+/// Why a face turned in place of a sketch's profile has no axis yet.
+pub(crate) const FACE_AXIS: &str = "a face turns about an edge of the solid, a datum line or one of the body's axes: pick \
+     one as the axis";
+
+/// The plane a flat face picked as a profile lies on, the frame its axis
+/// is given in.
+pub(crate) fn face_profile_plane(pick: &crate::feature::FacePick) -> kernel_api::ProfilePlane {
+    let plane = sketch_model::sketch::SketchPlane::from_face(
+        pick.point.map(f64::from),
+        pick.normal.map(f64::from),
+    );
+    profile::plane_of(&plane)
 }
 
 /// Build the revolve sweep for a feature. `reversed` flips the axis so the
@@ -200,6 +238,28 @@ pub(super) fn revolve_kind(
         midplane,
         reversed,
         termination,
+    })
+}
+
+/// Why a revolution, groove, pipe or helix has nothing to turn or sweep.
+const PROFILE_MISSING: &str = "it has no profile: pick a sketch or a flat face of the solid";
+
+/// How a revolution or groove ends, as the kernel reads it.
+fn revolve_termination(
+    mode: &RevolveMode,
+    up_to_face: Option<&crate::feature::FacePick>,
+) -> Result<RevolveTermination, String> {
+    Ok(match (mode, up_to_face) {
+        (RevolveMode::Angle, _) => RevolveTermination::Angle,
+        (RevolveMode::ToFirst, _) => RevolveTermination::ToFirst,
+        (RevolveMode::ToLast, _) => RevolveTermination::ToLast,
+        (RevolveMode::UpToFace, Some(pick)) => RevolveTermination::UpToFace(face_probe(pick)),
+        (RevolveMode::UpToFace, None) => {
+            return Err("pick a target face for the up-to-face mode".into());
+        }
+        // Not an angle: the turn ends where it meets the borrowed face the
+        // op carries, whatever the angle field holds.
+        (RevolveMode::UpToBorrowed(_), _) => RevolveTermination::ToFirst,
     })
 }
 
@@ -537,6 +597,7 @@ pub(super) fn plan_sweep(
     match feature {
         DesignFeature::Revolution {
             sketch,
+            profile_face,
             angle_deg,
             start_angle_deg,
             axis,
@@ -550,6 +611,7 @@ pub(super) fn plan_sweep(
         }
         | DesignFeature::Groove {
             sketch,
+            profile_face,
             angle_deg,
             start_angle_deg,
             axis,
@@ -568,7 +630,49 @@ pub(super) fn plan_sweep(
                     "stopping on a face needs existing material; add a feature first".into(),
                 ));
             }
-            let sketch_feature = load_sketch(document, *sketch).map_err(&fail)?;
+            let op = if matches!(feature, DesignFeature::Groove { .. }) {
+                cut
+            } else {
+                additive_boolean
+            };
+            if let Some(face) = profile_face {
+                if plan.ops.is_empty() {
+                    return Err(fail(
+                        "turning a face needs a solid to take it from; add a feature first".into(),
+                    ));
+                }
+                if *start_angle_deg != 0.0 {
+                    return Err(fail(
+                        "a start angle turns a sketch's profile, not a face".into(),
+                    ));
+                }
+                if matches!(mode, RevolveMode::UpToBorrowed(_)) {
+                    return Err(fail(
+                        "stopping on a borrowed face takes a sketch's profile, not a face".into(),
+                    ));
+                }
+                let plane = face_profile_plane(face);
+                let axis_2d =
+                    axis_on_plane(document, &plane, None, axis, *project_axis).map_err(&fail)?;
+                let kind = revolve_kind(
+                    axis_2d,
+                    *angle_deg,
+                    *reversed,
+                    *midplane,
+                    *second_angle_deg,
+                    revolve_termination(mode, up_to_face.as_ref()).map_err(&fail)?,
+                )
+                .map_err(&fail)?;
+                plan.ops.push(SolidOp::SweepFaceAbout {
+                    face: face_probe(face),
+                    plane,
+                    kind,
+                    op,
+                });
+                return Ok(());
+            }
+            let sketch = sketch.ok_or_else(|| fail(PROFILE_MISSING.into()))?;
+            let sketch_feature = load_sketch(document, sketch).map_err(&fail)?;
             let mut profile = profile_of(&sketch_feature, feature.regions()).map_err(&fail)?;
             let axis_2d =
                 axis_in_sketch(document, &sketch_feature, axis, *project_axis).map_err(&fail)?;
@@ -580,20 +684,7 @@ pub(super) fn plan_sweep(
                 };
                 turn_plane(&mut profile.plane, axis_2d, f64::from(turn));
             }
-            let termination = match (mode, up_to_face) {
-                (RevolveMode::Angle, _) => RevolveTermination::Angle,
-                (RevolveMode::ToFirst, _) => RevolveTermination::ToFirst,
-                (RevolveMode::ToLast, _) => RevolveTermination::ToLast,
-                (RevolveMode::UpToFace, Some(pick)) => {
-                    RevolveTermination::UpToFace(face_probe(pick))
-                }
-                (RevolveMode::UpToFace, None) => {
-                    return Err(fail("pick a target face for the up-to-face mode".into()));
-                }
-                // Not an angle: the turn ends where it meets the borrowed
-                // face the op carries, whatever the angle field holds.
-                (RevolveMode::UpToBorrowed(_), _) => RevolveTermination::ToFirst,
-            };
+            let termination = revolve_termination(mode, up_to_face.as_ref()).map_err(&fail)?;
             let kind = revolve_kind(
                 axis_2d,
                 *angle_deg,
@@ -603,11 +694,6 @@ pub(super) fn plan_sweep(
                 termination,
             )
             .map_err(&fail)?;
-            let op = if matches!(feature, DesignFeature::Groove { .. }) {
-                cut
-            } else {
-                additive_boolean
-            };
             if let RevolveMode::UpToBorrowed(borrowed) = mode {
                 let face = crate::borrow::kernel_face(document, borrowed).map_err(&fail)?;
                 plan.ops.push(SolidOp::RevolveToFaceOf {
@@ -632,7 +718,11 @@ pub(super) fn plan_sweep(
             subtractive,
         } => {
             if sections.len() < 2 {
-                return Err(fail("a loft needs at least two sections".into()));
+                return Err(fail(
+                    "a loft needs at least two sections: add sketches, datum points or flat \
+                     faces of the solid"
+                        .into(),
+                ));
             }
             let mut through = Vec::with_capacity(sections.len());
             for section in sections {
@@ -696,8 +786,16 @@ pub(super) fn plan_sweep(
                 && through
                     .iter()
                     .all(|s| matches!(s, kernel_api::LoftSection::Profile(_)));
+            if profile_face.is_some() && plan.ops.is_empty() {
+                return Err(fail(
+                    "sweeping a face needs a solid to take it from; add a feature first".into(),
+                ));
+            }
+            let profile = || -> Result<Profile, String> {
+                sketch_profile(document, profile.ok_or(PROFILE_MISSING)?, &[])
+            };
             if plain {
-                let profile = sketch_profile(document, *profile, &[]).map_err(&fail)?;
+                let profile = profile().map_err(&fail)?;
                 let spine = sketch_spine(document, *spine, profile_anchor(&profile), path_curves)
                     .map_err(&fail)?;
                 plan.ops.push(SolidOp::Pipe {
@@ -717,9 +815,7 @@ pub(super) fn plan_sweep(
             } else {
                 let section = match profile_face {
                     Some(pick) => kernel_api::LoftSection::Face(face_probe(pick)),
-                    None => kernel_api::LoftSection::Profile(
-                        sketch_profile(document, *profile, &[]).map_err(&fail)?,
-                    ),
+                    None => kernel_api::LoftSection::Profile(profile().map_err(&fail)?),
                 };
                 let path = if !path_edges.is_empty() {
                     kernel_api::PipePath::Edges(path_edges.iter().map(edge_probe_of).collect())
@@ -748,6 +844,7 @@ pub(super) fn plan_sweep(
             refine: _,
             boolean_tolerance: _,
             sketch,
+            profile_face,
             axis,
             project_axis,
             mode,
@@ -761,8 +858,24 @@ pub(super) fn plan_sweep(
             growth,
             keep_inside: _,
         } => {
-            let sketch_feature = load_sketch(document, *sketch).map_err(&fail)?;
-            let profile = profile_of(&sketch_feature, &[]).map_err(&fail)?;
+            if profile_face.is_some() && plan.ops.is_empty() {
+                return Err(fail(
+                    "sweeping a face needs a solid to take it from; add a feature first".into(),
+                ));
+            }
+            let drawn = match (profile_face, sketch) {
+                (Some(_), _) => None,
+                (None, Some(sketch)) => Some(load_sketch(document, *sketch).map_err(&fail)?),
+                (None, None) => return Err(fail(PROFILE_MISSING.into())),
+            };
+            if drawn.is_none() && axis.needs_sketch() {
+                return Err(fail(FACE_AXIS.into()));
+            }
+            let plane = match (profile_face, &drawn) {
+                (Some(face), _) => face_profile_plane(face),
+                (None, Some(drawn)) => profile::plane_of(&drawn.plane),
+                (None, None) => unreachable!("a profile was required above"),
+            };
             let extent = helix_extent(*mode, *pitch, *height, *turns, *growth).map_err(&fail)?;
             let kind = if *axis == RevolveAxis::SketchNormal {
                 SweepKind::HelixNormal {
@@ -777,7 +890,7 @@ pub(super) fn plan_sweep(
                 }
             } else {
                 let (axis_origin, axis_dir) =
-                    axis_in_sketch(document, &sketch_feature, axis, *project_axis)
+                    axis_on_plane(document, &plane, drawn.as_ref(), axis, *project_axis)
                         .map_err(&fail)?;
                 SweepKind::Helix {
                     axis_origin,
@@ -792,10 +905,20 @@ pub(super) fn plan_sweep(
                     through_all: false,
                 }
             };
-            plan.ops.push(SolidOp::Sweep {
-                profile,
-                kind,
-                op: shape_boolean(*subtractive),
+            let op = shape_boolean(*subtractive);
+            plan.ops.push(match (profile_face, drawn) {
+                (Some(face), _) => SolidOp::SweepFaceAbout {
+                    face: face_probe(face),
+                    plane,
+                    kind,
+                    op,
+                },
+                (None, Some(drawn)) => SolidOp::Sweep {
+                    profile: profile_of(&drawn, &[]).map_err(&fail)?,
+                    kind,
+                    op,
+                },
+                (None, None) => unreachable!("a profile was required above"),
             });
         }
         _ => {}

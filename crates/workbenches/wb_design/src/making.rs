@@ -223,6 +223,24 @@ impl DesignWorkbench {
             .collect()
     }
 
+    /// Every flat face picked in the viewport, in `body`'s frame, in the
+    /// order picked: a loft's sections.
+    pub(crate) fn selected_flat_faces(
+        ctx: &WorkbenchRuntimeContext,
+        body: BodyId,
+    ) -> Vec<FacePick> {
+        ctx.selected_faces_in(body)
+            .into_iter()
+            .filter(|face| {
+                matches!(
+                    face.surface,
+                    None | Some(kernel_api::FaceSurface::Plane { .. })
+                )
+            })
+            .map(FacePick::of)
+            .collect()
+    }
+
     /// The flat face picked in the viewport, in `body`'s frame, as a
     /// profile to pad or pocket; a curved face has no plane to extrude.
     pub(crate) fn selected_profile_face(

@@ -2077,7 +2077,8 @@ fn revolution(sketch: FeatureId, fields: serde_json::Value) -> DesignFeature {
             regions: Vec::new(),
             refine: false,
             boolean_tolerance: None,
-            sketch,
+            sketch: Some(sketch),
+            profile_face: None,
             angle_deg: 360.0,
             axis: wb_design::RevolveAxis::SketchY,
             project_axis: false,
@@ -2773,7 +2774,7 @@ fn pipe_of(
         profile_face: None,
         refine: false,
         boolean_tolerance: None,
-        profile,
+        profile: Some(profile),
         spine,
         orientation,
         corner,
@@ -3018,7 +3019,8 @@ fn growing_helix(sketch: FeatureId, height: f32, turns: f32, growth: f32) -> Des
     DesignFeature::Helix {
         refine: false,
         boolean_tolerance: None,
-        sketch,
+        sketch: Some(sketch),
+        profile_face: None,
         axis: wb_design::RevolveAxis::SketchY,
         project_axis: false,
         mode: wb_design::HelixMode::HeightTurnsGrowth,
@@ -3827,9 +3829,65 @@ fn a_pipe_runs_along_an_edge_of_the_solid() {
     );
 }
 
-/// The block's top face swept straight up 10 is a prism on it.
+/// A face picked on the solid, `point` with its outward `normal`, its
+/// surface unrecorded, as a flat one reads.
+fn flat_face(point: [f32; 3], normal: [f32; 3]) -> core_document::FaceRef {
+    core_document::FaceRef {
+        point,
+        normal,
+        surface: None,
+        name: 0,
+    }
+}
+
+/// A straight edge picked on `body`'s solid, through `point` along `direction`.
+fn straight_edge(body: BodyId, point: [f32; 3], direction: [f32; 3]) -> core_document::EdgeRef {
+    core_document::EdgeRef {
+        point,
+        direction,
+        length_mm: 10.0,
+        body: body.0,
+        circle: None,
+        faces: [0, 0],
+    }
+}
+
+/// What the toolbar's `tool` makes with `body` selected, nothing in the
+/// tree, and `faces` then `edges` picked in the view, in that order: the
+/// feature, or the refusal it logs.
+fn started_from_picks(
+    doc: &mut Document,
+    body: BodyId,
+    tool: &str,
+    faces: &[core_document::FaceRef],
+    edges: &[core_document::EdgeRef],
+) -> Result<DesignFeature, String> {
+    use core_document::{WorkbenchFeature, WorkbenchInputEvent};
+    let mut bench = wb_design::DesignWorkbench::default();
+    let mut ctx = core_document::testing::ctx(doc);
+    ctx.selected_body_id = Some(body.0);
+    ctx.selected_face = faces.last().copied();
+    ctx.selected_faces = faces.to_vec();
+    ctx.selected_edges = edges.to_vec();
+    core_document::BenchTools::on_input(
+        &mut bench,
+        &WorkbenchInputEvent::ToolActivated,
+        Some(tool),
+        &mut ctx,
+    );
+    let made = ctx.active_document_object;
+    let logged: Vec<String> = ctx.drain_logs().into_iter().map(|l| l.message).collect();
+    match made {
+        Some(id) => Ok(DesignFeature::from_json(doc.get_feature_data(id).unwrap()).unwrap()),
+        None => Err(logged.join("; ")),
+    }
+}
+
+/// The block's top face, picked with no sketch selected, is the profile
+/// the toolbar's Pipe sweeps straight up 10 along the body's latest
+/// sketch: a prism on it.
 #[test]
-fn a_pipe_sweeps_a_face_of_the_solid() {
+fn a_pipe_from_the_toolbar_sweeps_a_picked_face_of_the_solid() {
     let (mut doc, body, sketch) = setup(10.0, 20.0);
     doc.add_in(body, "Pad", pad(sketch, 5.0));
     let rise = doc.add_in(
@@ -3844,28 +3902,178 @@ fn a_pipe_sweeps_a_face_of_the_solid() {
             &[[5.0, 5.0], [5.0, 15.0]],
         ),
     );
-    let pipe = edited(
-        pipe_of(
-            rise,
-            rise,
-            wb_design::PipeOrientation::Standard,
-            wb_design::PipeCorner::Transformed,
-            Vec::new(),
-        ),
-        |f| {
-            if let DesignFeature::Pipe { profile_face, .. } = f {
-                *profile_face = Some(wb_design::FacePick {
-                    point: [5.0, 10.0, 5.0],
-                    normal: [0.0, 0.0, 1.0],
-                    name: 0,
-                });
-            }
-        },
-    );
-    doc.add_in(body, "Pipe", pipe);
+    let top = flat_face([5.0, 10.0, 5.0], [0.0, 0.0, 1.0]);
+    let pipe = started_from_picks(&mut doc, body, "design.pipe", &[top], &[]).unwrap();
+    let DesignFeature::Pipe {
+        profile,
+        profile_face,
+        spine,
+        ..
+    } = &pipe
+    else {
+        panic!("{pipe:?}");
+    };
+    assert_eq!(*profile, None, "no sketch is the profile");
+    assert_eq!(profile_face.map(|f| f.point), Some([5.0, 10.0, 5.0]));
+    assert_eq!(*spine, rise, "the body's latest sketch is the path");
     let (volume, _, max) = built_body(&doc, body).unwrap();
+    // The 10 x 20 x 5 block and the 10 x 20 face swept 10 up from it.
     assert!((volume - 3000.0).abs() < 1.0, "{volume}");
     assert!((max[2] - 15.0).abs() < 1e-3, "{max:?}");
+}
+
+/// Two flat faces picked with no sketch selected are the toolbar Loft's
+/// sections, in the order picked: the top of a 20 x 20 x 10 block and the
+/// top of a 10 x 10 x 5 block above it, lofted into the frustum between
+/// them, which holds the upper block.
+#[test]
+fn a_loft_from_the_toolbar_joins_two_picked_faces_of_the_solid() {
+    let (mut doc, body) = block();
+    let cap = doc.add_in(body, "cap", rect_at(plane_at_z(40.0), 5.0, 5.0, 15.0, 15.0));
+    doc.add_in(body, "Cap", pad(cap, 5.0));
+    let low = flat_face([10.0, 10.0, 10.0], [0.0, 0.0, 1.0]);
+    let high = flat_face([10.0, 10.0, 45.0], [0.0, 0.0, 1.0]);
+    let loft = started_from_picks(&mut doc, body, "design.loft", &[low, high], &[]).unwrap();
+    let DesignFeature::Loft { sections, .. } = &loft else {
+        panic!("{loft:?}");
+    };
+    let points: Vec<_> = sections
+        .iter()
+        .map(|s| match s {
+            wb_design::LoftSection::Face(f) => f.point,
+            other => panic!("not a face: {other:?}"),
+        })
+        .collect();
+    assert_eq!(points, [[10.0, 10.0, 10.0], [10.0, 10.0, 45.0]]);
+    // The block and a square frustum 35 high: h / 3 * (A1 + A2 + sqrt(A1 * A2)).
+    assert_built_volume(
+        &doc,
+        body,
+        4000.0 + 35.0 / 3.0 * (400.0 + 100.0 + 200.0),
+        "the loft between the faces",
+    );
+}
+
+/// A loft started from one picked face has one section: its build says
+/// what to add, never to select a sketch.
+#[test]
+fn a_loft_from_one_picked_face_asks_for_a_second_section() {
+    let (mut doc, body) = block();
+    let top = flat_face([10.0, 10.0, 10.0], [0.0, 0.0, 1.0]);
+    started_from_picks(&mut doc, body, "design.loft", &[top], &[]).unwrap();
+    let why = build(&doc, body).err().expect("one section does not loft");
+    assert!(
+        why.contains("at least two sections") && why.contains("flat faces of the solid"),
+        "{why}"
+    );
+}
+
+/// A block 20 long, 10 deep and 10 high, its top face picked and the top
+/// edge along X at y = 0 picked as the axis: the toolbar's Revolution
+/// turns the face a full turn into a cylinder of radius 10 about that
+/// edge, and Groove cuts it away. A quarter of the cylinder lies in the
+/// block, so the revolution adds the other three quarters and the groove
+/// leaves the block less that quarter.
+#[test]
+fn a_revolution_and_a_groove_from_the_toolbar_turn_a_picked_face_about_a_picked_edge() {
+    use std::f64::consts::PI;
+    let quarter = PI * 100.0 / 4.0 * 20.0;
+    for (tool, want) in [
+        ("design.revolve", 2000.0 + 3.0 * quarter),
+        ("design.groove", 2000.0 - quarter),
+    ] {
+        let (mut doc, body, sketch) = setup(20.0, 10.0);
+        doc.add_in(body, "Block", pad(sketch, 10.0));
+        let top = flat_face([10.0, 5.0, 10.0], [0.0, 0.0, 1.0]);
+        let edge = straight_edge(body, [10.0, 0.0, 10.0], [1.0, 0.0, 0.0]);
+        let made = started_from_picks(&mut doc, body, tool, &[top], &[edge]).unwrap();
+        let (DesignFeature::Revolution {
+            sketch,
+            profile_face,
+            axis,
+            ..
+        }
+        | DesignFeature::Groove {
+            sketch,
+            profile_face,
+            axis,
+            ..
+        }) = &made
+        else {
+            panic!("{made:?}");
+        };
+        assert_eq!(*sketch, None, "{tool}: no sketch");
+        assert_eq!(profile_face.map(|f| f.point), Some([10.0, 5.0, 10.0]));
+        assert!(matches!(axis, wb_design::RevolveAxis::Edge(_)), "{axis:?}");
+        assert_built_volume(&doc, body, want, tool);
+    }
+}
+
+/// A face picked with no edge to turn about makes the revolution all the
+/// same, and its build names what to pick as the axis.
+#[test]
+fn a_revolution_of_a_face_with_no_axis_picked_asks_for_one() {
+    let (mut doc, body) = block();
+    let top = flat_face([10.0, 10.0, 10.0], [0.0, 0.0, 1.0]);
+    started_from_picks(&mut doc, body, "design.revolve", &[top], &[]).unwrap();
+    let why = build(&doc, body).err().expect("no axis, no revolution");
+    assert!(
+        why.contains("an edge of the solid, a datum line") && why.contains("as the axis"),
+        "{why}"
+    );
+}
+
+/// A 10 x 10 x 10 block's side face on y = 0 swept a quarter turn along a
+/// helix about an edge of a second block, the edge on y = 0 along Z at
+/// x = -10, turning away from both blocks: a sweep of a section in a
+/// plane through the axis holds its area times the arc its centre runs,
+/// 100 x (2 pi x 15 / 4), whatever the pitch.
+#[test]
+fn a_helix_from_the_toolbar_sweeps_a_picked_face_about_a_picked_edge() {
+    use std::f64::consts::PI;
+    let (mut doc, body, sketch) = setup(10.0, 10.0);
+    doc.add_in(body, "Block", pad(sketch, 10.0));
+    let post = doc.add_in(
+        body,
+        "post",
+        rect_at(SketchPlane::xy(), -15.0, 0.0, -10.0, 5.0),
+    );
+    doc.add_in(body, "Post", pad(post, 10.0));
+    let side = flat_face([5.0, 0.0, 5.0], [0.0, -1.0, 0.0]);
+    // Down Z: a right-handed turn about it runs from +X to -Y, away from
+    // both blocks.
+    let edge = straight_edge(body, [-10.0, 0.0, 5.0], [0.0, 0.0, -1.0]);
+    let helix = started_from_picks(&mut doc, body, "design.helix", &[side], &[edge]).unwrap();
+    assert!(
+        matches!(
+            &helix,
+            DesignFeature::Helix {
+                sketch: None,
+                profile_face: Some(_),
+                axis: wb_design::RevolveAxis::Edge(_),
+                ..
+            }
+        ),
+        "{helix:?}"
+    );
+    let id = doc
+        .feature_tree()
+        .all_nodes()
+        .max_by_key(|(_, n)| n.seq)
+        .map(|(id, _)| *id)
+        .unwrap();
+    let quarter_turn = with(
+        helix,
+        serde_json::json!({"mode": "PitchTurns", "pitch": 40.0, "turns": 0.25}),
+    );
+    doc.update_feature_data(id, core_document::WorkbenchFeature::to_json(&quarter_turn))
+        .unwrap();
+    assert_built_volume(
+        &doc,
+        body,
+        1000.0 + 250.0 + 100.0 * 2.0 * PI * 15.0 / 4.0,
+        "the helix",
+    );
 }
 
 /// A square piped straight up to a datum point above its centre is the

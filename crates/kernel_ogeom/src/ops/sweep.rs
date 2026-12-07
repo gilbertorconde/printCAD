@@ -45,12 +45,25 @@ pub fn build_tool(
 ) -> Result<Shape, String> {
     let built = profile::build_profile(model, prof)?;
     crate::naming::record_profile(&built);
+    if let SweepKind::Extrude { .. } = kind {
+        let normal =
+            profile::plane_normal(&prof.plane).map_err(|e| format!("profile plane: {e}"))?;
+        return extrude(model, base, &built, normal, kind);
+    }
+    turn_built(model, base, &prof.plane, &built, kind)
+}
+
+/// The tool `built`, a profile's faces on `plane`, makes turning as `kind`
+/// says: a revolution or a helix, its axis in `plane`'s coordinates.
+fn turn_built(
+    model: &mut Model,
+    base: Option<&Shape>,
+    plane: &kernel_api::ProfilePlane,
+    built: &BuiltProfile,
+    kind: &SweepKind,
+) -> Result<Shape, String> {
     match kind {
-        SweepKind::Extrude { .. } => {
-            let normal =
-                profile::plane_normal(&prof.plane).map_err(|e| format!("profile plane: {e}"))?;
-            extrude(model, base, &built, normal, kind)
-        }
+        SweepKind::Extrude { .. } => Err("not a revolution or a helix".into()),
         SweepKind::Revolve {
             axis_origin,
             axis_dir,
@@ -62,8 +75,8 @@ pub fn build_tool(
         } => revolve(
             model,
             base,
-            prof,
-            &built,
+            plane,
+            built,
             *axis_origin,
             *axis_dir,
             *angle_deg,
@@ -88,7 +101,7 @@ pub fn build_tool(
                 let base = base.ok_or_else(|| {
                     "a through-all helix needs existing material to run through".to_string()
                 })?;
-                let axis = sketch_plane_axis(&prof.plane, *axis_origin, *axis_dir)?;
+                let axis = sketch_plane_axis(plane, *axis_origin, *axis_dir)?;
                 let dir = if *reversed {
                     axis.direction.reversed()
                 } else {
@@ -101,8 +114,8 @@ pub fn build_tool(
             let extent = HelixExtent::of(*pitch, height, *turns, *cone_angle_deg, *growth)?;
             helix(
                 model,
-                prof,
-                &built,
+                plane,
+                built,
                 *axis_origin,
                 *axis_dir,
                 extent,
@@ -121,13 +134,12 @@ pub fn build_tool(
             growth,
         } => {
             let extent = HelixExtent::of(*pitch, *height, *turns, *cone_angle_deg, *growth)?;
-            let p = &prof.plane;
-            let location = profile::world_point(p, axis_origin[0], axis_origin[1]);
-            let normal = Direction::new(vector(p.normal), tol())
+            let location = profile::world_point(plane, axis_origin[0], axis_origin[1]);
+            let normal = Direction::new(vector(plane.normal), tol())
                 .map_err(|_| "the sketch plane has no normal".to_string())?;
             helix_about(
                 model,
-                &built,
+                built,
                 Axis::new(location, normal),
                 extent,
                 *left_handed,
@@ -178,7 +190,7 @@ pub fn build_revolve_to_face_of_tool(
     revolve(
         model,
         None,
-        prof,
+        &prof.plane,
         &built,
         *axis_origin,
         *axis_dir,
@@ -206,6 +218,33 @@ pub fn build_face_tool(
     let found = face_by_name(model, base, face.name, point(face.point))?
         .ok_or("no face of the solid lies where the face was picked")?;
     face_tool(model, Some(base), &found, kind)
+}
+
+/// The tool a flat face of `base` makes turning about an axis: the face,
+/// copied out of the solid with its outer and inner boundaries, revolved
+/// or swept along a helix as a sketch's profile on `plane` would be.
+pub fn build_face_about_tool(
+    model: &mut Model,
+    base: Option<&Shape>,
+    face: &FaceProbe,
+    plane: &kernel_api::ProfilePlane,
+    kind: &SweepKind,
+) -> Result<Shape, String> {
+    let base = base.ok_or("turning a face needs a solid to take the face from")?;
+    if matches!(kind, SweepKind::Extrude { .. }) {
+        return Err("a face turned about an axis is revolved or swept along a helix".into());
+    }
+    let found = face_by_name(model, base, face.name, point(face.point))?
+        .ok_or("no face of the solid lies where the face was picked")?;
+    face_plane(model, &found).ok_or("the picked face is not flat")?;
+    let copy = ogeom::algo::copied(model, &found)
+        .map_err(|e| format!("copying the picked face failed: {e}"))?
+        .shape;
+    let built = BuiltProfile {
+        faces: vec![copy],
+        groups: Vec::new(),
+    };
+    turn_built(model, Some(base), plane, &built, kind)
 }
 
 /// Extrude the face at `point` of `shape` (native format, moved by
@@ -899,7 +938,7 @@ pub(crate) fn ray_triangle(
 fn revolve(
     model: &mut Model,
     base: Option<&Shape>,
-    prof: &Profile,
+    plane: &kernel_api::ProfilePlane,
     built: &BuiltProfile,
     axis_origin: [f64; 2],
     axis_dir: [f64; 2],
@@ -909,7 +948,7 @@ fn revolve(
     reversed: bool,
     stop: Stop,
 ) -> Result<Shape, String> {
-    let axis = sketch_plane_axis(&prof.plane, axis_origin, axis_dir)?;
+    let axis = sketch_plane_axis(plane, axis_origin, axis_dir)?;
     let axis = if reversed { axis_reversed(&axis) } else { axis };
 
     let (forward, backward) = match stop {
@@ -1178,7 +1217,7 @@ impl HelixExtent {
 #[expect(clippy::too_many_arguments)]
 fn helix(
     model: &mut Model,
-    prof: &Profile,
+    plane: &kernel_api::ProfilePlane,
     built: &BuiltProfile,
     axis_origin: [f64; 2],
     axis_dir: [f64; 2],
@@ -1186,7 +1225,7 @@ fn helix(
     left_handed: bool,
     reversed: bool,
 ) -> Result<Shape, String> {
-    let axis = sketch_plane_axis(&prof.plane, axis_origin, axis_dir)?;
+    let axis = sketch_plane_axis(plane, axis_origin, axis_dir)?;
     helix_about(model, built, axis, extent, left_handed, reversed)
 }
 

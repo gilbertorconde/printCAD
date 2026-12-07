@@ -22,10 +22,11 @@ fn profile_fields(feature: &DesignFeature) -> Option<(&'static [&'static str], b
             Some((&["sketch", "profile_face", "regions"], true))
         }
         DesignFeature::Revolution { .. } | DesignFeature::Groove { .. } => {
-            Some((&["sketch", "regions"], false))
+            Some((&["sketch", "profile_face", "regions"], true))
         }
-        DesignFeature::Helix { .. } | DesignFeature::Project { .. } => Some((&["sketch"], false)),
-        DesignFeature::Pipe { .. } => Some((&["profile"], false)),
+        DesignFeature::Helix { .. } => Some((&["sketch", "profile_face"], true)),
+        DesignFeature::Project { .. } => Some((&["sketch"], false)),
+        DesignFeature::Pipe { .. } => Some((&["profile", "profile_face"], true)),
         _ => None,
     }
 }
@@ -42,7 +43,30 @@ fn profile_of(feature: &DesignFeature) -> (Option<FeatureId>, Option<FacePick>) 
             sketch,
             profile_face,
             ..
-        } => (*sketch, *profile_face),
+        }
+        | DesignFeature::Revolution {
+            sketch,
+            profile_face,
+            ..
+        }
+        | DesignFeature::Groove {
+            sketch,
+            profile_face,
+            ..
+        }
+        | DesignFeature::Helix {
+            sketch,
+            profile_face,
+            ..
+        }
+        | DesignFeature::Pipe {
+            profile: sketch,
+            profile_face,
+            ..
+        } => match profile_face {
+            Some(face) => (None, Some(*face)),
+            None => (*sketch, None),
+        },
         other => (other.sketch(), None),
     }
 }
@@ -64,6 +88,18 @@ fn set_profile(feature: &mut DesignFeature, to: Result<FeatureId, FacePick>) -> 
                 profile_face,
                 regions,
                 ..
+            }
+            | DesignFeature::Revolution {
+                sketch,
+                profile_face,
+                regions,
+                ..
+            }
+            | DesignFeature::Groove {
+                sketch,
+                profile_face,
+                regions,
+                ..
             },
             to,
         ) => {
@@ -74,22 +110,31 @@ fn set_profile(feature: &mut DesignFeature, to: Result<FeatureId, FacePick>) -> 
             regions.clear();
         }
         (
-            DesignFeature::Revolution {
-                sketch, regions, ..
+            DesignFeature::Helix {
+                sketch,
+                profile_face,
+                ..
             }
-            | DesignFeature::Groove {
-                sketch, regions, ..
+            | DesignFeature::Pipe {
+                profile: sketch,
+                profile_face,
+                ..
             },
-            Ok(id),
+            to,
         ) => {
-            *sketch = id;
-            regions.clear();
+            (*sketch, *profile_face) = match to {
+                Ok(id) => (Some(id), None),
+                Err(face) => (None, Some(face)),
+            };
         }
-        (DesignFeature::Helix { sketch, .. } | DesignFeature::Project { sketch, .. }, Ok(id)) => {
-            *sketch = id
+        (DesignFeature::Project { sketch, .. }, Ok(id)) => *sketch = id,
+        (_, Err(_)) => {
+            return Err(
+                "only a pad, pocket, revolution, groove, pipe or helix takes a face as its \
+                 profile"
+                    .into(),
+            );
         }
-        (DesignFeature::Pipe { profile, .. }, Ok(id)) => *profile = id,
-        (_, Err(_)) => return Err("only a pad or a pocket takes a face as its profile".into()),
         _ => return Err("this feature has no profile to change".into()),
     }
     Ok(())
@@ -220,15 +265,17 @@ pub fn retarget_feature_sketch(
         return Ok(());
     }
     match &mut feature {
-        DesignFeature::Pad { sketch, .. } | DesignFeature::Pocket { sketch, .. } => {
-            *sketch = Some(new_sketch)
-        }
-        DesignFeature::Revolution { sketch, .. }
+        DesignFeature::Pad { sketch, .. }
+        | DesignFeature::Pocket { sketch, .. }
+        | DesignFeature::Revolution { sketch, .. }
         | DesignFeature::Groove { sketch, .. }
         | DesignFeature::Helix { sketch, .. }
-        | DesignFeature::Hole { sketch, .. }
-        | DesignFeature::Rib { sketch, .. } => *sketch = new_sketch,
-        DesignFeature::Pipe { profile, .. } => *profile = new_sketch,
+        | DesignFeature::Pipe {
+            profile: sketch, ..
+        } => *sketch = Some(new_sketch),
+        DesignFeature::Hole { sketch, .. } | DesignFeature::Rib { sketch, .. } => {
+            *sketch = new_sketch
+        }
         _ => return Err("this feature is not sketch-based".into()),
     }
     document

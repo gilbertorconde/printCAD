@@ -343,9 +343,18 @@ pub enum DesignFeature {
         #[serde(default)]
         extras: ExtrudeExtras,
     },
-    /// Revolve the sketch profile about an in-plane axis, adding material.
+    /// Revolve the sketch profile (or a flat face of the solid) about an
+    /// in-plane axis, adding material.
     Revolution {
-        sketch: FeatureId,
+        /// The sketch whose profile it turns; `None` when the profile is
+        /// `profile_face`.
+        #[serde(default)]
+        sketch: Option<FeatureId>,
+        /// A flat face of the solid turned in place of a sketch's profile:
+        /// its boundaries are the profile, its plane the sketch's.
+        #[serde(default)]
+        profile_face: Option<FacePick>,
+
         #[walk(angle("angle", "Angle"))]
         angle_deg: f32,
         #[serde(default)]
@@ -388,14 +397,23 @@ pub enum DesignFeature {
         #[walk(setting)]
         regions: Vec<String>,
     },
-    /// Revolve the sketch profile and subtract it.
+    /// Revolve the sketch profile (or a flat face of the solid) and
+    /// subtract it.
     Groove {
         /// A cutting feature keeps only what it shares with the body
         /// instead of cutting it away.
         #[serde(default)]
         #[walk(setting)]
         keep_inside: bool,
-        sketch: FeatureId,
+        /// The sketch whose profile it cuts; `None` when the profile is
+        /// `profile_face`.
+        #[serde(default)]
+        sketch: Option<FeatureId>,
+        /// A flat face of the solid turned in place of a sketch's profile:
+        /// its boundaries are the profile, its plane the sketch's.
+        #[serde(default)]
+        profile_face: Option<FacePick>,
+
         #[walk(angle("angle", "Angle"))]
         angle_deg: f32,
         #[serde(default)]
@@ -464,14 +482,18 @@ pub enum DesignFeature {
         #[walk(with = crate::params::boolean_tolerance)]
         boolean_tolerance: Option<f32>,
     },
-    /// Sweep a profile sketch along a spine sketch's path.
+    /// Sweep a profile sketch (or a flat face of the solid) along a spine
+    /// sketch's path.
     Pipe {
         /// A cutting feature keeps only what it shares with the body
         /// instead of cutting it away.
         #[serde(default)]
         #[walk(setting)]
         keep_inside: bool,
-        profile: FeatureId,
+        /// The sketch whose profile it sweeps; `None` when the profile is
+        /// `profile_face`.
+        #[serde(default)]
+        profile: Option<FeatureId>,
         spine: FeatureId,
         /// How the section turns down the path; files that hold only the
         /// `frenet` flag read it as the frame it named.
@@ -516,9 +538,18 @@ pub enum DesignFeature {
         #[walk(setting)]
         path_curves: Vec<uuid::Uuid>,
     },
-    /// Sweep the sketch profile along a helix about an in-plane axis.
+    /// Sweep the sketch profile (or a flat face of the solid) along a
+    /// helix about an in-plane axis.
     Helix {
-        sketch: FeatureId,
+        /// The sketch whose profile it sweeps; `None` when the profile is
+        /// `profile_face`.
+        #[serde(default)]
+        sketch: Option<FeatureId>,
+        /// A flat face of the solid turned in place of a sketch's profile:
+        /// its boundaries are the profile, its plane the sketch's.
+        #[serde(default)]
+        profile_face: Option<FacePick>,
+
         axis: RevolveAxis,
         /// An axis that does not run along the sketch plane is taken as its
         /// shadow on it, rather than refused.
@@ -1592,7 +1623,7 @@ mod tests {
             profile_face: None,
             refine: false,
             boolean_tolerance: None,
-            profile: FeatureId::new(),
+            profile: Some(FeatureId::new()),
             spine: FeatureId::new(),
             orientation: PipeOrientation::Binormal {
                 x: 0.0,
@@ -1625,7 +1656,7 @@ mod tests {
             profile_face: None,
             refine: false,
             boolean_tolerance: None,
-            profile: a,
+            profile: Some(a),
             spine: b,
             orientation,
             corner: PipeCorner::Transformed,

@@ -119,7 +119,14 @@ An edge, datum line or body axis taken as the axis must run along the sketch
 plane; with `project_axis = true` one tilted to it turns about its shadow on
 the plane, and only one square to it is refused. Groove and helix take it too.
 
-It is refused without a sketch.
+With no sketch, `face_point` and `face_normal` name a flat face of the solid
+to turn instead (`profile_face`). A face has no sketch axes: its `axis` is an
+edge, `{Edge = {point = {x, y, z}, direction = {x, y, z}}}` in the body's own
+frame, a datum line `{Datum = id}` or a body axis, and its build fails, saying
+what to pick, until it has one. It turns from where it lies: `start_angle_deg`
+is for a sketch. Groove and helix take a face the same way.
+
+It is refused with neither a sketch nor a face.
 
 See also: `design.groove`, `design.helix`
 
@@ -134,6 +141,22 @@ local body = pc.doc.feature{id = tube}.body
 -- The sketch's y axis on XZ is the world's Z: a tube 10 to 15 mm out, 20 tall.
 local volume = pc.doc.measure{body = body}.volume
 assert(math.abs(volume - math.pi * (15 ^ 2 - 10 ^ 2) * 20) < 1e-3, volume)
+```
+
+### A block's top face turned a quarter turn up about its edge
+
+```lua
+local s = pc.sketch.new{plane = "XY"}
+pc.sketch.rect{sketch = s, x = 0, y = 0, width = 20, height = 10}
+local block = pc.design.pad{sketch = s, length = 10}
+local body = pc.doc.feature{id = block}.body
+-- The top face, turned 90 degrees about its edge along X at y = 0: up, out
+-- of the block, a quarter of a cylinder of radius 10 and length 20.
+pc.design.revolve{body = body, face_point = {10, 5, 10}, face_normal = {0, 0, 1},
+  angle_deg = 90, axis = {Edge = {point = {10, 0, 10}, direction = {1, 0, 0}}}}
+assert(#pc.doc.rebuild() == 0, "the revolution builds")
+local volume = pc.doc.measure{body = body}.volume
+assert(math.abs(volume - (2000 + math.pi * 100 / 4 * 20)) < 1e-3, volume)
 ```
 
 ## design.groove
@@ -168,7 +191,10 @@ assert(math.abs(volume - (math.pi * 100 * 20 - math.pi * (100 - 64) * 4)) < 1e-3
 faces of the body's solid, each `{point = {x, y, z}, normal = {x, y, z}}` in
 the body's own frame, mixed as needed. Given only `sketch`, the loft has that
 one section and fails at `pc.doc.rebuild()` (a loft needs at least two
-sections); given `sketch` and `sections`, the sketch goes first.
+sections); given `sketch` and `sections`, the sketch goes first. The
+toolbar's Loft with no sketch selected takes every flat face picked in the
+view as a section, in the order picked, after the selected sketch when there
+is one.
 
 It goes in the first sketch's body; with faces only, it needs `body` (or a
 selected body). Later sketches may be of other bodies. A sketch of a single
@@ -244,9 +270,12 @@ assert(math.abs(volume - (4000 - math.pi * 25 * 6 / 3)) < 1e-3, volume)
 
 ## design.pipe, design.subtractive_pipe
 
-`sketch` is the profile. The path is `spine`, a sketch id; left out, it is the
-latest other sketch of the profile's body. The profile sits at either end of
-the path, and the pipe runs from there.
+`sketch` is the profile; with no sketch, `face_point` and `face_normal` name a
+flat face of the solid to sweep instead (`profile_face`). The path is `spine`,
+a sketch id; left out, it is the latest other sketch of the profile's body
+(the body's latest sketch, for a face). `path_edges`, edges of the solid each
+`{point = {x, y, z}, direction = {x, y, z}}`, run it along them instead. The
+profile sits at either end of the path, and the pipe runs from there.
 
 `spine` may be a sketch of any body. Left out, it is refused when the
 profile's body has no other sketch.
@@ -257,7 +286,8 @@ sets how the profile turns along it.
 `path_curves`, ids of the path sketch's curves, makes the path of those alone,
 one chain; left out, the path is every curve the sketch draws. The toolbar's
 Pipe with curves of a sketch picked in the view takes that sketch's picked
-curves as the path and the body's latest other sketch as the profile.
+curves as the path, and as the profile a flat face of the solid picked with
+them, else the body's latest other sketch.
 
 ## design.pipe
 
@@ -322,7 +352,9 @@ assert(math.abs(volume - (2000 - math.pi * 4 * 20 / 2)) < 1e-3, volume)
 ## design.helix, design.subtractive_helix
 
 It sweeps the sketch along a helix about the sketch's y axis through its
-origin (`axis`, as `design.revolve` takes it). `mode` says which two of
+origin (`axis`, as `design.revolve` takes it), or a flat face of the solid
+named by `face_point` and `face_normal`, which turns about an edge, a datum
+line or a body axis as a revolution's face does. `mode` says which two of
 `pitch`, `height` and `turns` count: PitchHeight (the default: 5 mm pitch, 20
 mm high; `turns` is then ignored), PitchTurns, HeightTurns, or
 HeightTurnsGrowth with `growth` per turn.

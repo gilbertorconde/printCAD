@@ -632,9 +632,9 @@ fn second_side_combo(
     }
 }
 
-/// A pad's or a pocket's face profile, when it has one: where it is, and a
-/// flat face picked in the view to take its place.
-fn face_profile_row(
+/// A feature's face profile, when it has one: where it is, and a flat face
+/// picked in the view to take its place.
+pub(super) fn face_profile_row(
     f: &mut Form,
     ctx: &WorkbenchRuntimeContext,
     body: BodyId,
