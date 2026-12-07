@@ -4,6 +4,16 @@ Each release is a `## <version>` heading, its topics `### <topic>`, and one
 bullet per change. The start page's What's new shows these, the running
 version first.
 
+## 0.22.0
+
+### Design
+- Loft, Pipe, Revolution, Groove and Helix start from picked flat faces of the body, no sketch needed: a loft through the faces in the order picked, a pipe along a sketch or picked curves, a turn about a picked edge or datum line. A file whose Pipe, Revolution, Groove or Helix takes a face as its profile opens only in this version and later.
+- Text and Wrap on a cylinder, cone, sphere, torus or turned face run round it along its rings: a line of text stays at one height on a cone, and text turned by an angle keeps that angle to the rings.
+- Text and Project split a face along many letters several times faster, and raise or sink all the letters in one step.
+
+### Kernel
+- Built on ogeom 0.23.6.
+
 ## 0.21.0
 
 ### Design
