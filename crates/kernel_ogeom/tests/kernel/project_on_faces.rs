@@ -804,7 +804,7 @@ fn skipping_curves_laid_past_the_face_costs_little() {
         assert_eq!(split.pieces.len(), 3, "{:?}", split.missed);
         took
     };
-    let ratio = typical_ratio((0..15).map(|_| (time(&squares[..2]), time(&squares))));
+    let ratio = typical_ratio((0..41).map(|_| (time(&squares[..2]), time(&squares))));
     assert!(
         ratio < 1.25,
         "the misses cost {ratio:.2}x the landing curves alone"
@@ -936,7 +936,7 @@ fn skipping_curves_laid_past_a_face_on_a_turned_twin_surface_costs_little() {
         assert_eq!(split.pieces.len(), 3, "{:?}", split.missed);
         took
     };
-    let ratio = typical_ratio((0..15).map(|_| (time(&squares[..2]), time(&squares))));
+    let ratio = typical_ratio((0..41).map(|_| (time(&squares[..2]), time(&squares))));
     assert!(
         ratio < 1.25,
         "the misses cost {ratio:.2}x the landing curves alone"
