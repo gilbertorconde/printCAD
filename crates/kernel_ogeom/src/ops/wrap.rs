@@ -1,10 +1,15 @@
 //! A sketch wrapped onto a curved face, laid as a flat sheet through the
-//! kernel's `SurfaceSheet` by geodesic polar coordinates: its origin where
-//! the sketch's middle lands along its plane's normal, its `+x` the
-//! sketch's x direction there. Lengths along every line through the middle
-//! are kept, and lengths across those lines stretch as the surface's
-//! curvature makes them; a cylinder and a cone, which unroll flat, keep
-//! every length.
+//! kernel's `SurfaceSheet`: its origin where the sketch's middle lands
+//! along its plane's normal, its `+x` the sketch's x direction there.
+//!
+//! On a surface of revolution the sheet runs along the parallels: a line
+//! of the sketch square to the axis goes round it at one height, lengths
+//! along the middle's parallel and along every meridian are kept, and
+//! another parallel stretches by its radius over the middle's. A line the
+//! sketch leans keeps its lean to the parallels. On any other surface the
+//! sheet is laid by geodesic polar coordinates: lengths along every line
+//! through the middle are kept, and lengths across those lines stretch as
+//! the surface's curvature makes them.
 //!
 //! Each curve is carried as a curve in the surface's chart composed with
 //! the surface, so it lies on it exactly; the kernel fits the chart curve
@@ -27,10 +32,22 @@ use crate::profile::BuiltWire;
 /// How far the fitted chart curves may stand off the mapped points, mm.
 const FIT_TOLERANCE: f64 = 1e-4;
 
-/// How a sheet is carried away from its origin: by geodesic polar
-/// coordinates, whose radius on the sheet is the distance along the
-/// surface from the origin, a development where the surface unrolls.
-const SHEET_METHOD: SheetMethod = SheetMethod::Geodesic;
+/// How a sheet is carried away from its origin on `surface`: along its
+/// parallels where it is a surface of revolution (or a trimmed or offset
+/// one), else by geodesic polar coordinates, whose radius on the sheet is
+/// the distance along the surface from the origin.
+fn sheet_method(surface: &SurfaceGeometry) -> SheetMethod {
+    match surface {
+        SurfaceGeometry::Cylinder(_)
+        | SurfaceGeometry::Cone(_)
+        | SurfaceGeometry::Sphere(_)
+        | SurfaceGeometry::Torus(_)
+        | SurfaceGeometry::Revolution(_) => SheetMethod::Parallels,
+        SurfaceGeometry::Trimmed(t) => sheet_method(t.basis()),
+        SurfaceGeometry::Offset(o) => sheet_method(o.basis()),
+        _ => SheetMethod::Geodesic,
+    }
+}
 
 /// The share of the sketch's own reach a sheet reaches past it.
 const SHEET_MARGIN: f64 = 0.02;
@@ -40,11 +57,15 @@ pub(super) struct Development {
     sheet: SurfaceSheet,
     /// The face the sheet is laid on.
     face: Shape,
-    /// The sketch's middle, and its plane's directions the sheet's `+x` and
-    /// `+y` stand for.
+    /// The sketch's middle, and its plane's directions its own `x` and `y`
+    /// run along.
     middle: Point,
     across: Vector,
     up: Vector,
+    /// Where the sketch's `x` and `y` directions land on the sheet: its
+    /// `+x` and `+y`, but turned where the sheet runs along parallels and
+    /// the sketch's `x` leans off them.
+    turn: [[f64; 2]; 2],
 }
 
 impl Development {
@@ -94,16 +115,21 @@ impl Development {
         let placement = SheetPlacement {
             at,
             x_direction: Direction::new(across, tol()).map_err(|e| e.to_string())?,
-            method: SHEET_METHOD,
+            method: sheet_method(&placed_surface(model, &face)?),
         };
         let sheet = SurfaceSheet::new(model, &face, &placement, reach, tol())
             .map_err(|e| format!("the sketch cannot be laid onto the face: {e}"))?;
+        let turn = match placement.method {
+            SheetMethod::Parallels => sketch_axes_on_parallels(&sheet, at, n, (across, up), reach)?,
+            _ => [[1.0, 0.0], [0.0, 1.0]],
+        };
         Ok(Self {
             sheet,
             face,
             middle,
             across,
             up,
+            turn,
         })
     }
 
@@ -167,16 +193,18 @@ impl Development {
     /// `curve` over `range`, a curve on the sketch's plane, as a curve on
     /// the sheet, with the range of its parameter that covers it: its exact
     /// B-spline with every control point mapped, the map from the plane to
-    /// the sheet being a rigid motion, or fitted through its mapped points
-    /// where that spline is periodic.
+    /// the sheet being a rigid motion (about the middle, by `turn`), or
+    /// fitted through its mapped points where that spline is periodic.
     fn on_sheet(
         &self,
         curve: &Curve,
         range: (f64, f64),
     ) -> Result<(PlanarCurve, (f64, f64)), String> {
+        let [ex, ey] = self.turn;
         let flat = |p: Point| {
             let d = p - self.middle;
-            Point2::new(d.dot(self.across), d.dot(self.up))
+            let (a, b) = (d.dot(self.across), d.dot(self.up));
+            Point2::new(a * ex[0] + b * ey[0], a * ex[1] + b * ey[1])
         };
         if let Ok(spline) = curve.to_bspline_over(range, tol())
             && !spline.is_periodic()
@@ -216,6 +244,64 @@ impl Development {
             .map_err(|e| format!("fitting a curve of the sketch failed: {e}"))?;
         Ok((PlanarCurve::BSpline(chart), domain))
     }
+}
+
+/// The sketch's `x` and `y`, the plane directions `across` and `up` of a
+/// plane whose normal is `n`, on a sheet laid along parallels from `at`:
+/// each as its parts along the sheet's `+x` and `+y`. The sketch's line
+/// square to the surface's axis is the one the parallel runs along, so a
+/// sketch line square to the axis goes round it at one height wherever
+/// the sketch's middle lands, and a line leaning off it keeps its lean.
+fn sketch_axes_on_parallels(
+    sheet: &SurfaceSheet,
+    at: Point,
+    n: Vector,
+    (across, up): (Vector, Vector),
+    reach: f64,
+) -> Result<[[f64; 2]; 2], String> {
+    let landed = |p: Point2| -> Result<Vector, String> {
+        let chart = sheet
+            .chart_point(p)
+            .map_err(|e| format!("the sketch cannot be laid onto the face: {e}"))?;
+        let q = sheet
+            .surface()
+            .point_at(chart.x, chart.y, tol())
+            .map_err(|e| e.to_string())?;
+        Ok(q - at)
+    };
+    // The origin's parallel is a circle about the axis: three of its
+    // points give the axis's direction, square to its plane.
+    let wide = reach / 4.0;
+    let (behind, ahead) = (
+        landed(Point2::new(-wide, 0.0))?,
+        landed(Point2::new(wide, 0.0))?,
+    );
+    let axis = behind.cross(ahead);
+    let axis = axis * (1.0 / axis.magnitude().max(f64::MIN_POSITIVE));
+    let step = reach * 1e-4;
+    let up_sheet = landed(Point2::new(0.0, step))? - landed(Point2::new(0.0, -step))?;
+    let on_plane = |v: Vector| -> Result<(f64, f64), String> {
+        let v = v - n * v.dot(n);
+        let (a, b) = (v.dot(across), v.dot(up));
+        let length = a.hypot(b);
+        if length <= 1e-9 {
+            return Err("the surface's axis stands along the sketch's normal".into());
+        }
+        Ok((a / length, b / length))
+    };
+    // The plane's direction square to the axis, the way the parallel
+    // runs, and the one square to it the way the meridian runs.
+    let mut x = on_plane(n.cross(axis))?;
+    if x.0 * (ahead - behind).dot(across) + x.1 * (ahead - behind).dot(up) < 0.0 {
+        x = (-x.0, -x.1);
+    }
+    let mut y = (-x.1, x.0);
+    if y.0 * up_sheet.dot(across) + y.1 * up_sheet.dot(up) < 0.0 {
+        y = (-y.0, -y.1);
+    }
+    // A sketch point (a, b) lands at ((a, b)·x, (a, b)·y) on the sheet:
+    // each column below is where one sketch axis lands.
+    Ok([[x.0, y.0], [x.1, y.1]])
 }
 
 /// Which of `faces` the line through `middle` along `along` meets nearest

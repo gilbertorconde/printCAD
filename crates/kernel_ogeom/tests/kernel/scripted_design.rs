@@ -359,3 +359,134 @@ mod heavy {
         follows_its_radius(&[5.0, 30.0], "LL");
     }
 }
+
+/// The cone's side, radius 12 at its foot and 6 at its top 20 mm up, as a
+/// primitive.
+const CONE: &str = r#"
+    pc.design.primitive{body = "BODY",
+      kind = {Cone = {radius1 = 12, radius2 = 6, height = 20, angle_deg = 360}}}
+"#;
+
+/// The pieces "LLLL" wrapped onto the side of the cone `base` makes (the
+/// shape of [`CONE`]) split off, turned `angle` degrees, as the sheet laid
+/// along the cone's parallels reads them: each piece's least turn about
+/// the axis times the radius where the text's middle lands (the sheet's
+/// `x`, kept round that parallel) and its least length up the slant (the
+/// sheet's `y`), in the order they go round.
+fn letters_wrapped_on_a_cone(base: &str, angle: f64) -> Vec<(f64, f64)> {
+    use ogeom::core::Tolerances;
+    use ogeom::mesh::{Deflection, triangulate_face};
+    use ogeom::topo::{ShapeType, explore_unique};
+    let blob = built(&format!(
+        r#"
+        {base}
+        pc.design.text{{body = "BODY", text = "LLLL", size = 3, mode = "Split", wrap = true,
+          angle = {angle}, face_point = {{0, -9, 10}}, face_normal = {{0, -1, 0.3}}}}
+        "#
+    ))
+    .unwrap();
+    let (model, shape) = super::common::read_shape(&blob);
+    let tol = Tolerances::millimetres();
+    let fine = Deflection {
+        chord: 1e-3,
+        ..Deflection::default()
+    };
+    // The slant rises 20 over a run of 6.
+    let slant = (20.0_f64 * 20.0 + 6.0 * 6.0).sqrt() / 20.0;
+    let mut pieces: Vec<(f64, f64, f64, f64)> = Vec::new();
+    for face in explore_unique(&model, &shape, ShapeType::Face).unwrap() {
+        let drawn = triangulate_face(&model, &face, fine, tol).unwrap();
+        let area: f64 = drawn
+            .triangles
+            .iter()
+            .map(|t| {
+                let [a, b, c] = t.map(|i| drawn.positions[i as usize]);
+                (b - a).cross(c - a).magnitude() / 2.0
+            })
+            .sum();
+        if area > 20.0 {
+            continue;
+        }
+        let turn = |p: &ogeom::math::Point| p.y.atan2(p.x);
+        let low_turn = drawn
+            .positions
+            .iter()
+            .map(turn)
+            .fold(f64::INFINITY, f64::min);
+        let low_z = drawn
+            .positions
+            .iter()
+            .map(|p| p.z)
+            .fold(f64::INFINITY, f64::min);
+        let high_z = drawn
+            .positions
+            .iter()
+            .map(|p| p.z)
+            .fold(f64::NEG_INFINITY, f64::max);
+        pieces.push((low_turn, low_z, high_z, area));
+    }
+    assert_eq!(pieces.len(), 4, "a piece for each letter: {pieces:?}");
+    pieces.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // The text's middle is the sheet's origin; the meridian is straight
+    // and kept, so it lands halfway up the pieces' span.
+    let low = pieces.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
+    let high = pieces.iter().map(|p| p.2).fold(f64::NEG_INFINITY, f64::max);
+    let r0 = 12.0 - 0.3 * (low + high) / 2.0;
+    pieces
+        .iter()
+        .map(|&(turn, z, _, _)| (turn * r0, z * slant))
+        .collect()
+}
+
+/// Text written on a cone runs round it, its baseline along a parallel,
+/// and text turned by an angle keeps that angle to the parallels: the
+/// letters, alike but for where they stand, are laid along the line the
+/// angle gives, as far apart as the straight text's.
+#[test]
+fn text_on_a_cone_runs_round_it_at_its_angle() {
+    let straight = letters_wrapped_on_a_cone(CONE, 0.0);
+    let feet = straight.iter().map(|p| p.1);
+    let spread =
+        feet.clone().fold(f64::NEG_INFINITY, f64::max) - feet.fold(f64::INFINITY, f64::min);
+    assert!(
+        spread < 1e-3,
+        "the letters stand at one height: {straight:?}"
+    );
+    let reach = straight[3].0 - straight[0].0;
+    assert!(reach > 3.0, "the letters spread round: {straight:?}");
+
+    let turned = letters_wrapped_on_a_cone(CONE, 20.0);
+    let (dx, dy) = (turned[3].0 - turned[0].0, turned[3].1 - turned[0].1);
+    let angle = dy.atan2(dx).to_degrees();
+    assert!(
+        (angle - 20.0).abs() < 0.05,
+        "the baseline leans {angle} degrees"
+    );
+    assert!(
+        (dx.hypot(dy) - reach).abs() < 1e-3 * reach,
+        "{} against {reach} straight",
+        dx.hypot(dy)
+    );
+}
+
+/// Text on a ruled loft between two circles, the cone of [`CONE`], runs
+/// round it as on the primitive.
+#[test]
+#[ignore = "kernel: a ruled loft between coaxial circles gives a B-spline, where wrapped text stops mid-face (ogeom-rs#1581)"]
+fn text_on_a_ruled_loft_between_circles_runs_round_it() {
+    let loft = r#"
+        local a = pc.sketch.new{body = "BODY", plane = "XY"}
+        pc.sketch.circle{sketch = a, x = 0, y = 0, radius = 12}
+        local c = pc.sketch.new{body = "BODY", plane = "XY", offset = 20}
+        pc.sketch.circle{sketch = c, x = 0, y = 0, radius = 6}
+        pc.design.loft{sketch = a, ruled = true, sections = {a, c}}
+    "#;
+    let letters = letters_wrapped_on_a_cone(loft, 0.0);
+    let primitive = letters_wrapped_on_a_cone(CONE, 0.0);
+    for (on_loft, on_primitive) in letters.iter().zip(&primitive) {
+        assert!(
+            (on_loft.0 - on_primitive.0).abs() < 1e-3 && (on_loft.1 - on_primitive.1).abs() < 1e-3,
+            "{letters:?} on the loft, {primitive:?} on the primitive"
+        );
+    }
+}
