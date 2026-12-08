@@ -349,6 +349,49 @@ fn draft_tilts_side_faces() {
     assert_close(min[0], 0.0, 1e-3, "opposite face untouched");
 }
 
+/// A drafted wall takes the round tangent to it along, and the round the
+/// wall beyond it: the walk stops at sharp edges, so the far walls stay.
+#[test]
+fn draft_carries_the_rounds_tangent_to_a_wall() {
+    use kernel_api::EdgeProbe;
+    let result = chain(&[
+        block(),
+        SolidOp::Fillet {
+            radius: 2.0,
+            edges: EdgeSelection::Picked(vec![EdgeProbe {
+                faces: [0, 0],
+                point: [20.0, 0.0, 5.0],
+                direction: [0.0, 0.0, 1.0],
+            }]),
+            follow_tangent: false,
+            corner: Default::default(),
+            distances: None,
+            auto: false,
+            variable: None,
+            overflow: Default::default(),
+        },
+        SolidOp::Draft {
+            face_names: Vec::new(),
+            angle_deg: -10.0,
+            neutral_point: [0.0, 0.0, 0.0],
+            neutral_normal: [0.0, 0.0, 1.0],
+            pull_dir: None,
+            faces: vec![[20.0, 10.0, 5.0]],
+        },
+    ]);
+    let (min, max) = result.bounds_mm.expect("bounds");
+    let lean = (10.0_f32.to_radians().tan()) * 10.0;
+    assert_close(max[0], 20.0 + lean, 0.1, "the picked wall leans out");
+    assert_close(
+        min[1],
+        -lean,
+        0.1,
+        "the wall past the round leans out with it",
+    );
+    assert_close(min[0], 0.0, 1e-3, "the far wall stays");
+    assert_close(max[1], 20.0, 1e-3, "the back wall stays");
+}
+
 /// Copies without their original: the whole solid gives way to its
 /// copies, and a feature named an original leaves the solid as it was.
 #[test]
