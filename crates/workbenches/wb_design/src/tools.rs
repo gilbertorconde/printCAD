@@ -458,40 +458,46 @@ impl DesignWorkbench {
                 let face = crate::text_feature::picked_face(ctx, body).ok_or_else(|| {
                     given.say(
                         "Click a shaft's or a bore's round face in the viewport first",
-                        "It needs a cylindrical face: give `face_point` and `face_normal`",
+                        "It needs a cylindrical or conical face: give `face_point` and \
+                         `face_normal`",
                     )
                 })?;
-                // The ISO metric coarse size nearest the face: by its major
-                // diameter on a shaft, its minor in a bore.
-                let size = match face.surface {
-                    Some(kernel_api::FaceSurface::Cylinder {
-                        origin,
-                        axis,
-                        radius,
-                    }) => {
-                        let off: [f32; 3] = std::array::from_fn(|k| face.point[k] - origin[k]);
-                        let along: f32 = (0..3).map(|k| off[k] * axis[k]).sum();
-                        let outward: f32 = (0..3)
-                            .map(|k| (off[k] - axis[k] * along) * face.normal[k])
-                            .sum();
-                        build::nearest_thread_size(
-                            ThreadStandard::IsoMetricCoarse,
-                            f64::from(radius) * 2.0,
-                            outward > 0.0,
-                        )
+                // The size nearest the face, by its major diameter on a shaft
+                // and its minor in a bore: ISO metric coarse on a cylinder,
+                // NPT on a cone, which tapers.
+                let nearest = |standard: ThreadStandard, origin: [f32; 3], axis: [f32; 3]| {
+                    let off: [f32; 3] = std::array::from_fn(|k| face.point[k] - origin[k]);
+                    let along: f32 = (0..3).map(|k| off[k] * axis[k]).sum();
+                    let radial: [f32; 3] = std::array::from_fn(|k| off[k] - axis[k] * along);
+                    let outward: f32 = (0..3).map(|k| radial[k] * face.normal[k]).sum();
+                    let radius = radial.iter().map(|c| c * c).sum::<f32>().sqrt();
+                    let size = build::nearest_thread_size(
+                        standard,
+                        f64::from(radius) * 2.0,
+                        outward > 0.0,
+                    );
+                    (standard, size)
+                };
+                let (standard, size) = match face.surface {
+                    Some(kernel_api::FaceSurface::Cylinder { origin, axis, .. }) => {
+                        nearest(ThreadStandard::IsoMetricCoarse, origin, axis)
                     }
-                    None => "M6".to_string(),
+                    Some(kernel_api::FaceSurface::Cone { apex, axis, .. }) => {
+                        nearest(ThreadStandard::Npt, apex, axis)
+                    }
+                    None => (ThreadStandard::IsoMetricCoarse, "M6".to_string()),
                     Some(_) => {
                         return Err(given.say(
-                            "A thread goes on a round face: click a shaft's or a bore's face",
-                            "`face_point` must name a cylindrical face",
+                            "A thread goes on a round face: click a shaft's, a bore's or a \
+                             taper's face",
+                            "`face_point` must name a cylindrical or conical face",
                         ));
                     }
                 };
                 (
                     DesignFeature::Thread {
                         face: FacePick::of(face),
-                        thread: Some(ThreadSpec::new(ThreadStandard::IsoMetricCoarse, &size)),
+                        thread: Some(ThreadSpec::new(standard, &size)),
                         pitch: 1.0,
                         depth: 0.6,
                         length: 10.0,

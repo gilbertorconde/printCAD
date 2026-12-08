@@ -1,10 +1,10 @@
-//! Threads cut into a cylindrical face, measured against the volume
-//! their groove's section takes turned round the face's axis.
+//! Threads cut into a cylindrical or conical face, measured against the
+//! volume their groove's section takes turned round the face's axis.
 
 #[cfg(feature = "heavy-tests")]
 use std::f64::consts::TAU;
 
-use kernel_api::{FaceProbe, FaceThread, PrimitiveKind, SolidOp};
+use kernel_api::{FaceProbe, FaceThread, PrimitiveKind, SolidOp, ThreadTaper};
 
 use super::common::{primitive, primitive_feature, try_chain};
 
@@ -42,6 +42,35 @@ fn side_at(radius: f64, z: f64, external: bool) -> FaceProbe {
     }
 }
 
+/// A frustum about Z on the XY plane, `r1` round at its foot and `r2` at
+/// its top, `height` tall, made as `op`.
+fn frustum(r1: f64, r2: f64, height: f64, op: kernel_api::BooleanOp) -> SolidOp {
+    SolidOp::Primitive {
+        kind: PrimitiveKind::Cone {
+            radius1: r1,
+            radius2: r2,
+            height,
+            angle_deg: 360.0,
+        },
+        placement: kernel_api::Placement::default(),
+        op,
+    }
+}
+
+/// A point of the wall of a frustum from `r1` at its foot to `r2` at
+/// `height`, at height `z`, facing out of the material: away from the
+/// axis on a taper shaft, toward it in a taper bore.
+fn cone_side_at(r1: f64, r2: f64, height: f64, z: f64, external: bool) -> FaceProbe {
+    let slope = (r2 - r1) / height;
+    let side = if external { 1.0 } else { -1.0 };
+    let len = slope.hypot(1.0);
+    FaceProbe {
+        point: [r1 + slope * z, 0.0, z],
+        normal: [side / len, 0.0, -side * slope / len],
+        name: 0,
+    }
+}
+
 /// An ISO metric thread of `pitch`: the groove 5/8 of the fundamental
 /// triangle deep, 60° between its flanks.
 fn metric(pitch: f64) -> FaceThread {
@@ -57,12 +86,14 @@ fn metric(pitch: f64) -> FaceThread {
 /// face: each axial section of it, an annulus between the face (`radius`)
 /// and the groove's root, takes the groove's share of that annulus turned
 /// once a pitch, so the volume is the groove's section in the material
-/// turned round the axis, once per pitch of length.
+/// turned round the axis, once per pitch of length. The groove's floor is
+/// a pitch's eighth wide, or as wide as the land where the flanks leave
+/// less than a quarter pitch for the two flats.
 #[cfg(feature = "heavy-tests")]
 fn groove_volume(radius: f64, form: &FaceThread, external: bool, length: f64) -> f64 {
     let (p, h) = (form.pitch, form.depth);
     let tan = (form.flank_deg * 0.5).to_radians().tan();
-    let crest = p / 16.0;
+    let crest = (p / 16.0).min((p - 2.0 * h * tan) / 4.0);
     let root = if external { radius - h } else { radius + h };
     // ∫ 2πρ · 2(crest + |ρ − root| tan) dρ between the face and the root.
     let steps = 2000;
@@ -102,6 +133,52 @@ fn a_thread_on_a_flat_face_fails_on_its_op() {
     let err = try_chain(&[block, thread(face, metric(1.0))]).unwrap_err();
     assert_eq!(err.op_index, 1);
     assert!(err.message.contains("cylindrical"), "{}", err.message);
+}
+
+/// A form made for one kind of round face refuses the other, naming the
+/// face it goes on: a tapered standard's a cone, a straight one's a
+/// cylinder.
+#[test]
+fn a_thread_form_refuses_the_other_kind_of_round_face() {
+    use kernel_api::BooleanOp;
+    let cylinder = primitive(PrimitiveKind::Cylinder {
+        radius: 5.0,
+        height: 4.0,
+        angle_deg: 360.0,
+    });
+    let on_cylinder = FaceProbe {
+        point: [5.0, 0.0, 1.0],
+        normal: [1.0, 0.0, 0.0],
+        name: 0,
+    };
+    let tapered = FaceThread {
+        taper: ThreadTaper::Tapered,
+        ..metric(1.0)
+    };
+    let err = try_chain(&[cylinder, thread(on_cylinder, tapered)]).unwrap_err();
+    assert_eq!(err.op_index, 1);
+    assert!(
+        err.message.contains("goes on a conical face"),
+        "{}",
+        err.message
+    );
+
+    let (r1, r2, h) = (5.0, 5.0 - 4.0 / 32.0, 4.0);
+    let straight = FaceThread {
+        taper: ThreadTaper::Straight,
+        ..metric(1.0)
+    };
+    let err = try_chain(&[
+        frustum(r1, r2, h, BooleanOp::NewSolid),
+        thread(cone_side_at(r1, r2, h, 1.0, true), straight),
+    ])
+    .unwrap_err();
+    assert_eq!(err.op_index, 1);
+    assert!(
+        err.message.contains("goes on a cylindrical face"),
+        "{}",
+        err.message
+    );
 }
 
 /// A Thread feature on the side of a shaft of `radius` about Z, picked at
@@ -327,6 +404,85 @@ mod heavy {
         let want = groove_volume(r, &form, false, h);
         assert!(
             (removed - want).abs() < want * 0.01,
+            "removed {removed}, the groove's {want}"
+        );
+    }
+
+    /// A BSP taper thread (55°, 0.640 P deep, 14 per inch) down the whole
+    /// of a taper shaft narrowing 1 in 16 on the diameter takes its groove
+    /// turned round the cone. The section is the form's square to the
+    /// axis all along, and the groove's volume grows linearly with the
+    /// radius, so the groove at the frustum's mean radius is its whole
+    /// volume; the 2 % leaves room for the taper's ends, which a
+    /// cylinder's tests hold to 1 %, and is far below the whole groove an
+    /// uncut cone would miss.
+    #[test]
+    fn an_external_thread_tapers_with_a_cone() {
+        let (r1, h) = (10.5, 4.0);
+        let r2 = r1 - h / 32.0;
+        let pitch = 25.4 / 14.0;
+        let form = FaceThread {
+            pitch,
+            depth: 0.640_327 * pitch,
+            flank_deg: 55.0,
+            taper: ThreadTaper::Tapered,
+            ..Default::default()
+        };
+        let uncut = PI * h / 3.0 * (r1 * r1 + r1 * r2 + r2 * r2);
+        let built = chain(&[
+            frustum(r1, r2, h, BooleanOp::NewSolid),
+            thread(cone_side_at(r1, r2, h, 1.0, true), form),
+        ]);
+        assert!(is_sound(&built.brep_blob), "a closed solid");
+        let removed = uncut - volume(&built.brep_blob);
+        let want = groove_volume((r1 + r2) * 0.5, &form, true, h);
+        assert!(
+            (removed - want).abs() < want * 0.02,
+            "removed {removed}, the groove's {want}"
+        );
+    }
+
+    /// An NPT thread (60°, 0.8 P deep, 18 per inch) down a taper bore
+    /// widening 1 in 16 on the diameter takes the internal groove turned
+    /// round the cone, by the same mean-radius measure as the shaft's. Its
+    /// flanks leave less than a quarter pitch of flats, so the floor and
+    /// the land are as wide as each other.
+    #[test]
+    fn an_internal_thread_tapers_with_a_conical_bore() {
+        let (r1, h) = (8.0, 4.0);
+        let r2 = r1 + h / 32.0;
+        let pitch = 25.4 / 18.0;
+        let form = FaceThread {
+            pitch,
+            depth: 0.8 * pitch,
+            flank_deg: 60.0,
+            taper: ThreadTaper::Tapered,
+            ..Default::default()
+        };
+        let block = SolidOp::Primitive {
+            kind: PrimitiveKind::Box {
+                length: 30.0,
+                width: 30.0,
+                height: h,
+            },
+            placement: Placement {
+                origin: [-15.0, -15.0, 0.0],
+                ..Placement::default()
+            },
+            op: BooleanOp::NewSolid,
+        };
+        let bore = frustum(r1, r2, h, BooleanOp::Cut);
+        let drilled = volume(&chain(&[block.clone(), bore.clone()]).brep_blob);
+        let built = chain(&[
+            block,
+            bore,
+            thread(cone_side_at(r1, r2, h, 1.0, false), form),
+        ]);
+        assert!(is_sound(&built.brep_blob), "a closed solid");
+        let removed = drilled - volume(&built.brep_blob);
+        let want = groove_volume((r1 + r2) * 0.5, &form, false, h);
+        assert!(
+            (removed - want).abs() < want * 0.02,
             "removed {removed}, the groove's {want}"
         );
     }

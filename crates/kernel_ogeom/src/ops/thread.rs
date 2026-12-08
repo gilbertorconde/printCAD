@@ -1,8 +1,9 @@
-//! A thread cut into a cylindrical face of the solid by the kernel's
-//! `make_thread`: the face's end it starts from, its length and its form
-//! read from the feature.
+//! A thread cut into a cylindrical or conical face of the solid by the
+//! kernel's `make_thread`: the face's end it starts from, its length and its
+//! form read from the feature. On a cone the thread is tapered, its floor
+//! running parallel to the cone.
 
-use kernel_api::{FaceProbe, FaceThread};
+use kernel_api::{FaceProbe, FaceThread, ThreadTaper};
 use ogeom::offset::{ThreadForm, make_thread};
 use ogeom::topo::{Model, Shape};
 
@@ -11,11 +12,14 @@ use crate::convert::point;
 
 /// `base` with the thread a [`kernel_api::SolidOp::Thread`] cuts: the
 /// groove (the tooth space) between flanks `form.flank_deg` apart, its
-/// floor an eighth of a pitch wide and `form.depth` from the face, run
+/// floor an eighth of a pitch wide (as wide as the land between turns
+/// where the flanks leave less than a quarter pitch for the two) and
+/// `form.depth` from the face, run
 /// from the face's end nearer where it was picked (the other with
 /// `from_far_end`) for `form.length` (the face's whole length when none,
 /// or when longer), shallowing out over `run_out`, with a 45° chamfer at
-/// the starting end when asked.
+/// the starting end when asked. On a cone the thread tapers with it; a
+/// form made for one kind of face (`form.taper`) refuses the other.
 pub fn threaded(
     model: &mut Model,
     base: &Shape,
@@ -31,6 +35,7 @@ pub fn threaded(
         left_handed,
         chamfer,
         run_out,
+        taper,
     } = *form;
     if !(pitch > 0.0 && pitch.is_finite()) {
         return Err("the thread's pitch must be more than zero".into());
@@ -47,9 +52,10 @@ pub fn threaded(
     if run_out.is_nan() || run_out < 0.0 {
         return Err("the thread's run-out must not be negative".into());
     }
-    let root = pitch / 8.0;
     let flank_angle = (flank_deg * 0.5).to_radians();
-    let crest = pitch - root - 2.0 * depth * flank_angle.tan();
+    let flats = pitch - 2.0 * depth * flank_angle.tan();
+    let root = (pitch / 8.0).min(flats * 0.5);
+    let crest = flats - root;
     if crest <= 1e-6 * pitch {
         return Err(format!(
             "the thread's flanks, {depth:.3} mm deep and {flank_deg:.1}° apart, leave no land \
@@ -59,12 +65,30 @@ pub fn threaded(
 
     let face = crate::probe::face_for(model, base, probe, crate::probe::Reach::Pick)?;
     let (on_face, _) = crate::probe::outward_at(model, &face, point(probe.point))?;
-    let Some(crate::probe::Round::Cylinder { axis, .. }) = crate::probe::round_of(model, &face)
-    else {
-        return Err(
-            "a thread goes on a cylindrical face: pick a shaft's or a bore's round face".into(),
-        );
+    let (axis, cone) = match crate::probe::round_of(model, &face) {
+        Some(crate::probe::Round::Cylinder { axis, .. }) => (axis, false),
+        Some(crate::probe::Round::Cone { axis, .. }) => (axis, true),
+        None => {
+            return Err(
+                "a thread goes on a cylindrical or conical face: pick a shaft's, a \
+                        bore's or a taper's round face"
+                    .into(),
+            );
+        }
     };
+    match (taper, cone) {
+        (ThreadTaper::Tapered, false) => {
+            return Err("a tapered thread goes on a conical face, not a cylindrical one".into());
+        }
+        (ThreadTaper::Straight, true) => {
+            return Err(
+                "a straight thread goes on a cylindrical face, not a conical one: a taper \
+                 takes a tapered standard"
+                    .into(),
+            );
+        }
+        _ => {}
+    }
     let (low, high) = ogeom::algo::extent_along(model, &face, axis, tol())
         .map_err(|e| format!("measuring the face's length failed: {e}"))?;
     let span = high - low;

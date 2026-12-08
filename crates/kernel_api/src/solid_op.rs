@@ -1116,9 +1116,9 @@ pub enum SolidOp {
     /// Keep one piece of the running shape: of its solids, the one
     /// nearest `near`, the others left out.
     KeepPiece { near: [f64; 3] },
-    /// A thread cut into the cylindrical face of the running solid `face`
-    /// finds: an external one into a shaft, an internal one into a bore,
-    /// as the face's outward normal says.
+    /// A thread cut into the cylindrical or conical face of the running
+    /// solid `face` finds: an external one into a shaft, an internal one
+    /// into a bore, as the face's outward normal says; tapered on a cone.
     Thread { face: FaceProbe, form: FaceThread },
     /// A web grown from an open chain of a sketch's lines and arcs (one
     /// wire of `profile`, not closed) and joined to the running solid, as
@@ -1128,9 +1128,11 @@ pub enum SolidOp {
 
 /// The thread a [`SolidOp::Thread`] cuts. The groove is the tooth space
 /// of `flank_deg` between its flanks, `depth` deep from the face, flat a
-/// pitch's eighth wide at its root, swept along a helix about the face's
+/// pitch's eighth wide at its root (or as wide as the land between turns,
+/// where the flanks leave less than a quarter pitch for the two), swept along a helix about the face's
 /// axis from the end of the face nearer the probe's point (the other end
-/// with `from_far_end`) and kept within the face's length.
+/// with `from_far_end`) and kept within the face's length. On a cone the
+/// helix and the groove's floor follow the cone: a tapered thread.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct FaceThread {
     pub pitch: f64,
@@ -1154,6 +1156,20 @@ pub struct FaceThread {
     /// shallower until it meets the face; zero ends it square.
     #[serde(default)]
     pub run_out: f64,
+    /// Which round face the form is made for.
+    #[serde(default)]
+    pub taper: ThreadTaper,
+}
+
+/// The face a [`FaceThread`]'s form is made for: a straight standard's
+/// goes on a cylinder, a tapered one's on a cone, and a form of its own
+/// on either.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum ThreadTaper {
+    #[default]
+    Either,
+    Straight,
+    Tapered,
 }
 
 /// How a [`SolidOp::Rib`] grows its web from the sketch's chain.
