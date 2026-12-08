@@ -1,7 +1,7 @@
 //! The plan tests of threads on a face.
 
 use super::*;
-use kernel_api::FaceThread;
+use kernel_api::{FaceThread, ThreadTaper};
 
 /// A thread on the side of a pad, cut to `thread` (none for its own
 /// pitch and depth).
@@ -97,10 +97,9 @@ fn a_thread_cuts_its_standard_size_or_its_own_pitch() {
     assert!(thread_op(&doc, body).1.left_handed);
 }
 
-/// A cosmetic thread cuts nothing and is called out by its size; a taper
-/// standard is a Hole's, and refused on the thread.
+/// A cosmetic thread cuts nothing and is called out by its size.
 #[test]
-fn a_cosmetic_thread_cuts_nothing_and_a_taper_one_is_refused() {
+fn a_cosmetic_thread_cuts_nothing() {
     let (mut doc, body, sketch) = doc_with_body_sketch();
     add(&mut doc, body, pad(sketch, 6.0), "Pad");
     let m6 = ThreadSpec::new(ThreadStandard::IsoMetricCoarse, "M6");
@@ -115,7 +114,7 @@ fn a_cosmetic_thread_cuts_nothing_and_a_taper_one_is_refused() {
         }
     });
     assert_eq!(cosmetic.cosmetic_thread().as_deref(), Some("M6 LH"));
-    let id = add(&mut doc, body, cosmetic, "Thread");
+    add(&mut doc, body, cosmetic, "Thread");
     let plan = body_build_ops(&doc, body).unwrap();
     assert!(
         !plan
@@ -130,13 +129,32 @@ fn a_cosmetic_thread_cuts_nothing_and_a_taper_one_is_refused() {
         crate::build::thread_designation(&thread_on(1.0, Some(unc))).as_deref(),
         Some("1/4-20 UNC")
     );
+}
 
+/// A taper standard is cut with its own pitch and depth, its op asking
+/// for a conical face; a parallel standard's asks for a cylindrical one,
+/// and a thread of its own pitch takes either. The kernel refuses the
+/// other face by what the op asks.
+#[test]
+fn a_thread_asks_for_the_face_its_standard_is_made_for() {
+    let (mut doc, body, sketch) = doc_with_body_sketch();
+    add(&mut doc, body, pad(sketch, 6.0), "Pad");
     let npt = ThreadSpec::new(ThreadStandard::Npt, "1/4");
-    doc.update_feature_data(id, thread_on(10.0, Some(npt)).to_json())
+    let id = add(&mut doc, body, thread_on(10.0, Some(npt)), "Thread");
+    let (_, form) = thread_op(&doc, body);
+    // NPT 1/4: 18 threads per inch, 0.8 P from the major to the minor.
+    let pitch = 25.4 / 18.0;
+    assert!((form.pitch - pitch).abs() < 1e-9, "{}", form.pitch);
+    assert!((form.depth - 0.8 * pitch).abs() < 1e-6, "{}", form.depth);
+    assert_eq!((form.flank_deg, form.taper), (60.0, ThreadTaper::Tapered));
+
+    let m6 = ThreadSpec::new(ThreadStandard::IsoMetricCoarse, "M6");
+    doc.update_feature_data(id, thread_on(10.0, Some(m6)).to_json())
         .unwrap();
-    let err = body_build_ops(&doc, body).unwrap_err();
-    assert_eq!(err.feature, Some(id));
-    assert!(err.message.contains("taper"), "{}", err.message);
+    assert_eq!(thread_op(&doc, body).1.taper, ThreadTaper::Straight);
+    doc.update_feature_data(id, thread_on(10.0, None).to_json())
+        .unwrap();
+    assert_eq!(thread_op(&doc, body).1.taper, ThreadTaper::Either);
 }
 
 /// A thread cut to a standard size takes its pitch and depth from it, and

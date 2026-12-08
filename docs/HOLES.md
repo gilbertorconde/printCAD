@@ -230,11 +230,12 @@ Thread; which way the face faces tells an external thread from an
 internal one. The task panel shows what it found (a shaft or a bore, its
 diameter and length) and sets:
 
-- **Standard** and **Size**, as a hole's (the taper standards are a
-  Hole's, since only a Hole tapers its bore): the thread's pitch, and its
-  depth from the major to the minor diameter. The tool starts with the
-  ISO metric coarse size nearest the face, by its major diameter on a
-  shaft and its minor in a bore. **Custom** cuts a **Pitch** and a
+- **Standard** and **Size**, as a hole's: the thread's pitch, and its
+  depth from the major to the minor diameter. A taper standard (NPT, BSP
+  taper) goes on a conical face and tapers with it, a parallel one on a
+  cylindrical face. The tool starts with the size nearest the face, by its
+  major diameter on a shaft and its minor in a bore: ISO metric coarse on
+  a cylinder, NPT on a cone. **Custom** cuts a **Pitch** and a
   **Depth** of your own, 60° between the flanks. The face is not resized:
   model a shaft at the major diameter and a bore at the minor.
 - **Whole face**, or a **Length** from the end the thread starts at. It
@@ -250,13 +251,16 @@ diameter and length) and sets:
 - **Cosmetic thread**: nothing is cut. The face shows a helix of the
   thread's pitch, and the designation goes where a hole's cosmetic
   thread's does: the tree row's tooltip, View › Annotations, the parts
-  list and a STEP export's callouts.
+  list and a STEP export's callouts. On a conical face a cosmetic thread
+  shows no helix and no callout.
 
 The groove is the same as a modeled hole thread's: the standard's flank
 angle, flat a pitch's eighth wide at its root, swept along a helix about
 the face's axis and kept within the face's length, so a thread running
 the whole of a shank stops square at the head's face rather than cutting
-into it. A face that is not a cylinder fails on the feature.
+into it. On a cone the helix and the groove's floor follow the cone, the
+depth measured square to the axis. A face that is neither a cylinder nor
+a cone fails on the feature.
 
 ```lua
 pc.design.thread{body = body, face_point = {5, 0, 8}, face_normal = {1, 0, 0},

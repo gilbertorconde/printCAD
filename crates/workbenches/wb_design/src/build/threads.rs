@@ -1,8 +1,8 @@
-//! Threads cut into a cylindrical face, and where a thread sits on the
-//! face as the view draws it.
+//! Threads cut into a cylindrical or conical face, and where a thread
+//! sits on a cylindrical face as the view draws it.
 
 use core_document::{BodyId, Document, FeatureId};
-use kernel_api::{FaceProbe, FaceThread, SolidOp};
+use kernel_api::{FaceProbe, FaceThread, SolidOp, ThreadTaper};
 
 use crate::feature::{DesignFeature, FacePick};
 
@@ -24,12 +24,6 @@ pub(crate) fn thread_form(feature: &DesignFeature) -> Result<(f64, f64, f64), St
     };
     match thread {
         Some(spec) => {
-            if spec.standard.is_tapered() {
-                return Err(format!(
-                    "{} threads taper: cut them with a Hole, which tapers its bore",
-                    spec.standard.label()
-                ));
-            }
             let size = spec.resolve()?;
             Ok((
                 size.pitch,
@@ -46,6 +40,20 @@ pub(crate) fn thread_form(feature: &DesignFeature) -> Result<(f64, f64, f64), St
             }
             Ok((f64::from(*pitch), f64::from(*depth), 60.0))
         }
+    }
+}
+
+/// The face a thread's form is made for: a tapered standard's a cone, a
+/// straight one's a cylinder, its own pitch and depth either.
+fn thread_taper(feature: &DesignFeature) -> ThreadTaper {
+    match feature {
+        DesignFeature::Thread {
+            thread: Some(spec), ..
+        } if spec.standard.is_tapered() => ThreadTaper::Tapered,
+        DesignFeature::Thread {
+            thread: Some(_), ..
+        } => ThreadTaper::Straight,
+        _ => ThreadTaper::Either,
     }
 }
 
@@ -147,6 +155,7 @@ pub(super) fn thread_ops(feature: &DesignFeature) -> Result<Vec<SolidOp>, String
             } else {
                 0.0
             },
+            taper: thread_taper(feature),
         },
     }])
 }

@@ -9,15 +9,6 @@ use crate::feature::{DesignFeature, ThreadSpec};
 use crate::form::Form;
 use crate::hole_tables::ThreadStandard;
 
-/// The standards a thread on a face offers: every parallel one, a taper
-/// thread being a Hole's.
-fn standards() -> Vec<ThreadStandard> {
-    ThreadStandard::ALL
-        .into_iter()
-        .filter(|s| !s.is_tapered())
-        .collect()
-}
-
 /// The Thread editor; `true` when it changed the feature.
 pub(super) fn thread_editor(
     f: &mut Form,
@@ -67,7 +58,7 @@ pub(super) fn thread_editor(
         );
     }
 
-    let offered = standards();
+    let offered = ThreadStandard::ALL;
     let mut options = vec!["Custom".to_string()];
     options.extend(offered.iter().map(|s| s.label().to_string()));
     let standard = thread.as_ref().map(|t| t.standard);

@@ -706,11 +706,12 @@ pub enum DesignFeature {
         #[walk(with = crate::params::boolean_tolerance)]
         boolean_tolerance: Option<f32>,
     },
-    /// A thread cut into a cylindrical face of the solid: a shaft's or a
-    /// boss's outside, a bore's inside, whichever way the face faces.
-    /// Cosmetic, it is shown and called out, not cut.
+    /// A thread cut into a cylindrical or conical face of the solid: a
+    /// shaft's or a boss's outside, a bore's inside, whichever way the face
+    /// faces, tapered on a cone. Cosmetic, it is shown and called out, not
+    /// cut.
     Thread {
-        /// The cylindrical face it goes on; the thread starts at the end
+        /// The round face it goes on; the thread starts at the end
         /// of it nearer where it was picked.
         face: FacePick,
         /// The standard size it is cut to: its pitch, and its depth from

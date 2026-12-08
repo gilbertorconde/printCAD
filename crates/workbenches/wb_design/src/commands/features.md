@@ -599,17 +599,19 @@ assert(math.abs(volume - (1000 - section * 10)) < 1e-3, volume)
 ## design.thread
 
 `face_point` and `face_normal` name the round face and are required: a
-shaft's, a boss's or a bore's, which way it faces telling an external thread
-from an internal one. The thread starts at the end of the face nearer the
+shaft's, a boss's or a bore's, cylindrical or conical, which way it faces
+telling an external thread from an internal one. The thread starts at the end of the face nearer the
 point (`from_far_end = true` for the other) and runs its whole length, or
 `length` mm with `full_length = false`.
 
-`thread` is the standard size, the ISO metric coarse one nearest the face
-when left out (by its major diameter on a shaft, its minor in a bore), as a
-designation (`"M10"`, `"1/4-20"`) or `{standard, size}`; its pitch and its
-depth from major to minor diameter are the size's. `thread = "Custom"` cuts
-the feature's own `pitch` and `depth` at 60°. A taper standard is a Hole's and
-is refused here.
+`thread` is the standard size, the one nearest the face when left out (by
+its major diameter on a shaft, its minor in a bore), ISO metric coarse on a
+cylinder and NPT on a cone, as a designation (`"M10"`, `"1/4-20"`) or
+`{standard, size}`; its pitch and its depth from major to minor diameter are
+the size's. A taper standard (NPT, BSP taper) goes on a conical face, its
+thread tapering with the cone, and a parallel one on a cylindrical face; the
+other face is refused. `thread = "Custom"` cuts the feature's own `pitch` and
+`depth` at 60° on either.
 
 `left_handed`, `chamfer` (45° down to the root at the start) and `run_out`
 (the groove grows shallower over its last two pitches) are fields too.
