@@ -691,12 +691,16 @@ pub(crate) enum Walls {
     /// Each segment sweeps one wall; a segment the record traces to
     /// several faces names none of them by the record.
     One,
-    /// Each segment sweeps a piece of wall leg after leg of a path, or
-    /// run after run between a ruled loft's sections: the first piece the
-    /// kernel built takes the segment's name, the `k`th after it that
-    /// name's child `k`. The ends are the faces the kernel marks as the
-    /// sweep's start and end.
+    /// Each segment sweeps a piece of wall leg after leg of a path: the
+    /// first piece the kernel built takes the segment's name, the `k`th
+    /// after it that name's child `k`. The ends are the faces the kernel
+    /// marks as the sweep's start and end.
     Along,
+    /// [`Walls::Along`], for a loft's runs between its sections: the
+    /// pieces counted from the first section, each run sharing an edge
+    /// with the one before (see `pieces_in_order`), whatever order the
+    /// kernel built them in.
+    Runs,
 }
 
 /// The names of a feature's tool, which sweeps `profile`: each wall after
@@ -757,21 +761,29 @@ pub(crate) fn tool_names(
     for segment in traced.iter().flatten() {
         *faces_of_segment.entry(*segment).or_default() += 1;
     }
-    // Along a path, which piece of its segment's wall each face is, in
-    // the order the kernel built them.
-    let mut pieces_so_far: HashMap<(usize, usize), u32> = HashMap::new();
+    // Along a path, which piece of its segment's wall each face is: in
+    // the order the kernel built them, or for a loft's runs from its
+    // first section.
+    let mut faces_by_segment: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+    for (f, swept) in traced.iter().enumerate() {
+        for segment in swept {
+            faces_by_segment.entry(*segment).or_default().push(f);
+        }
+    }
+    let mut place: HashMap<((usize, usize), usize), u32> = HashMap::new();
+    for (segment, mut held) in faces_by_segment {
+        if walls == Walls::Runs && held.len() > 1 {
+            let start = segments.get(segment.0).and_then(|w| w.get(segment.1)?.1);
+            held = pieces_in_order(model, &faces, held, start);
+        }
+        for (k, f) in held.into_iter().enumerate() {
+            place.insert((segment, f), k as u32);
+        }
+    }
     let piece: Vec<Vec<u32>> = traced
         .iter()
-        .map(|swept| {
-            swept
-                .iter()
-                .map(|segment| {
-                    let k = pieces_so_far.entry(*segment).or_default();
-                    *k += 1;
-                    *k - 1
-                })
-                .collect()
-        })
+        .enumerate()
+        .map(|(f, swept)| swept.iter().map(|segment| place[&(*segment, f)]).collect())
         .collect();
     let sweep_end = |face: &Shape| -> Option<&'static [u8]> {
         use ogeom::algo::sweep::roles::{SWEEP_BOTTOM, SWEEP_TOP};
@@ -788,7 +800,7 @@ pub(crate) fn tool_names(
             })
     };
     let name_face = |f: &mut NamedFace, swept: &[(usize, usize)], piece: &[u32]| {
-        if walls == Walls::Along {
+        if matches!(walls, Walls::Along | Walls::Runs) {
             if let Some(end) = sweep_end(&f.face) {
                 return vec![naming::child(feature, end)];
             }
@@ -867,6 +879,59 @@ pub(crate) fn tool_names(
     map.name_ranked(model, feature, &alike, Rank::Built);
     map.give_makers(&[], feature);
     map
+}
+
+/// `held`, indices into `faces` of the runs one segment sweeps between a
+/// loft's sections, in the order the loft reaches them: first the piece nearest
+/// `start`, a point of the segment where the sweep starts, then each time
+/// the piece sharing an edge with the one before. Pieces the walk does not
+/// reach (or all, without `start`) follow in the order given.
+fn pieces_in_order(
+    model: &Model,
+    faces: &[Shape],
+    held: Vec<usize>,
+    start: Option<Point>,
+) -> Vec<usize> {
+    let Some(start) = start else {
+        return held;
+    };
+    let tol = ogeom::core::Tolerances::millimetres();
+    let reach = |f: usize| {
+        ogeom::algo::PointDistance::of(model, &faces[f], tol)
+            .and_then(|d| d.nearest(start, tol))
+            .map_or(f64::INFINITY, |(distance, _)| distance)
+    };
+    let edges = |f: usize| -> HashSet<_> {
+        explore_unique(model, &faces[f], ShapeType::Edge)
+            .unwrap_or_default()
+            .iter()
+            .map(Shape::node)
+            .collect()
+    };
+    let Some(first) = held
+        .iter()
+        .copied()
+        .map(|f| (reach(f), f))
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, f)| f)
+    else {
+        return held;
+    };
+    let bounds: HashMap<usize, HashSet<_>> = held.iter().map(|&f| (f, edges(f))).collect();
+    let mut order = vec![first];
+    while let Some(&last) = order.last() {
+        let next = held
+            .iter()
+            .copied()
+            .find(|f| !order.contains(f) && !bounds[f].is_disjoint(&bounds[&last]));
+        match next {
+            Some(f) => order.push(f),
+            None => break,
+        }
+    }
+    let rest: Vec<usize> = held.into_iter().filter(|f| !order.contains(f)).collect();
+    order.extend(rest);
+    order
 }
 
 /// The name of every segment of `profile`, wire by wire, and a point

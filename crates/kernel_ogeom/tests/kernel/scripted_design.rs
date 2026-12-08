@@ -472,7 +472,6 @@ fn text_on_a_cone_runs_round_it_at_its_angle() {
 /// Text on a ruled loft between two circles, the cone of [`CONE`], runs
 /// round it as on the primitive.
 #[test]
-#[ignore = "kernel: a ruled loft between coaxial circles gives a B-spline, where wrapped text stops mid-face (ogeom-rs#1581)"]
 fn text_on_a_ruled_loft_between_circles_runs_round_it() {
     let loft = r#"
         local a = pc.sketch.new{body = "BODY", plane = "XY"}
