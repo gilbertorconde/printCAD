@@ -174,17 +174,29 @@ pub fn bool_once(
     }
 }
 
-/// [`bool_once`]'s fuse, where `b` may sit flush on `a` (slabs thickened
-/// from pieces of its faces, a blend's wedge): the kernel's seated fuse,
-/// which gives the general fuse's solid and history and lays such a tool
-/// on without running it. At a stated tolerance it is [`bool_once`]'s
-/// fuzzy fuse.
-pub fn fuse_seated_once(model: &mut Model, a: &Shape, b: &Shape) -> Result<Shape, String> {
+/// [`bool_once`]'s fuse or cut, where `b` may sit flush on `a` (slabs
+/// thickened from pieces of its faces, raised out of it or sunk into it;
+/// a blend's wedge): the kernel's seated fuse or cut, which gives the
+/// general boolean's solid and history and lays such a tool on or takes
+/// it out without running it. At a stated tolerance it is [`bool_once`]'s
+/// fuzzy boolean.
+pub fn seated_once(
+    model: &mut Model,
+    a: &Shape,
+    b: &Shape,
+    kind: kernel_api::BoolKind,
+) -> Result<Shape, String> {
+    use kernel_api::BoolKind;
     if stated_tolerance().is_some() {
-        return bool_once(model, a, b, kernel_api::BoolKind::Fuse);
+        return bool_once(model, a, b, kind);
     }
-    let built = ogeom::boolean::fuse_seated(model, a, b, tol())
-        .map_err(|e| format!("boolean fuse failed: {e}"))?;
+    let built = match kind {
+        BoolKind::Fuse => ogeom::boolean::fuse_seated(model, a, b, tol())
+            .map_err(|e| format!("boolean fuse failed: {e}"))?,
+        BoolKind::Cut => ogeom::boolean::cut_seated(model, a, b, tol())
+            .map_err(|e| format!("boolean cut failed: {e}"))?,
+        BoolKind::Common => return bool_once(model, a, b, kind),
+    };
     crate::naming::record(&built.history);
     Ok(normalized(model, built.shape))
 }
