@@ -806,10 +806,18 @@ fn skipping_curves_laid_past_the_face_costs_little() {
     };
     let ratio = typical_ratio((0..41).map(|_| (time(&squares[..2]), time(&squares))));
     assert!(
-        ratio < 1.25,
+        ratio < MISSES_COST_AT_MOST,
         "the misses cost {ratio:.2}x the landing curves alone"
     );
 }
+
+/// The most the split with the two missing squares may take over the
+/// split with the two landing squares alone. Cut along, the misses would
+/// cost as much as the landing ones, near twice; left out they cost about
+/// nothing, near once. A split takes milliseconds, and the kernel's
+/// threads share the machine with other test programs, so the bound
+/// stands halfway between.
+const MISSES_COST_AT_MOST: f64 = 1.5;
 
 /// The median of the second time over the first across `pairs`. Each pair
 /// runs back to back, so other work on the machine slows both of a pair
@@ -938,7 +946,7 @@ fn skipping_curves_laid_past_a_face_on_a_turned_twin_surface_costs_little() {
     };
     let ratio = typical_ratio((0..41).map(|_| (time(&squares[..2]), time(&squares))));
     assert!(
-        ratio < 1.25,
+        ratio < MISSES_COST_AT_MOST,
         "the misses cost {ratio:.2}x the landing curves alone"
     );
 }

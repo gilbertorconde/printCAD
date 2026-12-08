@@ -174,6 +174,21 @@ pub fn bool_once(
     }
 }
 
+/// [`bool_once`]'s fuse, where `b` may sit flush on `a` (slabs thickened
+/// from pieces of its faces, a blend's wedge): the kernel's seated fuse,
+/// which gives the general fuse's solid and history and lays such a tool
+/// on without running it. At a stated tolerance it is [`bool_once`]'s
+/// fuzzy fuse.
+pub fn fuse_seated_once(model: &mut Model, a: &Shape, b: &Shape) -> Result<Shape, String> {
+    if stated_tolerance().is_some() {
+        return bool_once(model, a, b, kernel_api::BoolKind::Fuse);
+    }
+    let built = ogeom::boolean::fuse_seated(model, a, b, tol())
+        .map_err(|e| format!("boolean fuse failed: {e}"))?;
+    crate::naming::record(&built.history);
+    Ok(normalized(model, built.shape))
+}
+
 /// Compound-aware boolean: both operands may be compounds of solids, and
 /// their solids may overlap (a thread's groove and its chamfer cone),
 /// where the kernel takes a compound for lumps standing apart. Pieces pair
