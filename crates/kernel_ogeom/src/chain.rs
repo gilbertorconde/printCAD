@@ -923,7 +923,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 // its ends after the kernel's roles, as its record says.
                 tool_names = Some(match sections.first() {
                     Some(first) if !*closed => {
-                        naming::tool_names(&model, &tool, tag, first, &built, naming::Walls::Along)
+                        naming::tool_names(&model, &tool, tag, first, &built, naming::Walls::Runs)
                     }
                     _ => tool_names_fresh(&model, &tool, tag),
                 });
