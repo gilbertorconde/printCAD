@@ -17,7 +17,8 @@ use ogeom::fillet::{
 use ogeom::geom::Curve3d as _;
 use ogeom::math::{Direction, Plane, Point, Vector};
 use ogeom::offset::{
-    Join, Walls, apply_draft, make_thick_solid_sided, move_faces, offset_faces, offset_shape,
+    DraftOptions, Join, Walls, apply_draft_with, make_thick_solid_sided, move_faces, offset_faces,
+    offset_shape,
 };
 use ogeom::topo::{EdgeRepr, Model, NodeData, Shape, ShapeType, ancestors_of, explore_unique};
 
@@ -1667,13 +1668,15 @@ pub fn draft(
     for (point, name) in faces {
         found.push(face_named_or_nearest(model, solid, Some(*name), *point)?);
     }
-    apply_draft(
+    // The rounds meeting a drafted face tangent are drafted with it.
+    apply_draft_with(
         model,
         solid,
         &found,
         neutral,
         pull,
         angle_deg.to_radians(),
+        DraftOptions::default(),
         tol(),
     )
     .map(|b| {
