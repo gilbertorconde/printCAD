@@ -152,9 +152,9 @@ pub fn apply(
     };
     // Every slab goes on or comes off in one boolean: the general fuse
     // meets the solid once for all of them, where a boolean per slab
-    // meets the whole solid again for each letter. Raised slabs go on as
-    // seated ones, which the kernel lays on in place where each stands on
-    // a flat piece clear of the solid's other faces.
+    // meets the whole solid again for each letter. The slabs go on or come
+    // off as seated ones, which the kernel lays on or takes out in place
+    // where each stands on a flat piece clear of the solid's other faces.
     let slabs = covered
         .iter()
         .map(|piece| slab(model, piece, height, raise))
@@ -165,11 +165,7 @@ pub fn apply(
             .add_compound(&slabs)
             .map_err(|e| format!("gathering the slabs failed: {e}"))?,
     };
-    if raise {
-        super::fuse_seated_once(model, &shape, &tool)
-    } else {
-        super::bool_once(model, &shape, &tool, kind)
-    }
+    super::seated_once(model, &shape, &tool, kind)
 }
 
 /// `piece` thickened by `height` out of the solid (`raise`) or into it:
