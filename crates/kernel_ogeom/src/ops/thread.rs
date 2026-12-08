@@ -12,8 +12,8 @@ use crate::convert::point;
 
 /// `base` with the thread a [`kernel_api::SolidOp::Thread`] cuts: the
 /// groove (the tooth space) between flanks `form.flank_deg` apart, its
-/// floor an eighth of a pitch wide (as wide as the land between turns
-/// where the flanks leave less than a quarter pitch for the two) and
+/// floor an eighth of a pitch wide (half the flat the flanks leave, where
+/// they leave no more than an eighth) and
 /// `form.depth` from the face, run
 /// from the face's end nearer where it was picked (the other with
 /// `from_far_end`) for `form.length` (the face's whole length when none,
@@ -54,7 +54,13 @@ pub fn threaded(
     }
     let flank_angle = (flank_deg * 0.5).to_radians();
     let flats = pitch - 2.0 * depth * flank_angle.tan();
-    let root = (pitch / 8.0).min(flats * 0.5);
+    // An eighth of a pitch, or half the flat the flanks leave where that
+    // takes all of it.
+    let root = if flats - pitch / 8.0 > 1e-6 * pitch {
+        pitch / 8.0
+    } else {
+        flats * 0.5
+    };
     let crest = flats - root;
     if crest <= 1e-6 * pitch {
         return Err(format!(

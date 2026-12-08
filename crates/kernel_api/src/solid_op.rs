@@ -1128,8 +1128,8 @@ pub enum SolidOp {
 
 /// The thread a [`SolidOp::Thread`] cuts. The groove is the tooth space
 /// of `flank_deg` between its flanks, `depth` deep from the face, flat a
-/// pitch's eighth wide at its root (or as wide as the land between turns,
-/// where the flanks leave less than a quarter pitch for the two), swept along a helix about the face's
+/// pitch's eighth wide at its root (half the flat the flanks leave, where
+/// they leave no more than an eighth), swept along a helix about the face's
 /// axis from the end of the face nearer the probe's point (the other end
 /// with `from_far_end`) and kept within the face's length. On a cone the
 /// helix and the groove's floor follow the cone: a tapered thread.
