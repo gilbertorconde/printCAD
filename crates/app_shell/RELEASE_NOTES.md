@@ -4,6 +4,17 @@ Each release is a `## <version>` heading, its topics `### <topic>`, and one
 bullet per change. The start page's What's new shows these, the running
 version first.
 
+## 0.23.0
+
+### Design
+- Text and Wrap raise and sink letters much faster on curved faces: three words take about 0.6 s on a cylinder and 1 s on a cone, where they took several seconds.
+- Text wraps round a ruled loft between circles, and letters drawn with a single-edge outline build.
+- Thread cuts on a conical face as well as a cylindrical one, with the NPT and BSP taper standards for a taper and a straight standard for a cylinder; each refuses the other kind of face by name.
+- Draft carries the rounds tangent to a drafted wall with it, and the walls past them, stopping at sharp edges; a pick that left a tangent round out failed before.
+
+### Kernel
+- Built on ogeom 0.24.2.
+
 ## 0.22.0
 
 ### Design
