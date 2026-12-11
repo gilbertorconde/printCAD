@@ -93,6 +93,28 @@ pub enum LoftSection {
     Point([f64; 3]),
 }
 
+/// How a smooth loft meets its first or its last section.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub enum LoftEnd {
+    /// No condition: the skin takes its own slope there.
+    #[default]
+    Free,
+    /// Square to the section's plane, on into the loft at the first
+    /// section and on out of it at the last. A `strength` of 1 is a slope
+    /// as long as the loft's length through its sections.
+    Normal { strength: f64 },
+    /// Along `direction` (in the body's frame, its length not read): the
+    /// way the skin leaves the first section or arrives at the last, with
+    /// `strength` read as for `Normal`.
+    Direction { direction: [f64; 3], strength: f64 },
+}
+
+impl LoftEnd {
+    pub fn is_free(&self) -> bool {
+        *self == LoftEnd::Free
+    }
+}
+
 /// A closed loop of profile segments. Consecutive segments share endpoints;
 /// a single `Circle` segment is a wire by itself.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -880,6 +902,14 @@ pub enum SolidOp {
         closed: bool,
         op: BooleanOp,
     },
+    /// A smooth, open loft through sections as `LoftThrough` takes them,
+    /// meeting its first section as `start` says and its last as `end`.
+    LoftWithEnds {
+        sections: Vec<LoftSection>,
+        start: LoftEnd,
+        end: LoftEnd,
+        op: BooleanOp,
+    },
     /// Skin through two or more section profiles (in order).
     Loft {
         sections: Vec<Profile>,
@@ -1314,6 +1344,13 @@ pub enum SurfaceOp {
         #[serde(default)]
         frame: PipeFrame,
     },
+    /// A smooth, open surface through section curves in order, meeting its
+    /// first section as `start` says and its last as `end`.
+    LoftWithEnds {
+        sections: Vec<CurveSource>,
+        start: LoftEnd,
+        end: LoftEnd,
+    },
     /// A surface through section curves in order that also follows guide
     /// curves, each crossing every section once: one face.
     GuidedLoft {
@@ -1605,6 +1642,7 @@ impl SolidOp {
             | SolidOp::RevolveToFaceOf { op, .. }
             | SolidOp::Loft { op, .. }
             | SolidOp::LoftThrough { op, .. }
+            | SolidOp::LoftWithEnds { op, .. }
             | SolidOp::PipeThrough { op, .. }
             | SolidOp::Pipe { op, .. }
             | SolidOp::Primitive { op, .. } => Some(*op),

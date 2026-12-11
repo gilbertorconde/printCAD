@@ -839,6 +839,46 @@ fn every_tool_names_its_faces_as_earlier_releases_did() {
     );
 }
 
+/// Start and end conditions bend a loft's walls without renaming them: a
+/// loft of two squares square to both its sections names each wall after
+/// the side it was lofted from and its ends as the free loft does, face
+/// for face by which way each faces.
+#[test]
+fn a_loft_with_end_conditions_names_its_faces_as_the_free_loft_does() {
+    let section = |z: f64, w: f64| Profile {
+        plane: plane(z),
+        wires: vec![rect(-w / 2.0, -w / 2.0, w, w)],
+    };
+    let sections = vec![section(0.0, 20.0), section(10.0, 10.0)];
+    let free = SolidOp::Loft {
+        sections: sections.clone(),
+        ruled: false,
+        closed: false,
+        op: BooleanOp::NewSolid,
+    };
+    let square = SolidOp::LoftWithEnds {
+        sections: sections.into_iter().map(LoftSection::Profile).collect(),
+        start: kernel_api::LoftEnd::Normal { strength: 1.0 },
+        end: kernel_api::LoftEnd::Normal { strength: 1.0 },
+        op: BooleanOp::NewSolid,
+    };
+    // Each face's name and the axis it mostly faces along, signed.
+    let facing = |op: SolidOp| {
+        let mut out: Vec<(TopoName, usize, bool)> = measured(&[op])
+            .into_iter()
+            .map(|(_, facing, name)| {
+                let axis = (0..3).max_by_key(|&k| facing[k].abs()).unwrap();
+                (name, axis, facing[axis] > 0)
+            })
+            .collect();
+        out.sort_unstable();
+        out
+    };
+    let want = facing(free);
+    assert_eq!(want.len(), 6, "four walls and two ends: {want:?}");
+    assert_eq!(facing(square), want);
+}
+
 /// A helix's walls are alike in shape turn after turn, so how they are
 /// told apart must not rest on rounding: a helix one rounding step away
 /// in any of what it is built from, as another platform's maths may give,

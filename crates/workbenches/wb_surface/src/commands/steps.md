@@ -205,6 +205,15 @@ loft is one face through sections of one curve each; it does not close ("a
 loft that follows guides does not close"), and a guide missing a section fails
 at rebuild.
 
+`start` and `end` say how the surface leaves its first section and arrives at
+its last: `"Free"` (the default), `{Normal = {strength = s}}` square to the
+section's plane, or `{Direction = {direction = {x, y, z}, strength = s}}`
+along a direction in the body's frame. A strength of 1 is a slope as long as
+the loft through its sections. A condition takes a loft without guides that
+does not close; the kernel refuses a direction in the section's plane, a
+strength that is not positive and a square condition on a section that is not
+flat, each as the step's error.
+
 See also: `surface.ruled`
 
 ### A bulge through three circles

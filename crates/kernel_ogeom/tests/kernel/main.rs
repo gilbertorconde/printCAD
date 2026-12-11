@@ -22,6 +22,7 @@ mod kernel_multiface_helix;
 mod kernel_multiface_revolution;
 mod kernel_orientation;
 mod kernel_scaled_revolution;
+mod loft_ends;
 mod mesh_import;
 mod mesh_tools;
 mod naming;

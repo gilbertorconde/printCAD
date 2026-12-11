@@ -908,6 +908,41 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
 
                 combine(&mut model, base.as_ref(), tool, *op, withheld[index]).map_err(&err)?
             }
+            SolidOp::LoftWithEnds {
+                sections,
+                start,
+                end,
+                op,
+            } => {
+                let building = naming::ToolBuild::start();
+                let tool = ops::loft_pipe::loft_with_ends_tool(
+                    &mut model,
+                    base.as_ref(),
+                    sections,
+                    *start,
+                    *end,
+                )
+                .map_err(&err)?;
+                let built = building.take();
+                // Through profiles alone, named as the plain loft's are.
+                let profiles: Option<Vec<&kernel_api::Profile>> = sections
+                    .iter()
+                    .map(|s| match s {
+                        kernel_api::LoftSection::Profile(p) => Some(p),
+                        _ => None,
+                    })
+                    .collect();
+                tool_names = Some(match profiles.as_deref() {
+                    Some([first, ..]) => {
+                        naming::tool_names(&model, &tool, tag, first, &built, naming::Walls::Runs)
+                    }
+                    _ => tool_names_fresh(&model, &tool, tag),
+                });
+                tool_snapshot = ToolSnapshot::of(solid_op, *op, Some(tool.clone()));
+                keep(&tool, *op);
+
+                combine(&mut model, base.as_ref(), tool, *op, withheld[index]).map_err(&err)?
+            }
             SolidOp::Loft {
                 sections,
                 ruled,

@@ -287,6 +287,8 @@ pub fn op_of(
             sections,
             closed,
             guides,
+            start,
+            end,
         } => {
             let mut chains = Vec::with_capacity(sections.len());
             for section in sections {
@@ -299,7 +301,27 @@ pub fn op_of(
                 }
                 chains.push(got.remove(0));
             }
-            if guides.is_empty() {
+            // A condition at either end takes the smooth, open loft; both
+            // free, the loft builds as it always has.
+            if !start.is_free() || !end.is_free() {
+                if !guides.is_empty() {
+                    return Err(
+                        "a loft that follows guides takes no start or end condition; \
+                         set both ends free"
+                            .into(),
+                    );
+                }
+                if *closed {
+                    return Err("a closed loft has no first or last section to meet; turn \
+                         Closed off, or set both ends free"
+                        .into());
+                }
+                SurfaceOp::LoftWithEnds {
+                    sections: chains,
+                    start: *start,
+                    end: *end,
+                }
+            } else if guides.is_empty() {
                 SurfaceOp::Loft {
                     sections: chains,
                     closed: *closed,

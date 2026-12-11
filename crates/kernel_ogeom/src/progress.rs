@@ -85,7 +85,7 @@ pub fn op_label(op: &SolidOp) -> &'static str {
         },
         SolidOp::SweepFace { .. } | SolidOp::SweepFaceOf { .. } if subtractive => "Pocket",
         SolidOp::SweepFace { .. } | SolidOp::SweepFaceOf { .. } => "Pad",
-        SolidOp::Loft { .. } | SolidOp::LoftThrough { .. } => "Loft",
+        SolidOp::Loft { .. } | SolidOp::LoftThrough { .. } | SolidOp::LoftWithEnds { .. } => "Loft",
         SolidOp::PipeThrough { .. } => "Pipe",
         SolidOp::Pipe { .. } => "Pipe",
         SolidOp::Primitive { .. } => "Primitive",
@@ -116,7 +116,9 @@ pub fn op_label(op: &SolidOp) -> &'static str {
             SurfaceOp::PlanarFill { .. } => "Planar surface",
             SurfaceOp::Fill { .. } => "Filling",
             SurfaceOp::Ruled { .. } => "Ruled surface",
-            SurfaceOp::Loft { .. } | SurfaceOp::GuidedLoft { .. } => "Lofted surface",
+            SurfaceOp::Loft { .. }
+            | SurfaceOp::LoftWithEnds { .. }
+            | SurfaceOp::GuidedLoft { .. } => "Lofted surface",
             SurfaceOp::Sweep { .. } | SurfaceOp::SweepTwoRails { .. } => "Swept surface",
             SurfaceOp::Offset { .. } => "Offset surface",
             SurfaceOp::Extend { .. } => "Extending faces",

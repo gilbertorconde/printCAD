@@ -130,6 +130,7 @@ by_serde!(
     kernel_api::PrimitiveKind,
     kernel_api::Placement,
     kernel_api::FilletCorner,
+    kernel_api::LoftEnd,
     kernel_api::ChamferCorner,
     kernel_api::BoolKind,
     kernel_api::FaceSurface

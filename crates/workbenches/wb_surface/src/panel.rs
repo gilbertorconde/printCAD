@@ -19,7 +19,7 @@ use bench_api::{
     Quantity, Select, Stack, Swatch, Swatches, Tone, Widget,
 };
 use core_document::Document;
-use kernel_api::Continuity;
+use kernel_api::{Continuity, LoftEnd};
 
 use crate::feature::{Axis, CurveRef, Direction, EdgePick, FacePick, PlaneRef, SurfaceFeature};
 
@@ -310,6 +310,8 @@ pub fn editor(
             sections,
             closed,
             guides,
+            start,
+            end,
         } => {
             form.hint("One curve per section, in the order the surface passes them.");
             form.list("Sections", sections, &picked, curve);
@@ -320,6 +322,19 @@ pub fn editor(
             );
             form.list("Guides", guides, &picked, curve);
             form.check("Closed back to the first", closed);
+            // End conditions shape a loft without guides that does not
+            // close; set ones stay in view to be cleared.
+            let plain = guides.is_empty() && !*closed;
+            if plain || !start.is_free() || !end.is_free() {
+                form.hint(
+                    "How the surface leaves its first section and arrives at its last: \
+                     free, square to the section's plane, or along a direction, a \
+                     strength of 1 a slope as long as the loft. Not with guides or \
+                     Closed.",
+                );
+                loft_end_rows(form, "Start", start);
+                loft_end_rows(form, "End", end);
+            }
         }
         SurfaceFeature::Sweep {
             profile,
@@ -515,6 +530,56 @@ fn continuity_row(form: &mut Form, continuity: &mut Continuity) {
             (Continuity::G2, "Curvature (G2)"),
         ],
     );
+}
+
+/// How a loft meets its first (`which` "Start") or last ("End") section,
+/// and the strength and direction the condition takes.
+fn loft_end_rows(form: &mut Form, which: &str, end: &mut LoftEnd) {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Kind {
+        Free,
+        Normal,
+        Direction,
+    }
+    let mut kind = match end {
+        LoftEnd::Free => Kind::Free,
+        LoftEnd::Normal { .. } => Kind::Normal,
+        LoftEnd::Direction { .. } => Kind::Direction,
+    };
+    let options = [
+        (Kind::Free, "Free"),
+        (Kind::Normal, "Square to the section"),
+        (Kind::Direction, "Along a direction"),
+    ];
+    if form.select(which, &mut kind, &options) {
+        *end = match kind {
+            Kind::Free => LoftEnd::Free,
+            Kind::Normal => LoftEnd::Normal { strength: 1.0 },
+            Kind::Direction => LoftEnd::Direction {
+                direction: [0.0, 0.0, 1.0],
+                strength: 1.0,
+            },
+        };
+    }
+    match end {
+        LoftEnd::Free => {}
+        LoftEnd::Normal { strength } => {
+            form.number(&format!("{which} strength"), strength, Quantity::default());
+        }
+        LoftEnd::Direction {
+            direction,
+            strength,
+        } => {
+            for (value, axis) in direction.iter_mut().zip(["X", "Y", "Z"]) {
+                form.number(
+                    &format!("{which} direction {axis}"),
+                    value,
+                    Quantity::default(),
+                );
+            }
+            form.number(&format!("{which} strength"), strength, Quantity::default());
+        }
+    }
 }
 
 fn direction_row(form: &mut Form, direction: &mut Direction) {

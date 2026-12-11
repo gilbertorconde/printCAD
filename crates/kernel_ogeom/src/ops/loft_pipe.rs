@@ -1,12 +1,12 @@
 //! Loft through section profiles and sweep along a sketch spine.
 
-use kernel_api::{LoftSection, PipeCorner, PipeFrame, PipePath, Profile};
+use kernel_api::{LoftEnd, LoftSection, PipeCorner, PipeFrame, PipePath, Profile};
 use ogeom::algo::transformed;
 use ogeom::geom::Curve3d;
 use ogeom::math::{Axis, Direction, Point, Transform, Vector};
 use ogeom::offset::{
-    PipeCorners, PipeLaw, make_loft, make_loft_skinned, make_loft_skinned_closed, make_loft_solid,
-    make_pipe_sections, make_pipe_shell_with,
+    LoftEnds, PipeCorners, PipeLaw, make_loft, make_loft_skinned, make_loft_skinned_closed,
+    make_loft_solid, make_loft_solid_with_ends, make_pipe_sections, make_pipe_shell_with,
 };
 use ogeom::topo::{Model, NodeData, Shape};
 
@@ -24,11 +24,8 @@ struct Section {
     facing: Option<Vector>,
 }
 
-fn single_region(model: &mut Model, prof: &Profile, what: &str) -> Result<Section, String> {
-    single_region_kept(model, prof, what, false)
-}
-
-/// [`single_region`], its edges kept for the tool's names
+/// The single region `prof` encloses as a loft section, `what` naming it
+/// in refusals; its edges kept for the tool's names
 /// (`naming::record_profile`) when `keep` holds.
 fn single_region_kept(
     model: &mut Model,
@@ -77,7 +74,16 @@ pub fn loft_tool(
         .enumerate()
         .map(|(i, p)| single_region_kept(model, p, "a loft section", i == 0))
         .collect::<Result<_, _>>()?;
-    loft_sections(model, built, ruled, closed)
+    loft_sections(model, built, Skin::Plain { ruled, closed })
+}
+
+/// How a loft's walls run between its sections.
+#[derive(Clone, Copy)]
+enum Skin {
+    /// Smooth or ruled, open or closed back round to the first section.
+    Plain { ruled: bool, closed: bool },
+    /// Smooth and open, meeting its first and last sections as these say.
+    Ends(LoftEnds),
 }
 
 /// A loft through sections that may be profiles, flat faces of `base` or
@@ -89,6 +95,80 @@ pub fn loft_through_tool(
     ruled: bool,
     closed: bool,
 ) -> Result<Shape, String> {
+    let built = through_sections(model, base, sections, closed, false)?;
+    loft_sections(model, built, Skin::Plain { ruled, closed })
+}
+
+/// A smooth, open loft through sections as [`loft_through_tool`] takes
+/// them, leaving its first section as `start` says and arriving at its
+/// last as `end` says. Sections that are all profiles keep the first one's
+/// edges for the walls' names, as [`loft_tool`] does.
+pub fn loft_with_ends_tool(
+    model: &mut Model,
+    base: Option<&Shape>,
+    sections: &[LoftSection],
+    start: LoftEnd,
+    end: LoftEnd,
+) -> Result<Shape, String> {
+    let keep = sections
+        .iter()
+        .all(|s| matches!(s, LoftSection::Profile(_)));
+    let built = through_sections(model, base, sections, false, keep)?;
+    let mut start = kernel_end(start, "start")?;
+    let mut end = kernel_end(end, "end")?;
+    // A first point goes last: the conditions go round with it, a
+    // direction leaving the first section arriving at the last.
+    if matches!(sections.first(), Some(LoftSection::Point(_))) {
+        std::mem::swap(&mut start, &mut end);
+        for condition in [&mut start, &mut end] {
+            if let ogeom::offset::LoftEnd::Direction(v) = condition {
+                *v = -*v;
+            }
+        }
+    }
+    loft_sections(model, built, Skin::Ends(LoftEnds::new(start, end)))
+}
+
+/// The kernel's form of an end condition, `which` end it is for its
+/// refusals.
+pub(crate) fn kernel_end(end: LoftEnd, which: &str) -> Result<ogeom::offset::LoftEnd, String> {
+    Ok(match end {
+        LoftEnd::Free => ogeom::offset::LoftEnd::Free,
+        LoftEnd::Normal { strength } => ogeom::offset::LoftEnd::Normal(strength),
+        LoftEnd::Direction {
+            direction,
+            strength,
+        } => {
+            // The kernel reads the vector's length as the strength: one
+            // that is not positive would turn the direction round.
+            if strength.is_nan() || strength <= 0.0 {
+                return Err(format!(
+                    "the loft's {which} condition has strength {strength}; it must be positive"
+                ));
+            }
+            let v = vector(direction);
+            let length = v.magnitude();
+            // A direction of no length goes as it is, for the kernel to
+            // refuse by name.
+            ogeom::offset::LoftEnd::Direction(if length.is_finite() && length > 0.0 {
+                v * (strength / length)
+            } else {
+                v
+            })
+        }
+    })
+}
+
+/// The sections of a loft through profiles, flat faces of `base` and
+/// points, each winding as the one before it, a first point put last;
+/// with `keep`, the first section's edges kept for the walls' names.
+fn through_sections(
+    model: &mut Model,
+    base: Option<&Shape>,
+    sections: &[LoftSection],
+    closed: bool,
+    keep: bool,
+) -> Result<Vec<Section>, String> {
     if sections.len() < 2 {
         return Err("loft needs at least two sections".into());
     }
@@ -96,7 +176,9 @@ pub fn loft_through_tool(
     let mut built = Vec::with_capacity(sections.len());
     for (i, section) in sections.iter().enumerate() {
         built.push(match section {
-            LoftSection::Profile(p) => single_region(model, p, "a loft section")?,
+            LoftSection::Profile(p) => {
+                single_region_kept(model, p, "a loft section", keep && i == 0)?
+            }
             LoftSection::Face(probe) => face_section(model, base, probe)?,
             LoftSection::Point(p) => {
                 if i != 0 && i != last {
@@ -120,7 +202,7 @@ pub fn loft_through_tool(
     if matches!(sections[0], LoftSection::Point(_)) {
         built.reverse();
     }
-    loft_sections(model, built, ruled, closed)
+    Ok(built)
 }
 
 /// Reverse each section that winds against the one before it, so every
@@ -182,12 +264,7 @@ fn face_section(
     })
 }
 
-fn loft_sections(
-    model: &mut Model,
-    built: Vec<Section>,
-    ruled: bool,
-    closed: bool,
-) -> Result<Shape, String> {
+fn loft_sections(model: &mut Model, built: Vec<Section>, skin: Skin) -> Result<Shape, String> {
     let points = built
         .iter()
         .filter(|s| model.kind_of(&s.outer) == Ok(ogeom::topo::ShapeType::Vertex))
@@ -201,11 +278,11 @@ fn loft_sections(
     }
 
     let outers: Vec<Shape> = built.iter().map(|s| s.outer.clone()).collect();
-    let mut solid = loft_wires(model, &outers, ruled, closed)?;
+    let mut solid = loft_wires(model, &outers, skin)?;
 
     for hole in 0..hole_count {
         let hole_wires: Vec<Shape> = built.iter().map(|s| s.holes[hole].clone()).collect();
-        let hole_solid = loft_wires(model, &hole_wires, ruled, closed)?;
+        let hole_solid = loft_wires(model, &hole_wires, skin)?;
         solid = ogeom::boolean::cut(model, &solid, &hole_solid, tol())
             .map(traced)
             .map_err(|e| format!("subtracting a hole loft failed: {e}"))?;
@@ -213,12 +290,15 @@ fn loft_sections(
     Ok(solid)
 }
 
-fn loft_wires(
-    model: &mut Model,
-    wires: &[Shape],
-    ruled: bool,
-    closed: bool,
-) -> Result<Shape, String> {
+fn loft_wires(model: &mut Model, wires: &[Shape], skin: Skin) -> Result<Shape, String> {
+    let (ruled, closed) = match skin {
+        Skin::Plain { ruled, closed } => (ruled, closed),
+        Skin::Ends(ends) => {
+            return make_loft_solid_with_ends(model, wires, ends, tol())
+                .map(traced)
+                .map_err(|e| format!("loft failed: {e}"));
+        }
+    };
     if closed {
         return make_loft_skinned_closed(model, wires, SKIN_TOLERANCE, tol())
             .map(traced)

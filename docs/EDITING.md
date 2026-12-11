@@ -374,6 +374,18 @@ clicked in the view first). **Start offset** moves it on from there,
 either side of zero. A revolution's or groove's **Start angle** turns
 where its sketch starts about its axis.
 
+**How a loft meets its ends.** A loft's **Ends** section sets how its
+walls leave the first section (**Start**) and arrive at the last
+(**End**): **Free**, the default, lets them take their own slope;
+**Square to section** leaves them at a right angle to the section's
+plane; **Along a direction** leaves them along a direction in the body's
+frame. **Strength** says how far the condition carries into the loft: 1
+is a slope as long as the loft. A condition takes a smooth loft that does
+not close, so the section shows while **Ruled** and **Closed** are off,
+or while a condition is set, to clear it. A
+direction in the section's plane, or a strength that is not positive,
+fails on the feature.
+
 **Primitives.** The additive and subtractive primitives (the toolbar's
 Primitive lists) are a box, cylinder, sphere, cone, torus, ellipsoid,
 prism, wedge or **tube**: a hollow cylinder with an outer and an inner

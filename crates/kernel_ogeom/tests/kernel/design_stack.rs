@@ -3680,6 +3680,8 @@ fn loft_of(sections: Vec<wb_design::LoftSection>) -> DesignFeature {
         sections,
         ruled: false,
         closed: false,
+        start: kernel_api::LoftEnd::Free,
+        end: kernel_api::LoftEnd::Free,
         subtractive: false,
         refine: false,
         boolean_tolerance: None,

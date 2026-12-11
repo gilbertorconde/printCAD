@@ -282,6 +282,8 @@ impl DesignWorkbench {
                         sections,
                         ruled: false,
                         closed: false,
+                        start: kernel_api::LoftEnd::Free,
+                        end: kernel_api::LoftEnd::Free,
                         subtractive,
                     },
                     "Loft",

@@ -203,6 +203,14 @@ point as the first or last section closes the loft to a tip.
 `ruled = true` joins the sections with straight walls; else the walls run
 smoothly through them. `closed = true` loops back to the first.
 
+`start` and `end` say how the walls leave the first section and arrive at the
+last: `"Free"` (the default), `{Normal = {strength = s}}` square to the
+section, or `{Direction = {direction = {x, y, z}, strength = s}}` along a
+direction in the body's frame. A strength of 1 is a slope as long as the loft
+through its sections. A condition takes a smooth loft that does not close
+(neither `ruled` nor `closed`); the kernel refuses a direction in the
+section's plane and a strength that is not positive, each as the loft's error.
+
 ## design.loft
 
 See also: `design.subtractive_loft`, `design.pipe`
@@ -221,6 +229,22 @@ assert(#pc.doc.rebuild() == 0, "the loft builds")
 local volume = pc.doc.measure{body = body}.volume
 assert(math.abs(volume - 15 / 3 * (400 + 100 + 200)) < 1e-3, volume)
 assert(#pc.doc.faces{body = body} == 6)
+```
+
+### A loft that leaves its base upright
+
+```lua
+local base = pc.sketch.new{plane = "XY"}
+pc.sketch.circle{sketch = base, x = 0, y = 0, radius = 10}
+local body = pc.doc.feature{id = base}.body
+local top = pc.sketch.new{body = body, plane = "XY", offset = 20}
+pc.sketch.circle{sketch = top, x = 0, y = 0, radius = 5}
+pc.design.loft{sections = {base, top}, start = {Normal = {strength = 1}}}
+assert(#pc.doc.rebuild() == 0, "the loft builds")
+-- Square to the base, the wall bulges out past the cone between the
+-- circles: pi * h / 3 * (R^2 + R r + r^2).
+local volume = pc.doc.measure{body = body}.volume
+assert(volume > 1.05 * math.pi * 20 / 3 * (100 + 50 + 25), volume)
 ```
 
 ### A loft between two flat faces of the solid, no sketch
