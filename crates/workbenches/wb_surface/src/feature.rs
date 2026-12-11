@@ -4,7 +4,7 @@
 //! settings.
 
 use core_document::{BodyId, FeatureId, WorkbenchFeature, WorkbenchId};
-use kernel_api::{Continuity, TopoName};
+use kernel_api::{Continuity, LoftEnd, TopoName};
 use serde::{Deserialize, Serialize};
 
 /// The kind every surface feature carries.
@@ -154,6 +154,13 @@ pub enum SurfaceFeature {
         /// every section once.
         #[serde(default)]
         guides: Vec<CurveRef>,
+        /// How the surface leaves the first section; a condition at either
+        /// end takes a loft without guides that does not close.
+        #[serde(default)]
+        start: LoftEnd,
+        /// How the surface arrives at the last section, as `start`.
+        #[serde(default)]
+        end: LoftEnd,
     },
     Sweep {
         profile: Vec<CurveRef>,
@@ -519,6 +526,8 @@ impl SurfaceFeature {
                 sections: Vec::new(),
                 closed: false,
                 guides: Vec::new(),
+                start: LoftEnd::Free,
+                end: LoftEnd::Free,
             },
             "surface.sweep" => SurfaceFeature::Sweep {
                 profile: Vec::new(),
@@ -902,6 +911,8 @@ mod tests {
             sections: vec![CurveRef::Sketch(a), CurveRef::Sketch(b)],
             closed: false,
             guides: vec![CurveRef::Sketch(g)],
+            start: LoftEnd::Free,
+            end: LoftEnd::Free,
         };
         assert_eq!(loft.dependencies(), vec![a, b, g]);
         let sweep = SurfaceFeature::Sweep {
@@ -924,6 +935,8 @@ mod tests {
             ],
             closed: false,
             guides: Vec::new(),
+            start: LoftEnd::Free,
+            end: LoftEnd::Free,
         };
         assert_eq!(loft.dependencies(), vec![a, b]);
     }

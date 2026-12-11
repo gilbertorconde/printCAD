@@ -4003,6 +4003,7 @@ Notes:
 - `sections = {a, b, ...}` lists the sections in order: sketch ids, or flat faces of the body's solid, each `{point = {x, y, z}, normal = {x, y, z}}` in the body's own frame, mixed as needed. Given only `sketch`, the loft has that one section and fails at `pc.doc.rebuild()` (a loft needs at least two sections); given `sketch` and `sections`, the sketch goes first. The toolbar's Loft with no sketch selected takes every flat face picked in the view as a section, in the order picked, after the selected sketch when there is one.
 - It goes in the first sketch's body; with faces only, it needs `body` (or a selected body). Later sketches may be of other bodies. A sketch of a single point as the first or last section closes the loft to a tip.
 - `ruled = true` joins the sections with straight walls; else the walls run smoothly through them. `closed = true` loops back to the first.
+- `start` and `end` say how the walls leave the first section and arrive at the last: `"Free"` (the default), `{Normal = {strength = s}}` square to the section, or `{Direction = {direction = {x, y, z}, strength = s}}` along a direction in the body's frame. A strength of 1 is a slope as long as the loft through its sections. A condition takes a smooth loft that does not close (neither `ruled` nor `closed`); the kernel refuses a direction in the section's plane and a strength that is not positive, each as the loft's error.
 
 See also `pc.doc.rebuild`, `pc.design.set`, `pc.design.subtractive_loft`, `pc.design.pipe`.
 
@@ -4038,6 +4039,7 @@ Notes:
 - `sections = {a, b, ...}` lists the sections in order: sketch ids, or flat faces of the body's solid, each `{point = {x, y, z}, normal = {x, y, z}}` in the body's own frame, mixed as needed. Given only `sketch`, the loft has that one section and fails at `pc.doc.rebuild()` (a loft needs at least two sections); given `sketch` and `sections`, the sketch goes first. The toolbar's Loft with no sketch selected takes every flat face picked in the view as a section, in the order picked, after the selected sketch when there is one.
 - It goes in the first sketch's body; with faces only, it needs `body` (or a selected body). Later sketches may be of other bodies. A sketch of a single point as the first or last section closes the loft to a tip.
 - `ruled = true` joins the sections with straight walls; else the walls run smoothly through them. `closed = true` loops back to the first.
+- `start` and `end` say how the walls leave the first section and arrive at the last: `"Free"` (the default), `{Normal = {strength = s}}` square to the section, or `{Direction = {direction = {x, y, z}, strength = s}}` along a direction in the body's frame. A strength of 1 is a slope as long as the loft through its sections. A condition takes a smooth loft that does not close (neither `ruled` nor `closed`); the kernel refuses a direction in the section's plane and a strength that is not positive, each as the loft's error.
 - It is refused in a body with no solid feature yet.
 
 See also `pc.doc.rebuild`, `pc.design.set`, `pc.design.loft`.
@@ -6089,6 +6091,8 @@ assert(math.abs(area - 10 * math.sqrt(34)) < 1e-3, area)
 - `closed` (boolean, optional): Run on from the last section back to the first
 - `sections` (list, optional): In place of `sketches`: each {Sketch = id}
 - `guides` (list, optional): Curves the surface follows between the sections, each {Sketch = id} or {Edge = {point, direction}}, crossing every section once
+- `start` (any, optional): How it leaves the first section: Free (the default), {Normal = {strength}} or {Direction = {direction = {x, y, z}, strength}}
+- `end` (any, optional): How it arrives at the last section, as `start`
 - Returns The new feature's id
 
 Notes:
@@ -6097,6 +6101,7 @@ Notes:
 - An open sheet has an area and no volume: `pc.doc.measure` gives `volume` nil until the body is sewn closed or thickened.
 - Two sections or more, a sketch each, passed through in order; `closed = true` runs on from the last back to the first. Sections may differ: a square to a circle gives a face per side.
 - `guides` shape the surface between the sections: each crosses every section once, all in the same order, and the sections' ends or middles alike. A guided loft is one face through sections of one curve each; it does not close ("a loft that follows guides does not close"), and a guide missing a section fails at rebuild.
+- `start` and `end` say how the surface leaves its first section and arrives at its last: `"Free"` (the default), `{Normal = {strength = s}}` square to the section's plane, or `{Direction = {direction = {x, y, z}, strength = s}}` along a direction in the body's frame. A strength of 1 is a slope as long as the loft through its sections. A condition takes a loft without guides that does not close; the kernel refuses a direction in the section's plane, a strength that is not positive and a square condition on a section that is not flat, each as the step's error.
 
 See also `pc.sketch.new`, `pc.surface.ruled`.
 

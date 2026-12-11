@@ -4,6 +4,7 @@
 
 use bench_api::{NoteKind, Select};
 use core_document::{BodyId, FeatureId, WorkbenchRuntimeContext};
+use kernel_api::LoftEnd;
 
 use crate::feature::{
     DesignFeature, EdgePick, FacePick, HelixMode, PipeCorner, PipeOrientation, RevolveAxis,
@@ -143,6 +144,8 @@ pub(super) fn sweep_editor(
             sections,
             ruled,
             closed,
+            start,
+            end,
             subtractive,
         } => {
             use crate::feature::LoftSection;
@@ -223,6 +226,27 @@ pub(super) fn sweep_editor(
             }
             changed |= f.check(ruled, "Ruled (straight transitions)", "");
             changed |= f.check(closed, "Closed (loop back)", "");
+            // End conditions shape a smooth, open loft; set ones stay in
+            // view to be cleared.
+            if !(*ruled || *closed) || !start.is_free() || !end.is_free() {
+                let summary = format!(
+                    "start {}, end {}",
+                    loft_end_label(start).to_lowercase(),
+                    loft_end_label(end).to_lowercase()
+                );
+                let open = !start.is_free() || !end.is_free();
+                changed |= f.section("Ends", &summary, open, |f| {
+                    if *ruled || *closed {
+                        f.note(
+                            NoteKind::Info,
+                            None,
+                            "Start and end conditions take a smooth loft that does not close: \
+                             turn Ruled and Closed off, or set both ends free",
+                        );
+                    }
+                    loft_end_editor(f, "Start", start) | loft_end_editor(f, "End", end)
+                });
+            }
             changed |= f.check(subtractive, "Subtractive", "");
         }
         DesignFeature::Pipe {
@@ -706,6 +730,80 @@ fn path_curves_editor(
         }
     }
     changed
+}
+
+fn loft_end_label(end: &LoftEnd) -> &'static str {
+    match end {
+        LoftEnd::Free => "Free",
+        LoftEnd::Normal { .. } => "Square to section",
+        LoftEnd::Direction { .. } => "Along a direction",
+    }
+}
+
+/// How a loft meets its first (`which` "Start") or last ("End") section:
+/// free, square to it, or along a direction, each with its strength.
+fn loft_end_editor(f: &mut Form, which: &str, end: &mut LoftEnd) -> bool {
+    let kinds = [
+        LoftEnd::Free,
+        LoftEnd::Normal { strength: 1.0 },
+        LoftEnd::Direction {
+            direction: [0.0, 0.0, 1.0],
+            strength: 1.0,
+        },
+    ];
+    let at = kinds
+        .iter()
+        .position(|k| std::mem::discriminant(end) == std::mem::discriminant(k));
+    let hint = "Free lets the skin take its own slope; square to section leaves it at a \
+                right angle to the section's plane; along a direction leaves it along a \
+                direction in the body's frame";
+    let mut changed = false;
+    if let Some(i) = f.select_hinted(
+        which,
+        Select {
+            label: which.into(),
+            options: kinds
+                .iter()
+                .map(|k| loft_end_label(k).to_string())
+                .collect(),
+            selected: at.unwrap_or(kinds.len()),
+            width: Some(CHOICE_WIDTH),
+            text: Some(loft_end_label(end).to_string()),
+            ..Default::default()
+        },
+        hint,
+    ) {
+        *end = kinds[i];
+        changed = true;
+    }
+    let strength_hint = "How far the condition carries into the loft: 1 is a slope as long \
+                         as the loft";
+    match end {
+        LoftEnd::Free => {}
+        LoftEnd::Normal { strength } => {
+            changed |= loft_end_number(f, &format!("{which} strength:"), strength, strength_hint);
+        }
+        LoftEnd::Direction {
+            direction,
+            strength,
+        } => {
+            for (value, axis) in direction.iter_mut().zip(["X", "Y", "Z"]) {
+                changed |= loft_end_number(f, &format!("{which} direction {axis}:"), value, "");
+            }
+            changed |= loft_end_number(f, &format!("{which} strength:"), strength, strength_hint);
+        }
+    }
+    changed
+}
+
+fn loft_end_number(f: &mut Form, label: &str, value: &mut f64, hint: &str) -> bool {
+    match f.quantity_hinted(quantity(label, *value, Kind::Plain, 0.05), hint) {
+        Some(v) => {
+            *value = v;
+            true
+        }
+        None => false,
+    }
 }
 
 /// A pipe's orientation: which kind, and the path or direction it takes.

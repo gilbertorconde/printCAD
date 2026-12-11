@@ -715,6 +715,8 @@ pub(super) fn plan_sweep(
             sections,
             ruled,
             closed,
+            start,
+            end,
             subtractive,
         } => {
             if sections.len() < 2 {
@@ -727,6 +729,31 @@ pub(super) fn plan_sweep(
             let mut through = Vec::with_capacity(sections.len());
             for section in sections {
                 through.push(loft_section(document, section).map_err(&fail)?);
+            }
+            // A condition at either end takes the smooth, open loft; both
+            // free, the loft builds as it always has.
+            if !start.is_free() || !end.is_free() {
+                if *ruled {
+                    return Err(fail(
+                        "a start or end condition shapes a smooth loft: turn Ruled off, or set \
+                         both ends free"
+                            .into(),
+                    ));
+                }
+                if *closed {
+                    return Err(fail(
+                        "a closed loft has no first or last section to meet: turn Closed off, \
+                         or set both ends free"
+                            .into(),
+                    ));
+                }
+                plan.ops.push(SolidOp::LoftWithEnds {
+                    sections: through,
+                    start: *start,
+                    end: *end,
+                    op: shape_boolean(*subtractive),
+                });
+                return Ok(());
             }
             // Profiles alone go as the plain loft, which names its faces
             // after the first section's curves.

@@ -470,6 +470,16 @@ pub enum DesignFeature {
         ruled: bool,
         #[walk(setting)]
         closed: bool,
+        /// How the skin leaves the first section: free, square to it or
+        /// along a direction. A condition at either end takes a smooth,
+        /// open loft.
+        #[serde(default)]
+        #[walk(setting)]
+        start: kernel_api::LoftEnd,
+        /// How the skin arrives at the last section, as `start`.
+        #[serde(default)]
+        #[walk(setting)]
+        end: kernel_api::LoftEnd,
         #[walk(setting)]
         subtractive: bool,
         /// Merge the coplanar faces the fuse or cut leaves behind.

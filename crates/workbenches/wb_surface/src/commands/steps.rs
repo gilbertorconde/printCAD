@@ -526,6 +526,13 @@ fn fields(tool: &str) -> &'static [(&'static str, ParamKind, &'static str)] {
                 "Curves the surface follows between the sections, each {Sketch = id} or \
                  {Edge = {point, direction}}, crossing every section once",
             ),
+            (
+                "start",
+                Any,
+                "How it leaves the first section: Free (the default), {Normal = {strength}} \
+                 or {Direction = {direction = {x, y, z}, strength}}",
+            ),
+            ("end", Any, "How it arrives at the last section, as `start`"),
         ],
         "surface.sweep" => &[
             (

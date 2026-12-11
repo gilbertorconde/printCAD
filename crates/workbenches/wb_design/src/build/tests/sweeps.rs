@@ -501,3 +501,59 @@ fn a_pipe_hands_its_orientation_corners_and_sections_to_the_kernel() {
     .unwrap_err();
     assert!(zero.message.contains("binormal"), "{}", zero.message);
 }
+
+/// A loft with both ends free plans the loft it always did; a condition at
+/// either end plans the loft with ends, and with Ruled or Closed, which
+/// it cannot shape, fails on the feature rather than being dropped.
+#[test]
+fn a_loft_plans_its_end_conditions_only_on_a_smooth_open_loft() {
+    use crate::feature::LoftSection;
+    use kernel_api::LoftEnd;
+    let square = LoftEnd::Normal { strength: 1.0 };
+    let plan = |start: LoftEnd, ruled: bool, closed: bool| {
+        let (mut doc, body, first) = doc_with_body_sketch();
+        let second = add(&mut doc, body, rect_sketch(), "second");
+        add(
+            &mut doc,
+            body,
+            DesignFeature::Loft {
+                keep_inside: false,
+                sections: vec![LoftSection::Feature(first), LoftSection::Feature(second)],
+                ruled,
+                closed,
+                start,
+                end: LoftEnd::Free,
+                subtractive: false,
+                refine: false,
+                boolean_tolerance: None,
+            },
+            "Loft",
+        );
+        body_build_ops(&doc, body)
+    };
+    let free = plan(LoftEnd::Free, false, false).unwrap();
+    assert!(
+        matches!(free.ops[..], [SolidOp::Loft { .. }]),
+        "{:?}",
+        free.ops
+    );
+    let ended = plan(square, false, false).unwrap();
+    assert!(
+        matches!(
+            &ended.ops[..],
+            [SolidOp::LoftWithEnds { start, end: LoftEnd::Free, .. }] if *start == square
+        ),
+        "{:?}",
+        ended.ops
+    );
+    for (ruled, closed) in [(true, false), (false, true)] {
+        let refused = plan(square, ruled, closed).unwrap_err();
+        assert!(
+            refused
+                .message
+                .contains(if ruled { "Ruled" } else { "Closed" }),
+            "{}",
+            refused.message
+        );
+    }
+}

@@ -19,8 +19,9 @@ use ogeom::algo::{
 use ogeom::geom::{PlaneSurface, SurfaceGeometry};
 use ogeom::math::{Axis, Direction, Point, Transform, Vector};
 use ogeom::offset::{
-    FillBoundary, PipeCorners, PipeLaw, make_filling_n, make_loft_surface, make_pipe_shell_with,
-    make_ruled, make_sweep_surface, make_sweep_two_rails, make_thick_sheet, offset_sheet,
+    FillBoundary, LoftEnds, PipeCorners, PipeLaw, make_filling_n, make_loft_surface,
+    make_loft_surface_with_ends, make_pipe_shell_with, make_ruled, make_sweep_surface,
+    make_sweep_two_rails, make_thick_sheet, offset_sheet,
 };
 use ogeom::topo::{Model, Shape, ShapeType, explore_unique};
 
@@ -128,6 +129,11 @@ pub fn apply(model: &mut Model, base: Option<&Shape>, op: &SurfaceOp) -> Result<
                 .map_err(|e| format!("the ruled surface failed: {e}"))?
         }
         SurfaceOp::Loft { sections, closed } => loft(model, base, sections, *closed)?,
+        SurfaceOp::LoftWithEnds {
+            sections,
+            start,
+            end,
+        } => loft_with_ends(model, base, sections, *start, *end)?,
         SurfaceOp::GuidedLoft { sections, guides } => guided_loft(model, base, sections, guides)?,
         SurfaceOp::SweepTwoRails {
             profile,
@@ -537,6 +543,25 @@ fn loft(
 ) -> Result<Shape, String> {
     let shapes = shapes_of(model, base, sections)?;
     make_loft_surface(model, &shapes, closed, &[], false, tol())
+        .map(|built| built.shape)
+        .map_err(|e| format!("the loft failed: {e}"))
+}
+
+/// A smooth, open surface through the sections, leaving the first as
+/// `start` says and arriving at the last as `end` says.
+fn loft_with_ends(
+    model: &mut Model,
+    base: Option<&Shape>,
+    sections: &[CurveSource],
+    start: kernel_api::LoftEnd,
+    end: kernel_api::LoftEnd,
+) -> Result<Shape, String> {
+    let ends = LoftEnds::new(
+        super::loft_pipe::kernel_end(start, "start")?,
+        super::loft_pipe::kernel_end(end, "end")?,
+    );
+    let shapes = shapes_of(model, base, sections)?;
+    make_loft_surface_with_ends(model, &shapes, ends, tol())
         .map(|built| built.shape)
         .map_err(|e| format!("the loft failed: {e}"))
 }

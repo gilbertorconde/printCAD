@@ -970,6 +970,8 @@ impl<'a> Importer<'a> {
             sections,
             ruled: optional_bool(object, "Ruled", false)?,
             closed: optional_bool(object, "Closed", false)?,
+            start: kernel_api::LoftEnd::Free,
+            end: kernel_api::LoftEnd::Free,
             subtractive: cut,
             refine: optional_bool(object, "Refine", false)?,
             boolean_tolerance: None,
