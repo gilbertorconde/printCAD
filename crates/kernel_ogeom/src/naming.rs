@@ -417,8 +417,9 @@ impl NameMap {
 
     /// The faces of `result`, each named after every face of `sources` it
     /// came from: as the kernel's `histories` of the op say, else as a
-    /// face it looks just like or lies on; faces that came from none are
-    /// named afresh under `fresh`.
+    /// face it looks just like or lies on, a face named by where it lies
+    /// also after those it covers when the histories name no face; faces
+    /// that came from none are named afresh under `fresh`.
     pub fn carry(
         model: &Model,
         result: &Shape,
@@ -464,8 +465,12 @@ impl NameMap {
         let prints: OnceCell<HashMap<Print, (&NamedFace, usize)>> = OnceCell::new();
         let mut by_history = false;
         // How many faces each way named, for the chain's log.
-        let mut counts = [0usize; 3];
+        let mut counts = Counts::default();
+        // The faces named by where they lie, the only ones a merge's cover
+        // may add to.
+        let mut lying: HashSet<SameKey> = HashSet::new();
         let map = Self::assign_reusing(model, result, fresh, sources, |f| {
+            counts.asked += 1;
             // What the kernel says the face came from, first.
             if !histories.is_empty() {
                 let came_from = ancestors(&f.face, &histories);
@@ -481,7 +486,7 @@ impl NameMap {
                 }
                 if !names.is_empty() {
                     by_history = true;
-                    counts[0] += 1;
+                    counts.history += 1;
                     names.sort_unstable();
                     names.dedup();
                     return names;
@@ -499,14 +504,15 @@ impl NameMap {
                 prints
             });
             if let Some(&(g, 1)) = prints.get(f.print(model)) {
-                counts[1] += 1;
+                counts.print += 1;
                 let names = g.names.clone();
                 *f = g.as_face(f.face.clone());
                 return names;
             }
             // Else where it lies: a piece lies on the face it was cut from.
-            counts[2] += 1;
+            lying.insert(SameKey(f.face.clone()));
             let Some((p, _)) = f.drawing(model).sample else {
+                counts.unplaced += 1;
                 return Vec::new();
             };
             let chord = f.drawing(model).chord;
@@ -516,20 +522,31 @@ impl NameMap {
                     names.extend(&g.names);
                 }
             }
+            if names.is_empty() {
+                counts.unplaced += 1;
+            } else {
+                counts.lying += 1;
+            }
             names
         });
+        // Without the kernel's word, a face named by where it lies and
+        // merged from others covers them.
+        let covering = !by_history && !lying.is_empty();
         tracing::debug!(
             target: "printcad.chain",
-            "faces named by history {}, by print {}, by where they lie {}",
-            counts[0],
-            counts[1],
-            counts[2]
+            "faces {}: kept {}, by history {}, by print {}, by where they lie {}, afresh {}{}",
+            map.faces.len(),
+            map.faces.len() - counts.asked,
+            counts.history,
+            counts.print,
+            counts.lying,
+            counts.unplaced,
+            if covering { ", with what they cover" } else { "" }
         );
-        // Without the kernel's word, a face that merged others covers them.
-        if by_history {
-            map
+        if covering {
+            map.with_covered(model, sources, &lying)
         } else {
-            map.with_covered(model, sources)
+            map
         }
     }
 
@@ -539,7 +556,14 @@ impl NameMap {
     /// where it lies on their shared rim): a face's drawing reaches past
     /// its rim by its chord, which on a wide flat face takes in the inside
     /// of a narrow face beside it.
-    fn with_covered(mut self, model: &Model, sources: &[&NameMap]) -> Self {
+    /// Only the faces in `lying` take names this way; every face counts
+    /// toward which lies nearest.
+    fn with_covered(
+        mut self,
+        model: &Model,
+        sources: &[&NameMap],
+        lying: &HashSet<SameKey>,
+    ) -> Self {
         // How far each source face's inside lies from the faces that hold
         // it, and from the nearest of them.
         let mut near: Vec<Vec<((usize, usize), f64)>> = vec![Vec::new(); self.faces.len()];
@@ -568,6 +592,9 @@ impl NameMap {
             }
         }
         for (f, near) in self.faces.iter_mut().zip(near) {
+            if !lying.contains(&SameKey(f.face.clone())) {
+                continue;
+            }
             for ((si, gi), d) in near {
                 if d <= least[&(si, gi)] + SLACK {
                     f.names.extend(&sources[si].faces[gi].names);
@@ -651,6 +678,16 @@ impl NameMap {
 
 /// How faces whose kind of surface and facing are alike are put in order
 /// to be told apart.
+/// How [`NameMap::carry`] named the faces it was asked to name.
+#[derive(Default)]
+struct Counts {
+    asked: usize,
+    history: usize,
+    print: usize,
+    lying: usize,
+    unplaced: usize,
+}
+
 #[derive(Clone, Copy)]
 enum Rank {
     /// By where they lie.

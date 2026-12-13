@@ -47,8 +47,11 @@
   says it came from (every `Built.history` an op's kernel calls return
   is recorded, `naming::record`, and followed back), a face generated
   from an edge (a fillet's round) after that edge's two faces, and where
-  the history says nothing after the faces it lies on or covers; the
-  faces an op left alone recognised by a `Print`), each op under its
+  the history says nothing (a fillet's corner patch, a thickness's
+  rims) after the faces it lies on, a face so named also after those it
+  covers when the op has no history at all; the faces an op left alone
+  recognised by a `Print`; `NameMap::carry` logs how many took each way
+  under `printcad.chain`), each op under its
   feature's name (`ChainRequest::tags`, the worker's tags). The
   mesh carries `face_names` (each face's least name), `face_other_names`
   (the rest, which `doc.faces` / `doc.edges` list as `also`) and
