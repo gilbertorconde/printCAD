@@ -12,7 +12,15 @@
   has one (prisms, tapered prisms, revolutions, lofts, pipes) and
   by the segment's middle lying on the wall where it does not (helices,
   whose walls one segment makes turn after turn, spline segments); a
-  loft's walls take the first section's names, as do a pipe's through
+  tool sweeping a face of the solid (padded, turned, a loft's or a
+  pipe's face section) names each wall after the face across the edge
+  it was swept from (`naming::record_face`), a loft to or from a point
+  after its first other section; a sheet extruded or revolved from
+  curves names each face after its sketch segment or after the faces
+  either side of its picked edge (`naming::record_curve`,
+  `Walls::Sheet`), a lofted or swept sheet afresh (ogeom-rs#1778); a
+  rib's web, a borrowed face's tool and an absorbed shape are named
+  afresh; a loft's walls take the first section's names, as do a pipe's through
   further sections (a wall per side where every section has as many
   sides and the strips hold the tolerance, else one wall round the loop
   bearing every side's name; down a line into a tangent arc, an arc into

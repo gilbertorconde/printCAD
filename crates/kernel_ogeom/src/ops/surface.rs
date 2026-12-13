@@ -30,7 +30,7 @@ use crate::convert::{array, point, vector};
 use crate::profile;
 
 /// What a surface step made: the body's shape after it, and the sheet it
-/// added (whose faces are named afresh), when it added one.
+/// added, when it added one.
 pub struct Made {
     pub shape: Shape,
     pub sheet: Option<Shape>,
@@ -125,7 +125,7 @@ pub fn apply(model: &mut Model, base: Option<&Shape>, op: &SurfaceOp) -> Result<
             let a = one_curve(model, base, first, "first")?;
             let b = one_curve(model, base, second, "second")?;
             make_ruled(model, &a, &b, tol())
-                .map(|built| built.shape)
+                .map(traced)
                 .map_err(|e| format!("the ruled surface failed: {e}"))?
         }
         SurfaceOp::Loft { sections, closed } => loft(model, base, sections, *closed)?,
@@ -194,8 +194,17 @@ fn direction(v: [f64; 3], what: &str) -> Result<Direction, String> {
     Direction::new(vector(v), tol()).map_err(|_| format!("{what} has no direction"))
 }
 
+/// `built`'s shape, what the kernel said it did kept for the sheet it
+/// builds (`naming::record_tool`).
+fn traced(built: ogeom::algo::Built) -> Shape {
+    crate::naming::record_tool(&built.history);
+    built.shape
+}
+
 /// Each source as a kernel shape: a sketch chain as a wire (open or
-/// closed), a picked edge as the edge of the body it names.
+/// closed), a picked edge as the edge of the body it names. A sketch's
+/// segments and a picked edge are kept for the names of the sheet swept
+/// from them (`naming::record_curve`).
 fn shapes_of(
     model: &mut Model,
     base: Option<&Shape>,
@@ -207,13 +216,20 @@ fn shapes_of(
     curves
         .iter()
         .map(|curve| match curve {
-            CurveSource::Sketch { plane, wire } => profile::build_wire(model, plane, wire, false),
+            CurveSource::Sketch { plane, wire } => {
+                let built = profile::build_wire_edges(model, plane, wire, false)?;
+                crate::naming::record_curve(&built.edges, crate::naming::wire_names(plane, wire));
+                Ok(built.wire)
+            }
             CurveSource::Edge(probe) => {
                 let base = base.ok_or("a picked edge needs a surface in the body to be on")?;
-                super::dressup::picked_edges(model, base, std::slice::from_ref(probe))?
+                let edge = super::dressup::picked_edges(model, base, std::slice::from_ref(probe))?
                     .into_iter()
                     .next()
-                    .ok_or_else(|| "a picked edge is no longer in the body".to_string())
+                    .ok_or_else(|| "a picked edge is no longer in the body".to_string())?;
+                let edges = std::slice::from_ref(&edge);
+                crate::naming::record_curve(edges, crate::naming::edge_names(model, edges));
+                Ok(edge)
             }
             CurveSource::BodyEdge {
                 brep,
@@ -369,16 +385,17 @@ fn extrude(
     for curve in shapes_of(model, base, curves)? {
         let start = if symmetric {
             let fresh = copied(model, &curve)
-                .map_err(|e| format!("copying a curve failed: {e}"))?
-                .shape;
+                .map(traced)
+                .map_err(|e| format!("copying a curve failed: {e}"))?;
             transformed(model, &fresh, Transform::translation(vector * -0.5))
+                .map(traced)
                 .map_err(|e| format!("moving a curve failed: {e}"))?
-                .shape
         } else {
             curve
         };
         let built = make_prism(model, &start, vector, tol())
             .map_err(|e| format!("extruding a curve failed: {e}"))?;
+        crate::naming::record_tool(&built.history);
         // A curve extruded along itself (a line along its own direction)
         // sweeps no surface at all.
         let area = ogeom::algo::surface_properties(
@@ -415,9 +432,10 @@ fn revolve(
     let axis = Axis::new(point(origin), direction(axis, "the axis")?);
     let mut sheets = Vec::new();
     for curve in shapes_of(model, base, curves)? {
-        let built = make_revolution(model, &curve, axis, angle_deg.to_radians(), tol())
+        let sheet = make_revolution(model, &curve, axis, angle_deg.to_radians(), tol())
+            .map(traced)
             .map_err(|e| format!("revolving a curve failed: {e}"))?;
-        sheets.push(built.shape);
+        sheets.push(sheet);
     }
     one_or_compound(model, sheets)
 }
@@ -543,7 +561,7 @@ fn loft(
 ) -> Result<Shape, String> {
     let shapes = shapes_of(model, base, sections)?;
     make_loft_surface(model, &shapes, closed, &[], false, tol())
-        .map(|built| built.shape)
+        .map(traced)
         .map_err(|e| format!("the loft failed: {e}"))
 }
 
@@ -562,7 +580,7 @@ fn loft_with_ends(
     );
     let shapes = shapes_of(model, base, sections)?;
     make_loft_surface_with_ends(model, &shapes, ends, tol())
-        .map(|built| built.shape)
+        .map(traced)
         .map_err(|e| format!("the loft failed: {e}"))
 }
 
@@ -576,7 +594,7 @@ fn guided_loft(
     let sections = shapes_of(model, base, sections)?;
     let guides = shapes_of(model, base, guides)?;
     make_loft_surface(model, &sections, false, &guides, false, tol())
-        .map(|built| built.shape)
+        .map(traced)
         .map_err(|e| format!("the guided loft failed: {e}"))
 }
 
@@ -614,7 +632,7 @@ fn sweep_two_rails(
     let first = chain(model, base, first_rail, "first rail")?;
     let second = chain(model, base, second_rail, "second rail")?;
     make_sweep_two_rails(model, &profile, &first, &second, tol())
-        .map(|built| built.shape)
+        .map(traced)
         .map_err(|e| format!("the two-rail sweep failed: {e}"))
 }
 
@@ -737,7 +755,7 @@ fn sweep(
                 .map_err(|e| format!("sweeping the profile failed: {smooth}; as a pipe: {e}"))?
             }
         };
-        sheets.push(built.shape);
+        sheets.push(traced(built));
     }
     one_or_compound(model, sheets)
 }

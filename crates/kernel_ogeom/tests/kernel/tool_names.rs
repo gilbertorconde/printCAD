@@ -7,9 +7,10 @@
 //! [`NEAR`]); every build names them alike. `PRINTCAD_WRITE_TOOL_NAMES=1` writes the file afresh.
 
 use kernel_api::{
-    BooleanOp, EdgeProbe, ExtrudeTermination, FaceProbe, LoftSection, PipeCorner, PipeFrame,
-    PipePath, Profile, ProfilePlane, ProfileSegment, ProfileWire, ProjectMode, RevolveTermination,
-    RibForm, RibSide, SolidOp, SweepKind, TessellationSettings, TopoName, naming,
+    BooleanOp, CurveSource, EdgeProbe, ExtrudeTermination, FaceProbe, LoftSection, PipeCorner,
+    PipeFrame, PipePath, Profile, ProfilePlane, ProfileSegment, ProfileWire, ProjectMode,
+    RevolveTermination, RibForm, RibSide, SolidOp, SurfaceOp, SweepKind, TessellationSettings,
+    TopoName, naming,
 };
 use kernel_ogeom::OgeomKernel;
 
@@ -470,7 +471,197 @@ fn cases() -> Vec<(&'static str, Vec<SolidOp>)> {
     ));
     kinds.extend(pipes());
     kinds.extend(projections());
+    kinds.extend(from_faces_and_points());
+    kinds.extend(sheets(10.0));
     kinds
+}
+
+/// An open chain of a sketch on the plane `z` high: three lines, named 1
+/// to 3.
+fn chain_at(z: f64) -> CurveSource {
+    let points = [[-10.0, 0.0], [0.0, 5.0], [10.0, 0.0], [15.0, 8.0]];
+    CurveSource::Sketch {
+        plane: plane(z),
+        wire: ProfileWire {
+            segments: points
+                .windows(2)
+                .map(|p| ProfileSegment::Line {
+                    start: p[0],
+                    end: p[1],
+                })
+                .collect(),
+            names: (1..=3u8).map(|i| naming::name_of(&[i])).collect(),
+        },
+    }
+}
+
+/// The block `height` tall, its top's front edge picked by its two
+/// faces' names.
+fn front_top_edge(height: f64) -> CurveSource {
+    let mut faces = [
+        naming::child(1007, b"end"),
+        naming::child(1007, &naming::name_of(&[1]).to_le_bytes()),
+    ];
+    faces.sort_unstable();
+    CurveSource::Edge(EdgeProbe {
+        point: [0.0, -15.0, height],
+        direction: [1.0, 0.0, 0.0],
+        faces,
+    })
+}
+
+/// Sheets swept from curves: a sketch's chain extruded and revolved, and
+/// the block's edge extruded beside it, the sheets `length` long.
+fn sheets(length: f64) -> Vec<(&'static str, Vec<SolidOp>)> {
+    let extruded = |curves, direction| {
+        SolidOp::Surface(SurfaceOp::Extrude {
+            curves,
+            direction,
+            length,
+            symmetric: false,
+        })
+    };
+    vec![
+        (
+            "sheet extruded from a sketch's chain",
+            vec![extruded(vec![chain_at(0.0)], [0.0, 0.0, 1.0])],
+        ),
+        (
+            "sheet revolved from a sketch's chain",
+            vec![SolidOp::Surface(SurfaceOp::Revolve {
+                curves: vec![chain_at(0.0)],
+                origin: [0.0, 20.0, 0.0],
+                axis: [1.0, 0.0, 0.0],
+                angle_deg: 9.0 * length,
+            })],
+        ),
+        (
+            "sheet extruded from the block's edge",
+            on_block(extruded(vec![front_top_edge(10.0)], [0.0, -1.0, 0.0])),
+        ),
+    ]
+}
+
+/// The block's top, picked by where it is.
+fn block_top() -> FaceProbe {
+    FaceProbe {
+        point: [0.0, 0.0, 10.0],
+        normal: [0.0, 0.0, 1.0],
+        name: 0,
+    }
+}
+
+/// The block's top's plane and a line on it 5 mm clear of the block's
+/// +X side, along Y.
+fn top_axis() -> (ProfilePlane, [f64; 2]) {
+    (plane(10.0), [25.0, 0.0])
+}
+
+/// The block and `face` of it turned a quarter turn about `axis`, a plane
+/// and a point of it the line runs through along the plane's Y, fused.
+fn turned(face: FaceProbe, (plane, at): (ProfilePlane, [f64; 2])) -> Vec<SolidOp> {
+    on_block(SolidOp::SweepFaceAbout {
+        face,
+        plane,
+        kind: SweepKind::Revolve {
+            axis_origin: at,
+            axis_dir: [0.0, 1.0],
+            angle_deg: 90.0,
+            second_angle_deg: None,
+            midplane: false,
+            reversed: false,
+            termination: RevolveTermination::Angle,
+        },
+        op: BooleanOp::Fuse,
+    })
+}
+
+/// Tools sweeping a face of the block (padded, turned, lofted from,
+/// swept down a path), lofts to and from a point, and a loft closed round
+/// a ring of sections.
+fn from_faces_and_points() -> Vec<(&'static str, Vec<SolidOp>)> {
+    let section = |z: f64, w: f64| {
+        LoftSection::Profile(Profile {
+            plane: plane(z),
+            wires: vec![rect(-w / 2.0, -w / 2.0, w, w)],
+        })
+    };
+    let loft = |sections: Vec<LoftSection>, op| SolidOp::LoftThrough {
+        sections,
+        ruled: false,
+        closed: false,
+        op,
+    };
+    // Square sections a quarter turn apart round the Z axis, 20 mm out.
+    let ring: Vec<Profile> = (0..4)
+        .map(|k| {
+            let (s, c) = (f64::from(k) * std::f64::consts::FRAC_PI_2).sin_cos();
+            Profile {
+                plane: ProfilePlane {
+                    origin: [20.0 * c, 20.0 * s, 0.0],
+                    x_axis: [c, s, 0.0],
+                    y_axis: [0.0, 0.0, 1.0],
+                    normal: [-s, c, 0.0],
+                },
+                wires: vec![rect(-2.0, -2.0, 4.0, 4.0)],
+            }
+        })
+        .collect();
+    vec![
+        (
+            "pad of the block's top",
+            on_block(SolidOp::SweepFace {
+                face: block_top(),
+                kind: blind(5.0),
+                op: BooleanOp::Fuse,
+            }),
+        ),
+        (
+            "block's top turned about a line beside it",
+            turned(block_top(), top_axis()),
+        ),
+        (
+            "loft from the block's top",
+            on_block(loft(
+                vec![LoftSection::Face(block_top()), section(20.0, 10.0)],
+                BooleanOp::Fuse,
+            )),
+        ),
+        (
+            "loft to a point",
+            vec![loft(
+                vec![section(0.0, 20.0), LoftSection::Point([0.0, 0.0, 15.0])],
+                BooleanOp::NewSolid,
+            )],
+        ),
+        (
+            "loft from a point",
+            vec![loft(
+                vec![LoftSection::Point([0.0, 0.0, -15.0]), section(0.0, 20.0)],
+                BooleanOp::NewSolid,
+            )],
+        ),
+        (
+            "closed loft",
+            vec![SolidOp::Loft {
+                sections: ring,
+                ruled: false,
+                closed: true,
+                op: BooleanOp::NewSolid,
+            }],
+        ),
+        (
+            "pipe of the block's top",
+            on_block(SolidOp::PipeThrough {
+                profile: LoftSection::Face(block_top()),
+                path: PipePath::Profile(path(&[[0.0, 10.0], [0.0, 30.0]])),
+                frame: PipeFrame::RotationMinimizing,
+                corner: PipeCorner::Transformed,
+                sections: Vec::new(),
+                op: BooleanOp::Fuse,
+            }),
+        ),
+    ]
 }
 
 /// A sketch projected onto the block's top or wrapped round a cylinder's
@@ -844,6 +1035,9 @@ fn measured(ops: &[SolidOp]) -> Vec<([i64; 3], [i64; 3], TopoName)> {
 /// A face as the file lists it: its case, where its middle is and its
 /// name.
 type Listed = (String, [i64; 3], u64);
+
+/// The ops of a model, by the height of its base block.
+type Chain<'a> = dyn Fn(f64) -> Vec<SolidOp> + 'a;
 
 fn listed(text: &str) -> Vec<Listed> {
     text.lines()
@@ -1443,4 +1637,306 @@ fn a_ruled_lofts_walls_keep_their_names_when_a_section_changes() {
         "walls named otherwise:\n{}",
         wrong.join("\n")
     );
+}
+
+/// Every name the faces of the build bear: each face's least and the
+/// rest, for faces a boolean merged.
+fn all_names(ops: &[SolidOp]) -> std::collections::BTreeSet<TopoName> {
+    let tags: Vec<TopoName> = (1..=ops.len() as u64).map(|i| i * 1000 + 7).collect();
+    let built = OgeomKernel::new()
+        .execute_solid_chain(
+            kernel_ogeom::ChainRequest::new(ops, &TessellationSettings::default()).tags(&tags),
+        )
+        .unwrap_or_else(|e| panic!("{}", e.message));
+    let mesh = &built.mesh;
+    mesh.face_names
+        .iter()
+        .copied()
+        .chain(mesh.face_other_names.iter().flatten().copied())
+        .collect()
+}
+
+/// The 40 by 30 block `height` tall and `then`, which sweeps its top: the
+/// top found by the name the block gives it.
+fn on_block_of(height: f64, then: impl Fn(FaceProbe) -> SolidOp) -> Vec<SolidOp> {
+    vec![
+        sweep(
+            profile(vec![rect(-20.0, -15.0, 40.0, 30.0)]),
+            blind(height),
+            BooleanOp::NewSolid,
+        ),
+        then(FaceProbe {
+            point: [0.0, 0.0, height],
+            normal: [0.0, 0.0, 1.0],
+            name: naming::child(1007, b"end"),
+        }),
+    ]
+}
+
+/// A tool sweeping a face of the solid names each of its walls after the
+/// face across the edge it was swept from, as the kernel's record of the
+/// build says: padded aslant, turned, lofted from and swept down a
+/// path, the walls swept from the block's top bear its sides' names under
+/// the tool's. The names are the same on every build and when the block
+/// grows taller.
+#[test]
+fn a_tool_sweeping_a_face_names_its_walls_after_the_faces_round_it() {
+    let slanted = |face| SolidOp::SweepFace {
+        face,
+        kind: SweepKind::Extrude {
+            termination: ExtrudeTermination::Blind { distance: 5.0 },
+            second_side: None,
+            symmetric: false,
+            reversed: false,
+            taper_deg: 0.0,
+            direction: Some([0.5, 0.5, 1.0]),
+        },
+        op: BooleanOp::Fuse,
+    };
+    let turned = |height: f64| {
+        move |face| SolidOp::SweepFaceAbout {
+            face,
+            plane: plane(height),
+            kind: SweepKind::Revolve {
+                axis_origin: [25.0, 0.0],
+                axis_dir: [0.0, 1.0],
+                angle_deg: 90.0,
+                second_angle_deg: None,
+                midplane: false,
+                reversed: false,
+                termination: RevolveTermination::Angle,
+            },
+            op: BooleanOp::Fuse,
+        }
+    };
+    let lofted = |height: f64| {
+        move |face| SolidOp::LoftThrough {
+            sections: vec![
+                LoftSection::Face(face),
+                LoftSection::Profile(Profile {
+                    plane: plane(height + 10.0),
+                    wires: vec![rect(-5.0, -5.0, 10.0, 10.0)],
+                }),
+            ],
+            ruled: false,
+            closed: false,
+            op: BooleanOp::Fuse,
+        }
+    };
+    let piped = |height: f64| {
+        move |face| SolidOp::PipeThrough {
+            profile: LoftSection::Face(face),
+            path: PipePath::Profile(path(&[[0.0, height], [10.0, height + 20.0]])),
+            frame: PipeFrame::RotationMinimizing,
+            corner: PipeCorner::Transformed,
+            sections: Vec::new(),
+            op: BooleanOp::Fuse,
+        }
+    };
+    let cases: [(&str, &Chain<'_>); 4] = [
+        ("padded", &|h| on_block_of(h, slanted)),
+        ("turned", &|h| on_block_of(h, turned(h))),
+        ("lofted", &|h| on_block_of(h, lofted(h))),
+        ("piped", &|h| on_block_of(h, piped(h))),
+    ];
+    let walls: Vec<TopoName> = (1..=4u8)
+        .map(|i| {
+            let side = naming::child(1007, &naming::name_of(&[i]).to_le_bytes());
+            naming::child(2007, &side.to_le_bytes())
+        })
+        .collect();
+    for (what, ops) in cases {
+        let named = all_names(&ops(10.0));
+        for wall in &walls {
+            assert!(named.contains(wall), "{what}: no wall named {wall:016x}");
+        }
+        assert_eq!(all_names(&ops(10.0)), named, "{what}: rebuilt");
+        assert_eq!(all_names(&ops(25.0)), named, "{what}: on a taller block");
+    }
+}
+
+/// A loft to or from a point, or closed round a ring of sections, names
+/// its walls after its section's sides, as a loft between sketches does,
+/// and an open one its end by the kernel's role.
+#[test]
+fn lofts_to_a_point_or_closed_name_their_walls_after_their_section() {
+    let square = |z: f64, w: f64| Profile {
+        plane: plane(z),
+        wires: vec![rect(-w / 2.0, -w / 2.0, w, w)],
+    };
+    let to_point = |point: [f64; 3]| {
+        vec![SolidOp::LoftThrough {
+            sections: vec![
+                LoftSection::Profile(square(0.0, 20.0)),
+                LoftSection::Point(point),
+            ],
+            ruled: false,
+            closed: false,
+            op: BooleanOp::NewSolid,
+        }]
+    };
+    let from_point = |point: [f64; 3]| {
+        vec![SolidOp::LoftThrough {
+            sections: vec![
+                LoftSection::Point(point),
+                LoftSection::Profile(square(0.0, 20.0)),
+            ],
+            ruled: false,
+            closed: false,
+            op: BooleanOp::NewSolid,
+        }]
+    };
+    let walls: Vec<TopoName> = (1..=4u8)
+        .map(|i| naming::child(1007, &naming::name_of(&[i]).to_le_bytes()))
+        .collect();
+    for (what, ops, taller) in [
+        (
+            "to a point",
+            to_point([0.0, 0.0, 15.0]),
+            to_point([0.0, 0.0, 30.0]),
+        ),
+        (
+            "from a point",
+            from_point([0.0, 0.0, -15.0]),
+            from_point([0.0, 0.0, -30.0]),
+        ),
+    ] {
+        let named = all_names(&ops);
+        for wall in &walls {
+            assert!(named.contains(wall), "{what}: no wall named {wall:016x}");
+        }
+        assert_eq!(all_names(&taller), named, "{what}: the point further off");
+    }
+    let closed = from_faces_and_points()
+        .into_iter()
+        .find(|(case, _)| *case == "closed loft")
+        .map(|(_, ops)| ops)
+        .unwrap();
+    let named = all_names(&closed);
+    for wall in &walls {
+        assert!(named.contains(wall), "closed: no wall named {wall:016x}");
+    }
+    assert_eq!(all_names(&closed), named, "closed: rebuilt");
+}
+
+/// A side face of the solid turned about a line in its own plane names
+/// its walls after the faces round it, as the top does: the block's
+/// top and bottom and the two sides beside it.
+#[test]
+#[ignore = "kernel: make_revolution refuses a prism's side face turned about an axis in its plane (ogeom-rs#1774)"]
+fn a_side_face_turned_about_a_line_in_its_plane_names_its_walls() {
+    let ops = on_block(SolidOp::SweepFaceAbout {
+        face: FaceProbe {
+            point: [20.0, 0.0, 5.0],
+            normal: [1.0, 0.0, 0.0],
+            name: 0,
+        },
+        plane: ProfilePlane {
+            origin: [20.0, 0.0, 0.0],
+            x_axis: [0.0, 1.0, 0.0],
+            y_axis: [0.0, 0.0, 1.0],
+            normal: [1.0, 0.0, 0.0],
+        },
+        kind: SweepKind::Revolve {
+            axis_origin: [0.0, 14.0],
+            axis_dir: [1.0, 0.0],
+            angle_deg: 90.0,
+            second_angle_deg: None,
+            midplane: false,
+            reversed: false,
+            termination: RevolveTermination::Angle,
+        },
+        op: BooleanOp::Fuse,
+    });
+    let named = all_names(&ops);
+    let round = [
+        naming::child(1007, b"start"),
+        naming::child(1007, b"end"),
+        naming::child(1007, &naming::name_of(&[1]).to_le_bytes()),
+        naming::child(1007, &naming::name_of(&[3]).to_le_bytes()),
+    ];
+    for face in round {
+        let wall = naming::child(2007, &face.to_le_bytes());
+        assert!(named.contains(&wall), "no wall named {wall:016x}");
+    }
+}
+
+/// A sheet swept from curves names each face after the curve segment it
+/// was swept from, as the kernel's record says: a sketch's line by its
+/// name, the block's edge by its two faces'. The names are the same on
+/// every build and when the sheet is swept further.
+#[test]
+fn a_sheet_names_its_faces_after_its_curves() {
+    let sides: Vec<TopoName> = (1..=3u8)
+        .map(|i| naming::child(1007, &naming::name_of(&[i]).to_le_bytes()))
+        .collect();
+    let mut faces = [
+        naming::child(1007, b"end"),
+        naming::child(1007, &naming::name_of(&[1]).to_le_bytes()),
+    ];
+    faces.sort_unstable();
+    let edge = naming::name_of(&[faces[0].to_le_bytes(), faces[1].to_le_bytes()].concat());
+    let off_edge = vec![naming::child(2007, &edge.to_le_bytes())];
+    let (short, long) = (sheets(10.0), sheets(16.0));
+    for ((what, ops), (_, further)) in short.into_iter().zip(long) {
+        let want = if what.contains("block") {
+            &off_edge
+        } else {
+            &sides
+        };
+        let named = all_names(&ops);
+        for name in want {
+            assert!(named.contains(name), "{what}: no face named {name:016x}");
+        }
+        assert_eq!(all_names(&ops), named, "{what}: rebuilt");
+        assert_eq!(all_names(&further), named, "{what}: swept further");
+    }
+}
+
+/// A sheet lofted between two chains names each face after the segment
+/// of the first chain it was lofted from, as a sheet extruded from it
+/// does.
+#[test]
+#[ignore = "kernel: sheet lofts and sweeps record no face per section edge (ogeom-rs#1778)"]
+fn a_lofted_sheet_names_its_faces_after_its_first_chain() {
+    let lofted = |length: f64| {
+        vec![SolidOp::Surface(SurfaceOp::Loft {
+            sections: vec![chain_at(0.0), chain_at(length)],
+            closed: false,
+        })]
+    };
+    let named = all_names(&lofted(10.0));
+    for i in 1..=3u8 {
+        let side = naming::child(1007, &naming::name_of(&[i]).to_le_bytes());
+        assert!(named.contains(&side), "no face named {side:016x}");
+    }
+    assert_eq!(all_names(&lofted(16.0)), named, "lofted further");
+}
+
+/// A rib names the faces of its web after the chain's segment each grew
+/// from, as a pad names its walls after its sketch's.
+#[test]
+#[ignore = "kernel: make_rib_with_web gives the web without history from the chain's edges (ogeom-rs#1779)"]
+fn a_ribs_web_is_named_after_its_chain() {
+    let mut ops = channel();
+    ops.push(SolidOp::Rib {
+        profile: Profile {
+            plane: plane(12.0),
+            wires: vec![ProfileWire {
+                segments: vec![ProfileSegment::Line {
+                    start: [-4.0, -10.0],
+                    end: [-4.0, 10.0],
+                }],
+                names: vec![naming::name_of(b"chain")],
+            }],
+        },
+        form: RibForm {
+            thickness: 2.0,
+            side: RibSide::Front,
+            along_normal: true,
+        },
+    });
+    let tag = ops.len() as u64 * 1000 + 7;
+    let wall = naming::child(tag, &naming::name_of(b"chain").to_le_bytes());
+    assert!(all_names(&ops).contains(&wall), "no face named {wall:016x}");
 }

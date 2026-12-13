@@ -474,3 +474,67 @@ label wrapped and sunk: 0 0 0 d2ff6496fab0eb65
 label wrapped and sunk: 0 0 200 017999c66530b3fc
 label wrapped and sunk: 0 4 100 95f36565a15afb6b
 label wrapped and sunk: 54 -78 100 d946d1bff855fc0b
+pad of the block's top: -200 0 50 cdeeecd7da37e67d
+pad of the block's top: -200 0 125 c791f2bf590884b3
+pad of the block's top: 0 -150 50 37f2acbe1d1ecfa0
+pad of the block's top: 0 -150 125 366e451c853adcca
+pad of the block's top: 0 0 0 d2ff6496fab0eb65
+pad of the block's top: 0 0 150 2bace47b392a3758
+pad of the block's top: 0 150 50 26e5a14a09626fb1
+pad of the block's top: 0 150 125 cba048c4f10f16e0
+pad of the block's top: 200 0 50 022a157393cbbf77
+pad of the block's top: 200 0 125 73766e73de500483
+block's top turned about a line beside it: -200 0 50 cdeeecd7da37e67d
+block's top turned about a line beside it: -36 0 386 c791f2bf590884b3
+block's top turned about a line beside it: 0 -150 50 37f2acbe1d1ecfa0
+block's top turned about a line beside it: 0 0 0 d2ff6496fab0eb65
+block's top turned about a line beside it: 0 150 50 26e5a14a09626fb1
+block's top turned about a line beside it: 57 -150 293 366e451c853adcca
+block's top turned about a line beside it: 57 150 293 cba048c4f10f16e0
+block's top turned about a line beside it: 200 0 50 022a157393cbbf77
+block's top turned about a line beside it: 218 0 132 73766e73de500483
+block's top turned about a line beside it: 250 0 350 db83a3c218a99662
+loft from the block's top: -200 0 50 cdeeecd7da37e67d
+loft from the block's top: -138 0 142 c791f2bf590884b3
+loft from the block's top: 0 -150 50 37f2acbe1d1ecfa0
+loft from the block's top: 0 -110 140 366e451c853adcca
+loft from the block's top: 0 0 0 d2ff6496fab0eb65
+loft from the block's top: 0 0 200 2bace47b392a3758
+loft from the block's top: 0 110 140 cba048c4f10f16e0
+loft from the block's top: 0 150 50 26e5a14a09626fb1
+loft from the block's top: 138 0 142 73766e73de500483
+loft from the block's top: 200 0 50 022a157393cbbf77
+loft to a point: -67 0 50 cdeeecd7da37e67d
+loft to a point: 0 -67 50 37f2acbe1d1ecfa0
+loft to a point: 0 0 0 d2ff6496fab0eb65
+loft to a point: 0 67 50 26e5a14a09626fb1
+loft to a point: 67 0 50 022a157393cbbf77
+loft from a point: -67 0 -50 cdeeecd7da37e67d
+loft from a point: 0 -67 -50 37f2acbe1d1ecfa0
+loft from a point: 0 0 0 d2ff6496fab0eb65
+loft from a point: 0 67 -50 26e5a14a09626fb1
+loft from a point: 67 0 -50 022a157393cbbf77
+closed loft: 16 0 0 022a157393cbbf77
+pipe of the block's top: -200 0 50 cdeeecd7da37e67d
+pipe of the block's top: -200 0 200 c791f2bf590884b3
+pipe of the block's top: 0 -150 50 37f2acbe1d1ecfa0
+pipe of the block's top: 0 -150 200 366e451c853adcca
+pipe of the block's top: 0 0 0 d2ff6496fab0eb65
+pipe of the block's top: 0 0 300 2bace47b392a3758
+pipe of the block's top: 0 150 50 26e5a14a09626fb1
+pipe of the block's top: 0 150 200 cba048c4f10f16e0
+pipe of the block's top: 200 0 50 022a157393cbbf77
+pipe of the block's top: 200 0 200 73766e73de500483
+sheet extruded from a sketch's chain: -50 25 50 37f2acbe1d1ecfa0
+sheet extruded from a sketch's chain: 50 25 50 022a157393cbbf77
+sheet extruded from a sketch's chain: 125 40 50 26e5a14a09626fb1
+sheet revolved from a sketch's chain: -52 88 -112 37f2acbe1d1ecfa0
+sheet revolved from a sketch's chain: 52 88 -112 022a157393cbbf77
+sheet revolved from a sketch's chain: 123 96 -104 26e5a14a09626fb1
+sheet extruded from the block's edge: -200 0 50 cdeeecd7da37e67d
+sheet extruded from the block's edge: 0 -200 100 77e2b24e4329f059
+sheet extruded from the block's edge: 0 -150 50 37f2acbe1d1ecfa0
+sheet extruded from the block's edge: 0 0 0 d2ff6496fab0eb65
+sheet extruded from the block's edge: 0 0 100 017999c66530b3fc
+sheet extruded from the block's edge: 0 150 50 26e5a14a09626fb1
+sheet extruded from the block's edge: 200 0 50 022a157393cbbf77
