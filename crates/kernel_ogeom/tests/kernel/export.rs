@@ -872,3 +872,52 @@ mod heavy {
         }
     }
 }
+
+/// How many entities of type `kind` an IGES deck's directory lists: two
+/// 80-column `D` lines each, the type in the first eight columns.
+fn iges_entities(deck: &str, kind: i64) -> usize {
+    deck.lines()
+        .filter(|l| l.len() == 80 && l.as_bytes()[72] == b'D')
+        .filter(|l| l[..8].trim().parse::<i64>().ok() == Some(kind))
+        .count()
+        / 2
+}
+
+/// A 20 × 12 × 8 box exported as IGES: as one solid entity (186) and no
+/// trimmed face by default, as six trimmed faces (144) and no solid when
+/// asked for faces; either file reads back as the box.
+#[test]
+fn a_box_exports_as_an_iges_solid_or_as_its_trimmed_faces() {
+    use kernel_api::PrimitiveKind;
+    let built = chain(&[super::common::primitive(PrimitiveKind::Box {
+        length: 20.0,
+        width: 12.0,
+        height: 8.0,
+    })]);
+    for (format, solids, faces) in [(ExportFormat::Iges, 1, 0), (ExportFormat::IgesFaces, 0, 6)] {
+        let body = ExportBody {
+            name: "box".into(),
+            brep: Some(&built.brep_blob),
+            transform: None,
+            mesh: &built.mesh,
+            finish: None,
+            scale: None,
+            rounds: None,
+            colors: None,
+        };
+        let out = export(&[body], format, &TessellationSettings::default()).expect("exports");
+        assert_eq!(out.written, 1);
+        let deck = String::from_utf8(out.bytes.clone()).unwrap();
+        assert_eq!(iges_entities(&deck, 186), solids, "{format:?} solids");
+        assert_eq!(iges_entities(&deck, 144), faces, "{format:?} trimmed faces");
+        let dir = std::env::temp_dir().join(format!("printcad-iges-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("box-{solids}.{}", format.extension()));
+        std::fs::write(&path, &out.bytes).unwrap();
+        let back = import(&path);
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(back.bodies.len(), 1, "{format:?}");
+        let got = volume(&back.bodies[0].brep_blob);
+        assert!((got - 1920.0).abs() < 1e-6, "{format:?}: {got}");
+    }
+}

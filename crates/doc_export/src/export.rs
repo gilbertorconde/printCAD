@@ -392,6 +392,9 @@ pub fn report_export(outcome: ExportOutcome, open: bool) {
                 exported.annotations_left_out.join(", ")
             ));
         }
+        for warning in &exported.warnings {
+            app_log::warn(warning.clone());
+        }
         if let Some(command) = open_with.as_deref().filter(|_| open && single) {
             match open_in_slicer(command, &path) {
                 Ok(program) => app_log::info(format!("Opened it with {program}")),

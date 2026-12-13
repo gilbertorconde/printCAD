@@ -69,6 +69,10 @@ pub fn draw_export_modal(
                                     ExportFormat::StepNurbs => {
                                         "STEP, NURBS only: for tools that read no other surface"
                                     }
+                                    ExportFormat::Iges => "IGES: exact solids, for older CAD",
+                                    ExportFormat::IgesFaces => {
+                                        "IGES, solids as faces: for tools that read no IGES solid"
+                                    }
                                     ExportFormat::Stl => "STL: triangles, for any slicer",
                                     ExportFormat::ThreeMf => "3MF: named closed meshes, for slicers",
                                 })
@@ -137,7 +141,8 @@ pub fn draw_export_modal(
                             ui,
                             Note::Info,
                             None,
-                            "STEP carries the exact shapes. Mesh bodies have none and are left out.",
+                            "STEP and IGES carry the exact shapes. Mesh bodies have none and are \
+                             left out; IGES leaves out notes and annotations.",
                         );
                     }
                 });
