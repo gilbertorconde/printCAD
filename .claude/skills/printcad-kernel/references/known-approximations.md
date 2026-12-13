@@ -131,10 +131,16 @@
   the app finds the picked cylinder, reads its length with the kernel's
   `extent_along` to choose the starting end and clamp the length, and the
   kernel's `make_thread` cuts the groove (a floor a pitch's eighth wide,
+  widened to hold `FaceThread::root_radius`'s arcs, the Whitworth-form
+  standards' 0.137329 P; `far_flank_deg` leans one flank apart for a
+  buttress form, which no standard in the table uses;
   the land what the flanks leave of the pitch), side, run-out and chamfer
   included. Its result carries the history the faces are named from; the
   groove as a tool (`cut` of the solid less the threaded one) is taken only
-  for a pattern repeating the thread or its preview. Ribs (`SolidOp::Rib`, `ops/rib.rs`): the kernel's
+  for a pattern repeating the thread or its preview. A cosmetic one sits
+  where the `ShapeProbe::RoundFace` answer says, a cylinder's or a cone's
+  (its `taper`, the radius's growth along the axis), and its helix follows
+  that radius. Ribs (`SolidOp::Rib`, `ops/rib.rs`): the kernel's
   `make_rib_with_web` builds the web, in the plane or along its normal
   (its ends carried into the walls they point at, or in the plane over
   shorter walls to their outer faces; every side the solid closes kept),

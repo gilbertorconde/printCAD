@@ -105,6 +105,21 @@ impl ThreadStandard {
         }
     }
 
+    /// The radius that rounds the root of a thread of `pitch`
+    /// into its flanks, mm: the Whitworth form's 0.137329 P (BS 84, and
+    /// ISO 228-1 and ISO 7-1 for the pipe threads that share it), whose
+    /// one arc is tangent to both flanks. Zero for the forms this
+    /// table cuts with a flat root.
+    pub fn root_radius(self, pitch: f64) -> f64 {
+        match self {
+            ThreadStandard::Bsw
+            | ThreadStandard::Bsf
+            | ThreadStandard::BspParallel
+            | ThreadStandard::BspTaper => WHITWORTH_ROOT_RADIUS * pitch,
+            _ => 0.0,
+        }
+    }
+
     /// Whether the thread narrows into the material, 1:16 on the diameter.
     pub fn is_tapered(self) -> bool {
         matches!(self, ThreadStandard::BspTaper | ThreadStandard::Npt)
@@ -427,6 +442,9 @@ const BSF: &[(&str, f64, f64, f64)] = &[
 
 /// The depth of a Whitworth form, crest to root: 0.640327 P.
 const WHITWORTH_DEPTH: f64 = 0.640_327;
+
+/// The radius rounding a Whitworth form's crest and root: 0.137329 P.
+const WHITWORTH_ROOT_RADIUS: f64 = 0.137_329;
 
 fn whitworth_size(&(name, tpi, major, tap_drill): &(&'static str, f64, f64, f64)) -> ThreadSize {
     let pitch = INCH / tpi;

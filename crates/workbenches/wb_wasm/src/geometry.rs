@@ -318,7 +318,11 @@ pub(crate) struct ThreadFace {
     pub start: Vec3,
     /// Along the axis from `start`, over the face.
     pub into: Vec3,
+    /// The face's radius at `start`.
     pub radius: f32,
+    /// How much the radius grows per unit along `into`: zero on a
+    /// cylinder.
+    pub taper: f32,
     /// A bore's face, facing its axis, rather than a shank's.
     pub bore: bool,
     /// How far the face runs along its axis.
@@ -326,8 +330,8 @@ pub(crate) struct ThreadFace {
 }
 
 /// What `thread` asks of its body's solid: its round face (found by name,
-/// else at its point), the face's cylinder and how far the faces on it
-/// reach along its axis.
+/// else at its point), the face's cylinder or cone and how far the faces
+/// on it reach along its axis.
 pub(crate) fn thread_probe(thread: &CosmeticThread) -> ShapeProbe {
     ShapeProbe::RoundFace {
         point: thread.point,
@@ -346,24 +350,27 @@ pub(crate) fn thread_face(answer: &ProbeAnswer, thread: &CosmeticThread) -> Opti
         low,
         high,
         facing_axis,
+        taper,
     } = *answer
     else {
         return None;
     };
     let (origin, axis) = (DVec3::from(origin), DVec3::from(axis).normalize_or_zero());
-    if axis == DVec3::ZERO || radius <= 0.0 || high <= low {
+    let radius_at = |t: f64| radius + taper * t;
+    if axis == DVec3::ZERO || radius_at(low) <= 0.0 || radius_at(high) <= 0.0 || high <= low {
         return None;
     }
     let along = (DVec3::from(thread.point) - origin).dot(axis);
-    let (start, into) = if along - low <= high - along {
-        (low, axis)
+    let (start, into, taper) = if along - low <= high - along {
+        (low, axis, taper)
     } else {
-        (high, -axis)
+        (high, -axis, -taper)
     };
     Some(ThreadFace {
         start: (origin + axis * start).as_vec3(),
         into: into.as_vec3(),
-        radius: radius as f32,
+        radius: radius_at(start) as f32,
+        taper: taper as f32,
         bore: facing_axis,
         length: (high - low) as f32,
     })
@@ -381,10 +388,13 @@ pub(crate) fn thread_helix(answer: &ProbeAnswer, thread: &CosmeticThread) -> Vec
         return Vec::new();
     }
     // A bore faces its axis: the thread goes just inside it.
-    let drawn = if face.bore {
-        face.radius * (1.0 - THREAD_CLEARANCE)
-    } else {
-        face.radius * (1.0 + THREAD_CLEARANCE)
+    let drawn = |down: f32| {
+        let radius = face.radius + face.taper * down;
+        if face.bore {
+            radius * (1.0 - THREAD_CLEARANCE)
+        } else {
+            radius * (1.0 + THREAD_CLEARANCE)
+        }
     };
     let length = match thread.length as f32 {
         l if l > 0.0 => l.min(face.length),
@@ -404,7 +414,7 @@ pub(crate) fn thread_helix(answer: &ProbeAnswer, thread: &CosmeticThread) -> Vec
             let down = length * i as f32 / pieces as f32;
             let angle = turn * std::f32::consts::TAU * down / pitch;
             let (sin, cos) = angle.sin_cos();
-            (face.start + into * down + drawn * (cos * u + sin * v)).to_array()
+            (face.start + into * down + drawn(down) * (cos * u + sin * v)).to_array()
         })
         .collect()
 }
@@ -460,6 +470,7 @@ mod tests {
             low: 0.0,
             high: 10.0,
             facing_axis: bore,
+            taper: 0.0,
         }
     }
 
@@ -499,6 +510,39 @@ mod tests {
         );
         assert!(helix[0][2].abs() < 1e-4);
         assert!((helix[helix.len() - 1][2] - 4.0).abs() < 1e-4);
+    }
+
+    /// On a cone the helix's radius follows the answer's taper from the
+    /// end it starts at: a taper narrowing from 5 at z = 0 to 4 at z = 10,
+    /// its answer given about its middle, drawn just outside all along.
+    #[test]
+    fn a_thread_on_a_cone_follows_its_radius() {
+        let cone = ProbeAnswer::RoundFace {
+            origin: [0.0, 0.0, 5.0],
+            axis: [0.0, 0.0, 1.0],
+            radius: 4.5,
+            low: -5.0,
+            high: 5.0,
+            facing_axis: false,
+            taper: -0.1,
+        };
+        let shank = CosmeticThread {
+            point: [0.0, 4.9, 1.0],
+            pitch: 1.0,
+            ..Default::default()
+        };
+        let helix = thread_helix(&cone, &shank);
+        assert_eq!(helix.len(), 10 * 24 + 1, "ten turns");
+        for p in &helix {
+            let want = (5.0 - 0.1 * p[2]) * (1.0 + THREAD_CLEARANCE);
+            assert!(
+                (radius_of(p) - want).abs() < 1e-4,
+                "{p:?}: {}",
+                radius_of(p)
+            );
+        }
+        let face = thread_face(&cone, &shank).expect("the taper is round");
+        assert!((face.radius - 5.0).abs() < 1e-6 && face.start.distance(Vec3::ZERO) < 1e-6);
     }
 
     /// A thread's face starts at the end nearest its point and runs along

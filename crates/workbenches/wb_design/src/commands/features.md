@@ -634,13 +634,15 @@ cylinder and NPT on a cone, as a designation (`"M10"`, `"1/4-20"`) or
 `{standard, size}`; its pitch and its depth from major to minor diameter are
 the size's. A taper standard (NPT, BSP taper) goes on a conical face, its
 thread tapering with the cone, and a parallel one on a cylindrical face; the
-other face is refused. `thread = "Custom"` cuts the feature's own `pitch` and
+other face is refused. The Whitworth-form standards (BSW, BSF, BSP) round
+the groove's root with an arc of 0.137329 P; the others leave it flat. `thread = "Custom"` cuts the feature's own `pitch` and
 `depth` at 60° on either.
 
 `left_handed`, `chamfer` (45° down to the root at the start) and `run_out`
 (the groove grows shallower over its last two pitches) are fields too.
-`cosmetic = true` cuts nothing: the face shows a helix and the parts list,
-the annotations and a STEP export call the thread out.
+`cosmetic = true` cuts nothing: the face shows a helix, following the cone
+on a conical face, and the parts list, the annotations and a STEP export
+call the thread out.
 
 See also: `design.hole`, `design.subtractive_helix`
 

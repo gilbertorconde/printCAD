@@ -293,9 +293,9 @@ pub enum ShapeProbe {
     },
     /// The solid's centre of mass and principal axes of inertia.
     Mass,
-    /// The face `Face` would find, which must lie on a circular cylinder:
-    /// the cylinder, and how far the solid's faces on it reach along its
-    /// axis, measured on their exact edges.
+    /// The face `Face` would find, which must lie on a circular cylinder
+    /// or cone: the surface, and how far the solid's faces on it reach
+    /// along its axis, measured on their exact edges.
     RoundFace {
         point: [f64; 3],
         normal: [f64; 3],
@@ -355,10 +355,12 @@ pub enum ProbeAnswer {
         centre: [f64; 3],
         axes: [[f64; 3]; 3],
     },
-    /// A round face's cylinder, about the line through `origin` along the
-    /// unit vector `axis`, the stretch `low..=high` of that line, from
-    /// `origin`, its faces cover, and whether the face faces the axis (a
-    /// bore's) rather than away from it (a shaft's).
+    /// A round face's cylinder or cone, about the line through `origin`
+    /// along the unit vector `axis`, the stretch `low..=high` of that line,
+    /// from `origin`, its faces cover, and whether the face faces the axis
+    /// (a bore's) rather than away from it (a shaft's). `radius` is the
+    /// surface's at `origin`, which lies in the middle of the stretch, and
+    /// it grows by `taper` per unit along `axis`: zero on a cylinder.
     RoundFace {
         origin: [f64; 3],
         axis: [f64; 3],
@@ -366,6 +368,8 @@ pub enum ProbeAnswer {
         low: f64,
         high: f64,
         facing_axis: bool,
+        #[serde(default)]
+        taper: f64,
     },
     /// The stretch `low..=high` of a bore's axis, from the probe's origin,
     /// its faces cover.

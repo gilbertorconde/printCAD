@@ -251,12 +251,15 @@ diameter and length) and sets:
 - **Cosmetic thread**: nothing is cut. The face shows a helix of the
   thread's pitch, and the designation goes where a hole's cosmetic
   thread's does: the tree row's tooltip, View › Annotations, the parts
-  list and a STEP export's callouts. On a conical face a cosmetic thread
-  shows no helix and no callout.
+  list and a STEP export's callouts. On a conical face the helix follows
+  the cone, its radius changing along the axis.
 
-The groove is the same as a modeled hole thread's: the standard's flank
-angle, flat a pitch's eighth wide at its root, swept along a helix about
-the face's axis and kept within the face's length, so a thread running
+The groove has the standard's flank angle and is flat a pitch's eighth
+wide at its root, as a modeled hole thread's is. The Whitworth-form
+standards (BSW, BSF, BSP parallel and BSP taper) round the root instead,
+with one arc of 0.137329 P tangent to both flanks, as their standards
+draw it. The groove is swept along a helix about the face's axis and
+kept within the face's length, so a thread running
 the whole of a shank stops square at the head's face rather than cutting
 into it. On a cone the helix and the groove's floor follow the cone, the
 depth measured square to the axis. A face that is neither a cylinder nor

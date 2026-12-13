@@ -252,3 +252,62 @@ fn a_snapshot_answers_the_same_probe() {
     assert!(close(point, [0.0, 5.0, 6.0], 1e-6), "{point:?}");
     assert!(close(normal, [0.0, 1.0, 0.0], 1e-6), "{normal:?}");
 }
+
+/// A round face probe on a taper standing on a shaft answers the cone:
+/// its radius in the middle of its stretch and its slope, read from the
+/// frustum's own ends, and only the frustum's stretch of the axis, not
+/// the shaft's below it.
+#[test]
+fn a_round_face_probe_answers_a_cone_s_taper_and_its_stretch() {
+    let (r1, r2, h, below) = (6.0, 5.0, 8.0, 4.0);
+    let taper = SolidOp::Primitive {
+        kind: PrimitiveKind::Cone {
+            radius1: r1,
+            radius2: r2,
+            height: h,
+            angle_deg: 360.0,
+        },
+        placement: Placement {
+            origin: [0.0, 0.0, below],
+            ..Placement::default()
+        },
+        op: BooleanOp::Fuse,
+    };
+    let answers = probing(
+        &[cylinder(r1, below, BooleanOp::NewSolid), taper],
+        &[ChainProbe {
+            after_op: 2,
+            probe: ShapeProbe::RoundFace {
+                point: [(r1 + r2) * 0.5, 0.0, below + h * 0.5],
+                normal: [1.0, 0.0, 1.0 / 8.0],
+                name: 0,
+            },
+        }],
+    );
+    let Ok(ProbeAnswer::RoundFace {
+        origin,
+        axis,
+        radius,
+        low,
+        high,
+        facing_axis,
+        taper,
+    }) = answers[0]
+    else {
+        panic!("{:?}", answers[0]);
+    };
+    // The answer may run its axis either way; read it upward.
+    let up = axis[2].signum();
+    assert!(
+        close(origin, [0.0, 0.0, below + h * 0.5], 1e-6),
+        "{origin:?}"
+    );
+    assert!(parallel(axis, [0.0, 0.0, 1.0]), "{axis:?}");
+    assert!((radius - (r1 + r2) * 0.5).abs() < 1e-6, "{radius}");
+    assert!((taper * up - (r2 - r1) / h).abs() < 1e-9, "{taper}");
+    assert!(
+        (low + h * 0.5).abs() < 1e-6 && (high - h * 0.5).abs() < 1e-6,
+        "{low}..{high}"
+    );
+    assert!(!facing_axis, "a shaft's face");
+}

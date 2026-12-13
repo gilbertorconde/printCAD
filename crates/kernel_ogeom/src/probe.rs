@@ -203,25 +203,37 @@ fn round_slack(radius: f64) -> f64 {
 
 fn round_face(model: &mut Model, root: &Shape, probe: &FaceProbe) -> Result<ProbeAnswer, String> {
     let face = face_for(model, root, probe, Reach::Any)?;
-    let Some(Round::Cylinder { axis, radius }) = round_of(model, &face) else {
-        return Err("the face is not on a circular cylinder".into());
+    let Some(round) = round_of(model, &face) else {
+        return Err("the face is not on a circular cylinder or cone".into());
     };
-    let slack = round_slack(radius);
-    let (low, high) = reach_along(model, root, axis, slack, |round, _, _| {
-        matches!(round, Round::Cylinder { radius: r, .. } if (r - radius).abs() <= slack)
+    let axis = round.axis();
+    let at = |t: f64| round.radius_along(axis, t);
+    // The same surface: coaxial, and as round as this one at both ends of
+    // each face's stretch.
+    let (low, high) = reach_along(model, root, axis, round_slack(at(0.0)), |other, lo, hi| {
+        [lo, hi]
+            .iter()
+            .all(|&t| (other.radius_along(axis, t) - at(t)).abs() <= round_slack(at(t)))
     })?
     .ok_or("the round face has no extent along its axis")?;
     let (on_face, outward) = outward_at(model, &face, point(probe.point))?;
     let along = axis.direction.vector();
     let off = on_face - axis.location;
     let radial = off - along * off.dot(along);
+    let middle = (low + high) * 0.5;
+    let half = (high - low) * 0.5;
     Ok(ProbeAnswer::RoundFace {
-        origin: array(axis.location),
+        origin: array(axis.location + along * middle),
         axis: array(along),
-        radius,
-        low,
-        high,
+        radius: at(middle),
+        low: -half,
+        high: half,
         facing_axis: outward.dot(radial) < 0.0,
+        taper: if half > 0.0 {
+            (at(high) - at(low)) / (high - low)
+        } else {
+            0.0
+        },
     })
 }
 

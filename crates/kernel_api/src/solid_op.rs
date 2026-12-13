@@ -1173,10 +1173,11 @@ pub enum SolidOp {
 /// The thread a [`SolidOp::Thread`] cuts. The groove is the tooth space
 /// of `flank_deg` between its flanks, `depth` deep from the face, flat a
 /// pitch's eighth wide at its root (half the flat the flanks leave, where
-/// they leave no more than an eighth), swept along a helix about the face's
-/// axis from the end of the face nearer the probe's point (the other end
-/// with `from_far_end`) and kept within the face's length. On a cone the
-/// helix and the groove's floor follow the cone: a tapered thread.
+/// they leave no more than an eighth; wider where `root_radius` needs more
+/// for its arcs), swept along a helix about the face's axis from the end
+/// of the face nearer the probe's point (the other end with
+/// `from_far_end`) and kept within the face's length. On a cone the helix
+/// and the groove's floor follow the cone: a tapered thread.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct FaceThread {
     pub pitch: f64,
@@ -1203,6 +1204,17 @@ pub struct FaceThread {
     /// Which round face the form is made for.
     #[serde(default)]
     pub taper: ThreadTaper,
+    /// How far the flank on the side of the thread's far end leans from
+    /// the plane square to the axis, degrees, the other flank leaning the
+    /// rest of `flank_deg` (a buttress form's 45° of 52°); `None` for a
+    /// symmetric form, each flank leaning half of `flank_deg`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub far_flank_deg: Option<f64>,
+    /// The radius of the arcs that round the groove's floor into its
+    /// flanks, mm, each tangent to the floor and its flank; zero leaves
+    /// the corners sharp.
+    #[serde(default)]
+    pub root_radius: f64,
 }
 
 /// The face a [`FaceThread`]'s form is made for: a straight standard's
