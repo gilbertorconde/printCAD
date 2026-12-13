@@ -994,6 +994,14 @@ pub enum DesignFeature {
         #[serde(default)]
         #[walk(setting)]
         wrap: bool,
+        /// The raised or sunk regions' faces are named from the kernel's
+        /// record of how they were built (`SolidOp::Project`'s
+        /// `history_names`): set on every feature made, unset on one read
+        /// from a file that does not say, whose references name them by
+        /// where they lie.
+        #[serde(default)]
+        #[walk(setting)]
+        history_names: bool,
     },
     /// Text on faces of the solid, written in a sketch of its own (hidden,
     /// standing off the face it was put on) that the feature keeps in step
@@ -1057,6 +1065,10 @@ pub enum DesignFeature {
         #[serde(default)]
         #[walk(setting)]
         radius: f32,
+        /// As `Project`'s.
+        #[serde(default)]
+        #[walk(setting)]
+        history_names: bool,
     },
     Thickness {
         #[walk(length("thickness", "Thickness"))]
@@ -1415,6 +1427,7 @@ mod tests {
             mode,
             height,
             wrap,
+            history_names,
             ..
         } = &read
         else {
@@ -1424,6 +1437,10 @@ mod tests {
         assert_eq!(*mode, kernel_api::ProjectMode::Split);
         assert_eq!(*height, 1.0);
         assert!(!wrap, "a projection runs straight unless asked to wrap");
+        assert!(
+            !history_names,
+            "a projection that does not say names its faces by where they lie"
+        );
         assert_eq!(read.dependencies(), vec![sketch]);
         assert!(read.is_modifier());
         let embossed = DesignFeature::Project {
@@ -1432,6 +1449,7 @@ mod tests {
             mode: kernel_api::ProjectMode::Emboss,
             height: 0.6,
             wrap: true,
+            history_names: true,
         };
         assert_eq!(
             DesignFeature::from_json(&embossed.to_json()).unwrap(),

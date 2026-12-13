@@ -1125,6 +1125,13 @@ pub enum SolidOp {
         faces: Vec<FaceProbe>,
         mode: ProjectMode,
         height: f64,
+        /// Name the faces of the regions raised or sunk from the kernel's
+        /// record of how they were built: each wall after the sketch
+        /// segment it stands on, each top or floor after its walls.
+        /// Without it they are named by where they lie, as features read
+        /// from files that do not say expect.
+        #[serde(default)]
+        history_names: bool,
     },
     /// A sketch wrapped onto the curved surface its `faces` lie on: the
     /// sketch's middle lands where a straight projection along its plane's
@@ -1140,6 +1147,9 @@ pub enum SolidOp {
         faces: Vec<FaceProbe>,
         mode: ProjectMode,
         height: f64,
+        /// As [`SolidOp::Project`]'s.
+        #[serde(default)]
+        history_names: bool,
     },
     /// Keep the running solid's material on one side of a plane: the side
     /// `normal` points to from `origin`. A plane that leaves nothing on

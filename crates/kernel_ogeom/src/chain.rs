@@ -1180,22 +1180,46 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 faces,
                 mode,
                 height,
+                history_names,
             } => {
                 let solid =
                     base.ok_or_else(|| err("projecting a sketch needs an existing solid".into()))?;
-                ops::project::apply(&mut model, &solid, profile, faces, *mode, *height, false)
-                    .map_err(&err)?
+                let made = ops::project::apply(
+                    &mut model,
+                    &solid,
+                    profile,
+                    faces,
+                    *mode,
+                    *height,
+                    false,
+                    history_names.then_some(tag),
+                )
+                .map_err(&err)?;
+                tool_names = made.slabs;
+                made.shape
             }
             SolidOp::Wrap {
                 profile,
                 faces,
                 mode,
                 height,
+                history_names,
             } => {
                 let solid =
                     base.ok_or_else(|| err("wrapping a sketch needs an existing solid".into()))?;
-                ops::project::apply(&mut model, &solid, profile, faces, *mode, *height, true)
-                    .map_err(&err)?
+                let made = ops::project::apply(
+                    &mut model,
+                    &solid,
+                    profile,
+                    faces,
+                    *mode,
+                    *height,
+                    true,
+                    history_names.then_some(tag),
+                )
+                .map_err(&err)?;
+                tool_names = made.slabs;
+                made.shape
             }
             SolidOp::HalfSpace { origin, normal } => {
                 let solid =

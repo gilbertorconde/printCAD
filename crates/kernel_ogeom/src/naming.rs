@@ -463,6 +463,8 @@ impl NameMap {
         // how many have it.
         let prints: OnceCell<HashMap<Print, (&NamedFace, usize)>> = OnceCell::new();
         let mut by_history = false;
+        // How many faces each way named, for the chain's log.
+        let mut counts = [0usize; 3];
         let map = Self::assign_reusing(model, result, fresh, sources, |f| {
             // What the kernel says the face came from, first.
             if !histories.is_empty() {
@@ -479,6 +481,7 @@ impl NameMap {
                 }
                 if !names.is_empty() {
                     by_history = true;
+                    counts[0] += 1;
                     names.sort_unstable();
                     names.dedup();
                     return names;
@@ -496,11 +499,13 @@ impl NameMap {
                 prints
             });
             if let Some(&(g, 1)) = prints.get(f.print(model)) {
+                counts[1] += 1;
                 let names = g.names.clone();
                 *f = g.as_face(f.face.clone());
                 return names;
             }
             // Else where it lies: a piece lies on the face it was cut from.
+            counts[2] += 1;
             let Some((p, _)) = f.drawing(model).sample else {
                 return Vec::new();
             };
@@ -513,6 +518,13 @@ impl NameMap {
             }
             names
         });
+        tracing::debug!(
+            target: "printcad.chain",
+            "faces named by history {}, by print {}, by where they lie {}",
+            counts[0],
+            counts[1],
+            counts[2]
+        );
         // Without the kernel's word, a face that merged others covers them.
         if by_history {
             map
@@ -1183,9 +1195,17 @@ fn sources_of(history: &History) -> Sources {
 /// [`sources_of`]), `face` included: what each operation modified into it
 /// or generated it from, followed back operation by operation.
 fn ancestors(face: &Shape, histories: &[Sources]) -> Vec<Shape> {
+    ancestors_through(face, histories.iter())
+}
+
+/// [`ancestors`], through `histories` given as an iterator, oldest first.
+fn ancestors_through<'a>(
+    face: &Shape,
+    histories: impl DoubleEndedIterator<Item = &'a Sources>,
+) -> Vec<Shape> {
     let mut all: Vec<Shape> = vec![face.clone()];
     let mut frontier: Vec<Shape> = vec![face.clone()];
-    for sources in histories.iter().rev() {
+    for sources in histories.rev() {
         let mut next: Vec<Shape> = Vec::new();
         for shape in &frontier {
             match sources.get(&SameKey(shape.clone())) {
@@ -1207,6 +1227,101 @@ fn ancestors(face: &Shape, histories: &[Sources]) -> Vec<Shape> {
         frontier = next;
     }
     all
+}
+
+/// A region of a sketch projected onto a face, thickened into a slab:
+/// the slab, the piece of the face it was thickened from, and the
+/// kernel's records of the piece's copy and its thickening, in order.
+pub(crate) struct Slab {
+    pub solid: Shape,
+    pub piece: Shape,
+    pub histories: Vec<History>,
+}
+
+/// The names of the faces of `tool`, the slabs a feature tagged `feature`
+/// raises or sinks where `profile` lands on the solid, from the kernel's
+/// records: `splits`, the faces' splits along the sketch's curves, oldest
+/// first, and each slab's own. `segment_of` gives each edge the split
+/// went along the profile's wire and segment it was laid from.
+///
+/// A wall the thickening made from an edge the split laid along a
+/// segment is named after that segment, as a swept wall is; where a
+/// segment's walls are several, the first in the slabs' order takes the
+/// name and the `k`th after it that name's child `k`. A slab's top or
+/// floor, made from its piece, takes the child `cap` of the least name of
+/// its walls. Faces the records trace to neither are named afresh.
+pub(crate) fn slab_names(
+    model: &Model,
+    tool: &Shape,
+    feature: TopoName,
+    profile: &Profile,
+    segment_of: &HashMap<SameKey, (usize, usize)>,
+    splits: &[History],
+    slabs: &[Slab],
+) -> NameMap {
+    let started = std::time::Instant::now();
+    let segments = profile_segments(profile);
+    let splits: Vec<Sources> = splits.iter().map(sources_of).collect();
+    let wall = |name: TopoName| naming::child(feature, &name.to_le_bytes());
+    let mut seen: HashMap<(usize, usize), u32> = HashMap::new();
+    let mut names: HashMap<SameKey, Vec<TopoName>> = HashMap::new();
+    for slab in slabs {
+        let own: Vec<Sources> = slab.histories.iter().map(sources_of).collect();
+        let piece = SameKey(slab.piece.clone());
+        let mut walls: Vec<TopoName> = Vec::new();
+        let mut caps: Vec<Shape> = Vec::new();
+        for face in explore_unique(model, &slab.solid, ShapeType::Face).unwrap_or_default() {
+            let came_from = ancestors_through(&face, splits.iter().chain(&own));
+            let mut swept: Vec<(usize, usize)> = came_from
+                .iter()
+                .filter_map(|shape| segment_of.get(&SameKey(shape.clone())).copied())
+                .collect();
+            swept.sort_unstable();
+            swept.dedup();
+            if swept.is_empty() {
+                if came_from
+                    .iter()
+                    .any(|shape| SameKey(shape.clone()) == piece)
+                {
+                    caps.push(face);
+                }
+                continue;
+            }
+            let named: Vec<TopoName> = swept
+                .iter()
+                .filter_map(|&(w, s)| Some(((w, s), segments.get(w)?.get(s)?.0)))
+                .map(|(segment, name)| {
+                    let k = seen.entry(segment).or_default();
+                    let name = match *k {
+                        0 => wall(name),
+                        k => naming::child(wall(name), &k.to_le_bytes()),
+                    };
+                    *k += 1;
+                    name
+                })
+                .collect();
+            walls.extend(&named);
+            names.insert(SameKey(face), named);
+        }
+        if let Some(least) = walls.iter().copied().min() {
+            for cap in caps {
+                names.insert(SameKey(cap), vec![naming::child(least, b"cap")]);
+            }
+        }
+    }
+    let mut left = 0usize;
+    let map = NameMap::assign(model, tool, feature, |f| {
+        let named = names.get(&SameKey(f.face.clone())).cloned();
+        left += usize::from(named.is_none());
+        named.unwrap_or_default()
+    });
+    tracing::debug!(
+        target: "printcad.chain",
+        "slab faces named from the record {}, afresh {left}: {:.1} ms",
+        names.len(),
+        started.elapsed().as_secs_f64() * 1000.0
+    );
+    map
 }
 
 /// The face of `root` named `name`: the one bearing the name, or, among

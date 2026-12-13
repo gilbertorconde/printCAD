@@ -424,3 +424,103 @@ pipe along a block's edges: 200 0 60 022a157393cbbf77
 pipe along a block's edges: 203 150 -3 23ce5d4051236069
 pipe along a block's edges: 210 -5 20 7dd73b8b15d3eebd
 pipe along a block's edges: 220 -10 0 d946d1bff855fc0b
+label raised, named where it lies: -200 0 50 cdeeecd7da37e67d
+label raised, named where it lies: -160 0 105 92f93050afd999ca
+label raised, named where it lies: -140 80 105 86f561b2be5922b5
+label raised, named where it lies: -126 -16 110 efd372e331e81f62
+label raised, named where it lies: -120 20 105 c7740e13380b6e75
+label raised, named where it lies: -110 -80 105 7c57f31feb7a136a
+label raised, named where it lies: -90 -40 105 80e518bd1b38715a
+label raised, named where it lies: -60 -60 105 b0c45514f9636968
+label raised, named where it lies: 0 -150 50 37f2acbe1d1ecfa0
+label raised, named where it lies: 0 0 0 d2ff6496fab0eb65
+label raised, named where it lies: 0 150 50 26e5a14a09626fb1
+label raised, named where it lies: 5 1 100 017999c66530b3fc
+label raised, named where it lies: 80 0 100 017999c66530b3fc
+label raised, named where it lies: 80 0 105 bd27cca17f1a1160
+label raised, named where it lies: 80 0 105 c5076dd081743850
+label raised, named where it lies: 80 0 110 d257730cc49f77af
+label raised, named where it lies: 200 0 50 022a157393cbbf77
+label sunk, named where it lies: -200 0 50 cdeeecd7da37e67d
+label sunk, named where it lies: -160 0 95 c7740e13380b6e75
+label sunk, named where it lies: -140 80 95 7c57f31feb7a136a
+label sunk, named where it lies: -126 -16 90 efd372e331e81f62
+label sunk, named where it lies: -120 20 95 92f93050afd999ca
+label sunk, named where it lies: -110 -80 95 86f561b2be5922b5
+label sunk, named where it lies: -90 -40 95 3bddc2964743ac29
+label sunk, named where it lies: -60 -60 95 a1df5c985dbb05aa
+label sunk, named where it lies: 0 -150 50 37f2acbe1d1ecfa0
+label sunk, named where it lies: 0 0 0 d2ff6496fab0eb65
+label sunk, named where it lies: 0 150 50 26e5a14a09626fb1
+label sunk, named where it lies: 5 1 100 017999c66530b3fc
+label sunk, named where it lies: 80 0 90 d257730cc49f77af
+label sunk, named where it lies: 80 0 95 bd27cca17f1a1160
+label sunk, named where it lies: 80 0 95 c5076dd081743850
+label sunk, named where it lies: 80 0 100 017999c66530b3fc
+label sunk, named where it lies: 200 0 50 022a157393cbbf77
+label raised: -200 0 50 cdeeecd7da37e67d
+label raised: -160 0 105 c6146ffa3b8449c6
+label raised: -140 80 105 62889008de9be483
+label raised: -126 -16 110 dfae84846239ab60
+label raised: -120 20 105 474c898fe283dc41
+label raised: -110 -80 105 8122f8bd82800a9c
+label raised: -90 -40 105 7dd73b8b15d3eebd
+label raised: -60 -60 105 d946d1bff855fc0b
+label raised: 0 -150 50 37f2acbe1d1ecfa0
+label raised: 0 0 0 d2ff6496fab0eb65
+label raised: 0 150 50 26e5a14a09626fb1
+label raised: 5 1 100 017999c66530b3fc
+label raised: 80 0 100 017999c66530b3fc
+label raised: 80 0 105 32c92bee1bdc2cb6
+label raised: 80 0 105 7b2e194822f671a0
+label raised: 80 0 110 6246f914fdb597ae
+label raised: 200 0 50 022a157393cbbf77
+label sunk: -200 0 50 cdeeecd7da37e67d
+label sunk: -160 0 95 c6146ffa3b8449c6
+label sunk: -140 80 95 62889008de9be483
+label sunk: -126 -16 90 dfae84846239ab60
+label sunk: -120 20 95 474c898fe283dc41
+label sunk: -110 -80 95 8122f8bd82800a9c
+label sunk: -90 -40 95 7dd73b8b15d3eebd
+label sunk: -60 -60 95 d946d1bff855fc0b
+label sunk: 0 -150 50 37f2acbe1d1ecfa0
+label sunk: 0 0 0 d2ff6496fab0eb65
+label sunk: 0 150 50 26e5a14a09626fb1
+label sunk: 5 1 100 017999c66530b3fc
+label sunk: 80 0 90 6246f914fdb597ae
+label sunk: 80 0 95 32c92bee1bdc2cb6
+label sunk: 80 0 95 7b2e194822f671a0
+label sunk: 80 0 100 017999c66530b3fc
+label sunk: 200 0 50 022a157393cbbf77
+label wrapped and raised, named where it lies: -59 -87 100 c57adc4cf57f1003
+label wrapped and raised, named where it lies: 0 -103 100 f890134ee91f9c90
+label wrapped and raised, named where it lies: 0 -99 80 5b70949a05f1c40a
+label wrapped and raised, named where it lies: 0 -99 120 06f8dcd0d3c215f5
+label wrapped and raised, named where it lies: 0 0 0 d2ff6496fab0eb65
+label wrapped and raised, named where it lies: 0 0 200 017999c66530b3fc
+label wrapped and raised, named where it lies: 0 4 100 95f36565a15afb6b
+label wrapped and raised, named where it lies: 59 -87 100 4606f7db3dc3935a
+label wrapped and sunk, named where it lies: -54 -78 100 c799c83a58b8d38d
+label wrapped and sunk, named where it lies: 0 -89 80 06f8dcd0d3c215f5
+label wrapped and sunk, named where it lies: 0 -89 120 5b70949a05f1c40a
+label wrapped and sunk, named where it lies: 0 -85 100 4c51043ffb8b6a04
+label wrapped and sunk, named where it lies: 0 0 0 d2ff6496fab0eb65
+label wrapped and sunk, named where it lies: 0 0 200 017999c66530b3fc
+label wrapped and sunk, named where it lies: 0 4 100 95f36565a15afb6b
+label wrapped and sunk, named where it lies: 54 -78 100 392cb273dfea6bc4
+label wrapped and raised: -59 -87 100 474c898fe283dc41
+label wrapped and raised: 0 -103 100 dfae84846239ab60
+label wrapped and raised: 0 -99 80 8122f8bd82800a9c
+label wrapped and raised: 0 -99 120 7dd73b8b15d3eebd
+label wrapped and raised: 0 0 0 d2ff6496fab0eb65
+label wrapped and raised: 0 0 200 017999c66530b3fc
+label wrapped and raised: 0 4 100 95f36565a15afb6b
+label wrapped and raised: 59 -87 100 d946d1bff855fc0b
+label wrapped and sunk: -54 -78 100 474c898fe283dc41
+label wrapped and sunk: 0 -89 80 8122f8bd82800a9c
+label wrapped and sunk: 0 -89 120 7dd73b8b15d3eebd
+label wrapped and sunk: 0 -85 100 dfae84846239ab60
+label wrapped and sunk: 0 0 0 d2ff6496fab0eb65
+label wrapped and sunk: 0 0 200 017999c66530b3fc
+label wrapped and sunk: 0 4 100 95f36565a15afb6b
+label wrapped and sunk: 54 -78 100 d946d1bff855fc0b

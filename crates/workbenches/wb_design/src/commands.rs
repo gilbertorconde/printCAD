@@ -638,6 +638,10 @@ mod tests {
         assert_eq!(project["mode"], "Emboss");
         assert_eq!(project["height"], 1.0);
         assert_eq!(project["faces"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            project["history_names"], true,
+            "a projection made now names its faces from the kernel's record"
+        );
         let made = s
             .run(
                 "design.project",
@@ -682,6 +686,7 @@ mod tests {
             .unwrap();
         let id = made_id(&made);
         let text = &s.fields(&made)["Text"];
+        assert_eq!(text["history_names"], true);
         let sketch = FeatureId(text["sketch"].as_str().unwrap().parse().unwrap());
         assert!(
             !s.doc.get_feature_meta(sketch).unwrap().visible,
