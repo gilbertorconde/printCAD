@@ -66,6 +66,7 @@ fn project(mode: ProjectMode, height: f64) -> Result<SolidBuildResult, kernel_ap
             faces: vec![side()],
             mode,
             height,
+            history_names: true,
         },
     ])
 }
@@ -108,6 +109,7 @@ fn a_sketch_that_misses_the_face_says_so() {
             faces: vec![side()],
             mode: ProjectMode::Emboss,
             height: 1.0,
+            history_names: true,
         },
     ])
     .unwrap_err();
@@ -134,6 +136,7 @@ fn a_sketch_running_past_the_face_embosses_what_lands() {
             faces: vec![side()],
             mode: ProjectMode::Emboss,
             height: 1.0,
+            history_names: true,
         },
     ])
     .unwrap_or_else(|e| panic!("{}", e.message));
@@ -162,6 +165,7 @@ fn a_region_with_a_hole_embosses_around_the_hole() {
             faces: vec![side()],
             mode: ProjectMode::Emboss,
             height: 1.0,
+            history_names: true,
         },
     ]);
     let (_, sound) = faces_and_soundness(&result);
@@ -220,6 +224,7 @@ fn onto_the_side_facing(
             faces: vec![probe],
             mode,
             height: 1.5,
+            history_names: true,
         },
     ]);
     (std::f64::consts::PI * radius * radius * height, result)
@@ -289,6 +294,7 @@ fn wrap_onto(
             faces,
             mode,
             height,
+            history_names: true,
         },
     ])
 }
@@ -652,6 +658,7 @@ fn a_projected_sketch_spans_two_faces() {
             faces: halves(),
             mode: ProjectMode::Emboss,
             height: 1.0,
+            history_names: true,
         },
     ])
     .unwrap_or_else(|e| panic!("{}", e.message));

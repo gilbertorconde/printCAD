@@ -663,6 +663,7 @@ impl DesignWorkbench {
                         mode: kernel_api::ProjectMode::Emboss,
                         height: 1.0,
                         wrap: false,
+                        history_names: true,
                     },
                     "Project",
                 )
@@ -687,6 +688,7 @@ impl DesignWorkbench {
                         along: false,
                         full_turn: false,
                         radius: 0.0,
+                        history_names: true,
                     },
                     "Text",
                 )

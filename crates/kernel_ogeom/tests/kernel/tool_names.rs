@@ -7,9 +7,9 @@
 //! [`NEAR`]); every build names them alike. `PRINTCAD_WRITE_TOOL_NAMES=1` writes the file afresh.
 
 use kernel_api::{
-    BooleanOp, EdgeProbe, ExtrudeTermination, LoftSection, PipeCorner, PipeFrame, PipePath,
-    Profile, ProfilePlane, ProfileSegment, ProfileWire, RevolveTermination, RibForm, RibSide,
-    SolidOp, SweepKind, TessellationSettings, TopoName, naming,
+    BooleanOp, EdgeProbe, ExtrudeTermination, FaceProbe, LoftSection, PipeCorner, PipeFrame,
+    PipePath, Profile, ProfilePlane, ProfileSegment, ProfileWire, ProjectMode, RevolveTermination,
+    RibForm, RibSide, SolidOp, SweepKind, TessellationSettings, TopoName, naming,
 };
 use kernel_ogeom::OgeomKernel;
 
@@ -469,7 +469,97 @@ fn cases() -> Vec<(&'static str, Vec<SolidOp>)> {
         }],
     ));
     kinds.extend(pipes());
+    kinds.extend(projections());
     kinds
+}
+
+/// A sketch projected onto the block's top or wrapped round a cylinder's
+/// side, raised or sunk, its faces named by where they lie (as files
+/// that do not say expect) or from the kernel's record.
+fn projections() -> Vec<(&'static str, Vec<SolidOp>)> {
+    let named = |segments: Vec<ProfileSegment>, name: &[u8]| ProfileWire {
+        names: (0..segments.len() as u8)
+            .map(|i| naming::name_of(&[name, &[i]].concat()))
+            .collect(),
+        segments,
+    };
+    let ring = |r: f64, name: &[u8]| {
+        named(
+            vec![ProfileSegment::Circle {
+                center: [8.0, 0.0],
+                radius: r,
+            }],
+            name,
+        )
+    };
+    let label = Profile {
+        plane: plane(15.0),
+        wires: vec![
+            polygon(&[
+                [-16.0, -8.0],
+                [-6.0, -8.0],
+                [-6.0, -4.0],
+                [-12.0, -4.0],
+                [-12.0, 8.0],
+                [-16.0, 8.0],
+            ]),
+            ring(5.0, b"outer"),
+            ring(2.0, b"inner"),
+        ],
+    };
+    let project = |mode, history_names| {
+        on_block(SolidOp::Project {
+            profile: label.clone(),
+            faces: vec![FaceProbe {
+                point: [0.0, 0.0, 10.0],
+                normal: [0.0, 0.0, 1.0],
+                name: 0,
+            }],
+            mode,
+            height: 1.0,
+            history_names,
+        })
+    };
+    let wrap = |mode, history_names| {
+        let mut ops = new_solid(profile(vec![circle([0.0, 0.0], 10.0)]), blind(20.0));
+        ops.push(SolidOp::Wrap {
+            profile: Profile {
+                plane: ProfilePlane {
+                    origin: [0.0, -15.0, 0.0],
+                    x_axis: [1.0, 0.0, 0.0],
+                    y_axis: [0.0, 0.0, 1.0],
+                    normal: [0.0, -1.0, 0.0],
+                },
+                wires: vec![rect(-6.0, 8.0, 12.0, 4.0)],
+            },
+            faces: vec![FaceProbe {
+                point: [0.0, -10.0, 10.0],
+                normal: [0.0, -1.0, 0.0],
+                name: 0,
+            }],
+            mode,
+            height: 1.0,
+            history_names,
+        });
+        ops
+    };
+    use ProjectMode::{Deboss, Emboss};
+    vec![
+        ("label raised, named where it lies", project(Emboss, false)),
+        ("label sunk, named where it lies", project(Deboss, false)),
+        ("label raised", project(Emboss, true)),
+        ("label sunk", project(Deboss, true)),
+        (
+            "label wrapped and raised, named where it lies",
+            wrap(Emboss, false),
+        ),
+        (
+            "label wrapped and sunk, named where it lies",
+            wrap(Deboss, false),
+        ),
+        ("label wrapped and raised", wrap(Emboss, true)),
+        ("label wrapped and sunk", wrap(Deboss, true)),
+    ]
 }
 
 /// A ruled loft through squares centred on the Z axis, each `(z, width)`.

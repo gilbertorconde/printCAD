@@ -325,6 +325,7 @@ pub(super) fn plan_dressup(
             mode,
             height,
             wrap,
+            history_names,
         }
         | DesignFeature::Text {
             sketch,
@@ -332,6 +333,7 @@ pub(super) fn plan_dressup(
             mode,
             height,
             wrap,
+            history_names,
             ..
         } => {
             if faces.is_empty() {
@@ -371,13 +373,14 @@ pub(super) fn plan_dressup(
                 _ => sketch_profile(document, *sketch, &[]).map_err(&fail)?,
             };
             let faces = faces.iter().map(face_probe).collect();
-            let (mode, height) = (*mode, f64::from(*height));
+            let (mode, height, history_names) = (*mode, f64::from(*height), *history_names);
             plan.ops.push(if *wrap {
                 SolidOp::Wrap {
                     profile,
                     faces,
                     mode,
                     height,
+                    history_names,
                 }
             } else {
                 SolidOp::Project {
@@ -385,6 +388,7 @@ pub(super) fn plan_dressup(
                     faces,
                     mode,
                     height,
+                    history_names,
                 }
             });
         }

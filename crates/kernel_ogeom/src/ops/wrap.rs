@@ -157,14 +157,15 @@ impl Development {
         })
     }
 
-    /// Each of `wires`' edges laid onto the surface, wire by wire: an edge
-    /// comes back as one edge per smooth stretch, cut too where it runs
-    /// through a pole of the surface's chart.
+    /// Each of `wires`' edges laid onto the surface, wire by wire, each
+    /// laid edge with the index of the wire's edge it was laid from: an
+    /// edge comes back as one edge per smooth stretch, cut too where it
+    /// runs through a pole of the surface's chart.
     pub(super) fn edges(
         &self,
         model: &mut Model,
         wires: &[&BuiltWire],
-    ) -> Result<Vec<Vec<Shape>>, String> {
+    ) -> Result<Vec<Vec<(Shape, usize)>>, String> {
         let mut out = Vec::with_capacity(wires.len());
         for wire in wires {
             let stretches = wire
@@ -175,15 +176,17 @@ impl Development {
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             let mut laid = Vec::new();
-            for (curve, range) in stretches.into_iter().flatten() {
-                let (planar, range) = self.on_sheet(&curve, range)?;
-                let made = self
-                    .sheet
-                    .chart_edges(model, &planar, range, FIT_TOLERANCE)
-                    .map_err(|e| {
-                        format!("laying a curve of the sketch onto the face failed: {e}")
-                    })?;
-                laid.extend(made);
+            for (segment, stretches) in stretches.into_iter().enumerate() {
+                for (curve, range) in stretches {
+                    let (planar, range) = self.on_sheet(&curve, range)?;
+                    let made = self
+                        .sheet
+                        .chart_edges(model, &planar, range, FIT_TOLERANCE)
+                        .map_err(|e| {
+                            format!("laying a curve of the sketch onto the face failed: {e}")
+                        })?;
+                    laid.extend(made.into_iter().map(|edge| (edge, segment)));
+                }
             }
             out.push(laid);
         }

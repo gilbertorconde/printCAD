@@ -29,7 +29,14 @@
   an extended corner whose angle changes is built of other pieces,
   renumbering those after it), and their ends are the faces the kernel
   marks `SWEEP_BOTTOM` and `SWEEP_TOP`; other tools' ends after
-  where they stand; other new faces by surface kind and facing; a face a
+  where they stand; the regions a Project or Text raises or sinks, where
+  the feature has `history_names` (every one made, none read from a file
+  that does not say), from the kernel's records of the split, the copy
+  and the thickening (`naming::slab_names`): each wall after the sketch
+  segment the split laid its edge along (numbered as a pipe's pieces
+  where a segment has several), each top or floor the child `cap` of its
+  walls' least name; without it, by where they lie, as the files that
+  hold them expect; other new faces by surface kind and facing; a face a
   later op splits, trims or merges after the faces the kernel's history
   says it came from (every `Built.history` an op's kernel calls return
   is recorded, `naming::record`, and followed back), a face generated

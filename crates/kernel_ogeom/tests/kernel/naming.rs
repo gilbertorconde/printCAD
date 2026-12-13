@@ -593,3 +593,94 @@ fn a_pick_that_lost_one_of_its_faces_is_warned_of() {
         lost.warnings[0].message
     );
 }
+
+/// The block `height` tall with the square of side 8 at (4, 4), its sides
+/// named 1 to 4, on a plane over it, raised 2 mm out of the top; its
+/// faces named from the kernel's record as `history_names` says.
+fn labelled_block(height: f64, history_names: bool) -> Vec<SolidOp> {
+    vec![
+        block(height),
+        SolidOp::Project {
+            profile: Profile {
+                plane: plane(height + 5.0),
+                wires: vec![square(4.0, 4.0, 8.0)],
+            },
+            faces: vec![kernel_api::FaceProbe {
+                point: [2.0, 2.0, height],
+                normal: [0.0, 0.0, 1.0],
+                name: 0,
+            }],
+            mode: kernel_api::ProjectMode::Emboss,
+            height: 2.0,
+            history_names,
+        },
+    ]
+}
+
+/// The names of the raised square's four walls, its sides 1 to 4 in
+/// order, and of its top, on the block `height` tall.
+fn label_names(mesh: &kernel_api::TriMesh, height: f64) -> ([TopoName; 4], TopoName) {
+    let (low, high) = (height as f32, height as f32 + 2.0);
+    let raised = |p: [f32; 3]| p[2] >= low - 1e-3 && p[2] <= high + 1e-3;
+    let at = |p: f32, at: f32| (p - at).abs() < 1e-3;
+    let walls = [
+        face_name(mesh, |p| raised(p) && at(p[1], 4.0)),
+        face_name(mesh, |p| raised(p) && at(p[0], 12.0)),
+        face_name(mesh, |p| raised(p) && at(p[1], 12.0)),
+        face_name(mesh, |p| raised(p) && at(p[0], 4.0)),
+    ];
+    let top = face_name(mesh, |p| at(p[2], high));
+    (walls, top)
+}
+
+/// A projected region's walls take the names of the sketch segments they
+/// stand on, as a pad's walls do, and its top a name of its walls': the
+/// same on every build and when the block it stands on changes.
+#[test]
+fn a_raised_region_is_named_after_its_sketch() {
+    let built = build(&labelled_block(10.0, true), &[]);
+    let (walls, top) = label_names(&built.mesh, 10.0);
+    let want: Vec<TopoName> = (1..=4u8)
+        .map(|i| naming::child(TAGS[1], &naming::name_of(&[i]).to_le_bytes()))
+        .collect();
+    assert_eq!(walls.to_vec(), want, "each wall after its side");
+    let least = *want.iter().min().unwrap();
+    assert_eq!(top, naming::child(least, b"cap"));
+    let again = build(&labelled_block(10.0, true), &[]);
+    assert_eq!(again.mesh.face_names, built.mesh.face_names);
+    let taller = build(&labelled_block(25.0, true), &[]);
+    assert_eq!(label_names(&taller.mesh, 25.0), (walls, top));
+}
+
+/// A projection read from a file that does not say how its faces are
+/// named names them by where they lie, as the release that wrote it
+/// did: a pick of its top kept by that release finds the top by its
+/// name, unwarned, when the block grows. The names differ from those
+/// the kernel's record gives.
+#[test]
+fn a_pick_on_a_region_named_by_where_it_lies_finds_it_by_name() {
+    let picked = build(&labelled_block(10.0, false), &[]);
+    let (_, top) = label_names(&picked.mesh, 10.0);
+    let (_, recorded) = label_names(&build(&labelled_block(10.0, true), &[]).mesh, 10.0);
+    assert_ne!(top, recorded);
+    // Asked at the block's corner, where a pick found by position alone
+    // would take the block's top.
+    let probe = ChainProbe {
+        after_op: 2,
+        probe: ShapeProbe::Face {
+            point: [0.0, 0.0, 10.0],
+            normal: [0.0, 0.0, 1.0],
+            name: top,
+        },
+    };
+    let grown = build(&labelled_block(25.0, false), &[probe]);
+    let Ok(ProbeAnswer::Face { point, .. }) = &grown.probes[0] else {
+        panic!("{:?}", grown.probes[0]);
+    };
+    assert!((point[2] - 27.0).abs() < 1e-6, "{point:?}");
+    assert!(
+        grown.probe_warnings.is_empty(),
+        "{:?}",
+        grown.probe_warnings
+    );
+}

@@ -10,16 +10,31 @@
 //! a region where it lies inside the region's outer wire and none of its
 //! holes.
 
-use kernel_api::{FaceProbe, Profile, ProjectMode};
-use ogeom::algo::copied;
+use std::collections::HashMap;
+
+use kernel_api::{FaceProbe, Profile, ProjectMode, TopoName};
+use ogeom::algo::{History, copied};
 use ogeom::heal::{Projection, SplitOptions, split_face_with};
 use ogeom::offset::make_thick_sheet;
-use ogeom::topo::{Model, Shape};
+use ogeom::topo::{Model, SameKey, Shape};
 
 use super::tol;
 use super::wrap::Development;
+use crate::naming::{self, NameMap, Slab};
 use crate::profile::{self, BuiltWire};
 
+/// What a projection made: the solid, and the names of the slabs it
+/// raised or sank, when they are named from the kernel's record.
+pub struct Projected {
+    pub shape: Shape,
+    pub slabs: Option<NameMap>,
+}
+
+/// `sketch` carried onto `faces` of `base` as `mode` says. With `named`,
+/// the feature's tag, the slabs' faces are named from the kernel's record
+/// of how they were built ([`naming::slab_names`]); without, the chain
+/// names them by where they lie.
+#[expect(clippy::too_many_arguments, reason = "the op's fields and its naming")]
 pub fn apply(
     model: &mut Model,
     base: &Shape,
@@ -28,7 +43,8 @@ pub fn apply(
     mode: ProjectMode,
     height: f64,
     wrap: bool,
-) -> Result<Shape, String> {
+    named: Option<TopoName>,
+) -> Result<Projected, String> {
     if faces.is_empty() {
         return Err("pick the faces to project the sketch onto".into());
     }
@@ -43,6 +59,15 @@ pub fn apply(
         .iter()
         .flat_map(|g| std::iter::once(&g.outer).chain(&g.holes))
         .collect();
+    // The sketch's wire each of `wires` was built from.
+    let wire_of: Vec<usize> = built
+        .groups
+        .iter()
+        .flat_map(|g| g.wire_indices.iter().copied())
+        .collect();
+    // Each edge the faces are split along, with the sketch's wire and
+    // segment it was laid from.
+    let mut segment_of: HashMap<SameKey, (usize, usize)> = HashMap::new();
     let (development, entries, projection) = if wrap {
         let picked = faces
             .iter()
@@ -55,14 +80,27 @@ pub fn apply(
             along,
             crate::convert::vector(sketch.plane.x_axis),
         )?;
-        let entries = development
-            .edges(model, &wires)?
+        let laid = development.edges(model, &wires)?;
+        for (w, edges) in laid.iter().enumerate() {
+            for (edge, s) in edges {
+                segment_of.insert(SameKey(edge.clone()), (wire_of[w], *s));
+            }
+        }
+        let entries = laid
             .iter()
-            .map(|edges| model.add_compound(edges))
+            .map(|edges| {
+                let edges: Vec<Shape> = edges.iter().map(|(e, _)| e.clone()).collect();
+                model.add_compound(&edges)
+            })
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| format!("gathering a wrapped curve failed: {e}"))?;
         (Some(development), entries, Projection::OnFace)
     } else {
+        for (w, wire) in wires.iter().enumerate() {
+            for (s, edge) in wire.edges.iter().enumerate() {
+                segment_of.insert(SameKey(edge.clone()), (wire_of[w], s));
+            }
+        }
         let entries = wires.iter().map(|w| w.wire.clone()).collect();
         (None, entries, Projection::Along(along))
     };
@@ -84,6 +122,7 @@ pub fn apply(
     let mut shape = base.clone();
     let mut pieces: Vec<(Shape, bool)> = Vec::new();
     let mut cut_any = false;
+    let mut splits: Vec<History> = Vec::new();
     for pick in faces {
         let face = super::surface::picked_face(model, &shape, pick)?;
         if pieces.iter().any(|(p, _)| p.node() == face.node()) {
@@ -102,7 +141,10 @@ pub fn apply(
             pieces.push((face, covered));
             continue;
         }
-        crate::naming::record(&split.built.history);
+        naming::record(&split.built.history);
+        if named.is_some() {
+            splits.push(split.built.history.clone());
+        }
         let mut carried: Vec<(Shape, bool)> = pieces
             .iter()
             .flat_map(|(p, covered)| {
@@ -133,7 +175,7 @@ pub fn apply(
         });
     }
     if mode == ProjectMode::Split {
-        return Ok(shape);
+        return Ok(Projected { shape, slabs: None });
     }
 
     let covered: Vec<Shape> = pieces
@@ -157,27 +199,49 @@ pub fn apply(
     // where each stands on a flat piece clear of the solid's other faces.
     let slabs = covered
         .iter()
-        .map(|piece| slab(model, piece, height, raise))
+        .map(|piece| slab(model, piece, height, raise, named.is_some()))
         .collect::<Result<Vec<_>, _>>()?;
-    let tool = match slabs.as_slice() {
+    let solids: Vec<Shape> = slabs.iter().map(|s| s.solid.clone()).collect();
+    let tool = match solids.as_slice() {
         [one] => one.clone(),
         _ => model
-            .add_compound(&slabs)
+            .add_compound(&solids)
             .map_err(|e| format!("gathering the slabs failed: {e}"))?,
     };
-    super::seated_once(model, &shape, &tool, kind)
+    let names = named
+        .map(|tag| naming::slab_names(model, &tool, tag, sketch, &segment_of, &splits, &slabs));
+    Ok(Projected {
+        shape: super::seated_once(model, &shape, &tool, kind)?,
+        slabs: names,
+    })
 }
 
 /// `piece` thickened by `height` out of the solid (`raise`) or into it:
 /// a face of the solid faces out of it, and the kernel thickens a face
-/// the way it faces.
-fn slab(model: &mut Model, piece: &Shape, height: f64, raise: bool) -> Result<Shape, String> {
-    let sheet = copied(model, piece)
-        .map_err(|e| format!("copying a region failed: {e}"))?
-        .shape;
+/// the way it faces. With `keep`, the slab holds the kernel's records of
+/// the copy and the thickening, for [`naming::slab_names`]; without, the
+/// thickening's record goes to the chain.
+fn slab(
+    model: &mut Model,
+    piece: &Shape,
+    height: f64,
+    raise: bool,
+    keep: bool,
+) -> Result<Slab, String> {
+    let copy = copied(model, piece).map_err(|e| format!("copying a region failed: {e}"))?;
     let thickness = if raise { height } else { -height };
-    let built = make_thick_sheet(model, &sheet, thickness, false, tol())
+    let built = make_thick_sheet(model, &copy.shape, thickness, false, tol())
         .map_err(|e| format!("thickening a region failed: {e}"))?;
-    crate::naming::record(&built.history);
-    Ok(built.shape)
+    if !keep {
+        naming::record(&built.history);
+    }
+    Ok(Slab {
+        solid: built.shape,
+        piece: piece.clone(),
+        histories: if keep {
+            vec![copy.history, built.history]
+        } else {
+            Vec::new()
+        },
+    })
 }
