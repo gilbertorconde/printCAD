@@ -624,6 +624,9 @@ impl PrintCadApp {
         elapsed: std::time::Duration,
     ) {
         self.session.jobs.repairs.remove(&body.0);
+        for warning in &result.warnings {
+            app_log::warn(format!("Repairing `{}`: {warning}", self.body_name(body)));
+        }
         if let Some(previous) = self.session.document.base_geometry(body).cloned() {
             let broken = result.health.broken;
             self.session.document.derived_mut().set_base_solid(

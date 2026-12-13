@@ -105,7 +105,23 @@ pub fn repair_blob(
         shape = named.shape;
         changed = true;
     }
+    let mut warnings = Vec::new();
+    let mut short_left = None;
     if diagonal > 0.0 {
+        // Edges shorter than the small faces' size collapse into a vertex
+        // that widens to reach both ends, no geometry moving; a face left
+        // with two edges is a sliver for the next pass.
+        let short = (diagonal * 1e-4).max(1e-3);
+        if let Ok(edges) = ogeom::heal::fix_small_edges(&mut model, &shape, short, short, tol) {
+            if edges.collapsed > 0 {
+                note(edges.collapsed, "short edge(s) collapsed");
+                shape = edges.built.shape;
+                changed = true;
+            }
+            if !edges.left.is_empty() {
+                short_left = Some(short);
+            }
+        }
         if let Ok(small) =
             ogeom::heal::fix_small_faces(&mut model, &shape, (diagonal * 1e-4).max(1e-3), tol)
             && small.spots + small.strips > 0
@@ -122,6 +138,17 @@ pub fn repair_blob(
             note(dropped, "speck solid(s) dropped");
             shape = kept.shape;
             changed = true;
+        }
+    }
+    // What the edge pass left may have gone with a sliver face since: the
+    // warning counts what the mended shape still holds.
+    if let Some(short) = short_left {
+        let left = short_edges(&model, &shape, short);
+        if left > 0 {
+            warnings.push(format!(
+                "{left} edge(s) shorter than {short:.4} mm left as they were: collapsing \
+                 them would leave a face of two edges or move a vertex too far"
+            ));
         }
     }
 
@@ -156,7 +183,25 @@ pub fn repair_blob(
             health_of(&report.after, true)
         },
         mended,
+        warnings,
     })
+}
+
+/// How many edges of `shape` running between two vertices are shorter
+/// than `length`.
+fn short_edges(model: &Model, shape: &Shape, length: f64) -> usize {
+    let tol = tess::tolerances();
+    ogeom::topo::explore_unique(model, shape, ShapeType::Edge)
+        .unwrap_or_default()
+        .iter()
+        .filter(|edge| {
+            let ends = explore(model, edge, Filter::OfType(ShapeType::Vertex)).unwrap_or_default();
+            let closed = ends.len() < 2 || ends[0].is_same(&ends[1]);
+            !closed
+                && ogeom::algo::linear_properties(model, edge, Deflection::default(), tol)
+                    .is_ok_and(|p| p.mass < length)
+        })
+        .count()
 }
 
 /// How many faces of `shape` lie on a surface of extrusion or revolution.

@@ -116,6 +116,9 @@ pub struct RepairResult {
     pub health: ShapeHealth,
     /// What was mended, a phrase each ("12 tolerances tightened").
     pub mended: Vec<String>,
+    /// What the repair found and left as it was, a sentence each.
+    #[serde(default)]
+    pub warnings: Vec<String>,
 }
 
 /// A mesh body turned into a B-rep by the kernel: the shape, its mesh, the

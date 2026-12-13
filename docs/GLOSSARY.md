@@ -115,7 +115,9 @@ solid has the faces it looks like it has.
 take on its own. ([Sketcher](SKETCHER.md))
 
 **Repair shape.** Mending an imported shape the kernel's checker finds
-broken, before features are built on it. ([Editing](EDITING.md))
+broken, before features are built on it. It also collapses edges and faces
+too small to matter at the part's size; short edges it has to leave are
+counted in a warning in the log. ([Editing](EDITING.md))
 
 **Scan.** A mesh body that stands for a measured part: a file from a 3D
 scanner, imported with `scan = true` or marked with Use as scan in its
