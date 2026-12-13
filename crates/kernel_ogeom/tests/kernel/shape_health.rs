@@ -455,6 +455,74 @@ fn a_box_round_trips_through_iges() {
     round_trips_through_iges("box_native.step");
 }
 
+/// A 10 mm square prism with one corner bevelled `bevel` across, as an
+/// imported snapshot: its bevel's edges top and bottom are `bevel·√2`
+/// long.
+fn bevelled_prism(bevel: f64) -> Vec<u8> {
+    use ogeom::core::Tolerances;
+    use ogeom::geom::PlaneSurface;
+    use ogeom::math::{Direction, Plane, Point, Vector};
+    use ogeom::topo::{Filter, Model, ShapeType, explore};
+
+    let tol = Tolerances::millimetres();
+    let mut model = Model::new();
+    let corners = [
+        Point::new(0.0, 0.0, 0.0),
+        Point::new(10.0, 0.0, 0.0),
+        Point::new(10.0, 10.0 - bevel, 0.0),
+        Point::new(10.0 - bevel, 10.0, 0.0),
+        Point::new(0.0, 10.0, 0.0),
+    ];
+    let wire = ogeom::algo::make_polygon(&mut model, &corners, true, tol)
+        .unwrap()
+        .shape;
+    let edges = explore(&model, &wire, Filter::OfType(ShapeType::Edge)).unwrap();
+    let plane = PlaneSurface::new(Plane::through(Point::ORIGIN, Direction::Z));
+    let face = ogeom::algo::make_face_with_pcurves(&mut model, plane.into(), &[edges], tol)
+        .unwrap()
+        .shape;
+    let solid = ogeom::algo::make_prism(&mut model, &face, Vector::Z * 10.0, tol)
+        .unwrap()
+        .shape;
+    ogeom::io::native::write(
+        &model,
+        std::slice::from_ref(&solid),
+        ogeom::io::native::WriteOptions {
+            triangulations: false,
+        },
+    )
+    .unwrap()
+    .into_bytes()
+}
+
+/// The repair collapses edges far shorter than the part is large: a
+/// bevel 1 µm across on a 10 mm prism comes back with fewer edges, its
+/// volume the bevelled prism's, and the log told.
+#[test]
+fn repair_collapses_edges_too_short_for_the_part() {
+    let bevel = 1e-3;
+    let blob = bevelled_prism(bevel);
+    let edges = |blob: &[u8]| super::common::count_shapes(blob, ogeom::topo::ShapeType::Edge);
+    assert_eq!(edges(&blob), 15);
+    let result = OgeomKernel::new()
+        .repair_brep(&blob, &[], &TessellationSettings::default())
+        .expect("the repair runs");
+    assert!(
+        edges(&result.brep_blob) < 15,
+        "{} edges",
+        edges(&result.brep_blob)
+    );
+    assert!(
+        result.mended.iter().any(|m| m.contains("short edge")),
+        "{:?}",
+        result.mended
+    );
+    let exact = 10.0 * (100.0 - bevel * bevel / 2.0);
+    let got = super::common::volume(&result.brep_blob);
+    assert!((got - exact).abs() <= 1e-4, "{got} against {exact}");
+    assert_eq!(result.health.broken, 0, "{}", result.health.describe());
+}
+
 /// What needs a big model or a long build, compiled and run only with the
 /// `heavy-tests` feature (`node scripts/test-budget.mjs --heavy`).
 #[cfg(feature = "heavy-tests")]

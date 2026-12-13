@@ -967,6 +967,45 @@ assert(math.abs(volume - 1000) < 1e-3, volume)
 assert(#pc.doc.faces{body = body} == 6)
 ```
 
+## design.defeature
+
+Finds the small features of the solid where the feature stands, each time the
+body builds, and deletes their faces as `design.delete_faces` does. `rounds`,
+`chamfers` and `holes` (all on when left out) choose the kinds;
+`round_radius` (1 mm), `chamfer_width` (1 mm) and `hole_diameter` (3 mm) are
+the largest of each taken off. A round is a cylinder, torus or sphere face
+meeting two faces tangent; a chamfer a flat or conical face meeting two at a
+slant; `holes` takes bosses as well. A solid with none of them builds
+unchanged; one whose openings the kernel cannot close fails on the feature
+with its reason.
+
+See also: `design.delete_faces`, `design.recognize_holes`
+
+### A rounded edge and a hole taken off, then left on by smaller limits
+
+```lua
+local s = pc.sketch.new{plane = "XY"}
+pc.sketch.rect{sketch = s, x = 0, y = 0, width = 40, height = 30}
+local pad = pc.design.pad{sketch = s, length = 10}
+local body = pc.doc.feature{id = pad}.body
+pc.design.fillet{body = body, radius = 1,
+  edges = {Edges = {{point = {20, 0, 10}, direction = {1, 0, 0}}}}}
+local at = pc.sketch.new{body = body, plane = "XY", offset = 10}
+pc.sketch.circle{sketch = at, x = 30, y = 15, radius = 2}
+pc.design.pocket{sketch = at, through_all = true}
+assert(#pc.doc.rebuild() == 0, "the part builds")
+local before = pc.doc.measure{body = body}.volume
+local defeature = pc.design.defeature{body = body, round_radius = 2, hole_diameter = 5}
+assert(#pc.doc.rebuild() == 0, "the defeature builds")
+local volume = pc.doc.measure{body = body}.volume
+assert(math.abs(volume - 12000) < 1e-3, volume)
+assert(#pc.doc.faces{body = body} == 6, "the plain block")
+pc.design.set{feature = defeature, round_radius = 0.5, hole_diameter = 3}
+assert(#pc.doc.rebuild() == 0, "nothing small enough is found")
+volume = pc.doc.measure{body = body}.volume
+assert(math.abs(volume - before) < 1e-6, volume)
+```
+
 ## design.offset_faces
 
 `face_point` and `face_normal` name a face and are required; `faces` lists

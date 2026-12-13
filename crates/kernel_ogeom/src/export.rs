@@ -1,9 +1,11 @@
-//! Export: the document's bodies written as STEP, STL or 3MF.
+//! Export: the document's bodies written as STEP, IGES, STL or 3MF.
 //!
 //! STEP carries the exact shapes, one part per body, gathered into one
 //! kernel model, and the bodies' notes as drawn callouts: a leader from
 //! the point to the label, named by the note's text and carrying it as
-//! text, naming the faces the note is about on its own part. The mesh
+//! text, naming the faces the note is about on its own part. IGES carries
+//! the same parts without notes, each solid as one solid entity or, for a
+//! reader that takes no IGES solid, as its trimmed faces. The mesh
 //! formats carry triangles: a body with a shape is meshed afresh at the
 //! export's own tolerance (a print wants a finer mesh than the viewport),
 //! placed where it sits and welded by the kernel in double precision, so a
@@ -37,6 +39,11 @@ pub enum ExportFormat {
     /// STEP with every surface and curve a NURBS: exact where one is, fitted
     /// within [`NURBS_TOLERANCE`] where not, for a reader that takes no other.
     StepNurbs,
+    /// IGES with each solid one manifold solid entity (186).
+    Iges,
+    /// IGES with each solid written as its trimmed faces (144), for a
+    /// reader that takes no IGES solid; it sews them back into the solid.
+    IgesFaces,
     Stl,
     ThreeMf,
 }
@@ -45,9 +52,11 @@ pub enum ExportFormat {
 pub const NURBS_TOLERANCE: f64 = 1e-3;
 
 impl ExportFormat {
-    pub const ALL: [ExportFormat; 4] = [
+    pub const ALL: [ExportFormat; 6] = [
         ExportFormat::Step,
         ExportFormat::StepNurbs,
+        ExportFormat::Iges,
+        ExportFormat::IgesFaces,
         ExportFormat::Stl,
         ExportFormat::ThreeMf,
     ];
@@ -56,6 +65,8 @@ impl ExportFormat {
         match self {
             ExportFormat::Step => "STEP",
             ExportFormat::StepNurbs => "STEP (NURBS)",
+            ExportFormat::Iges => "IGES",
+            ExportFormat::IgesFaces => "IGES (faces)",
             ExportFormat::Stl => "STL",
             ExportFormat::ThreeMf => "3MF",
         }
@@ -64,6 +75,7 @@ impl ExportFormat {
     pub fn extension(self) -> &'static str {
         match self {
             ExportFormat::Step | ExportFormat::StepNurbs => "step",
+            ExportFormat::Iges | ExportFormat::IgesFaces => "igs",
             ExportFormat::Stl => "stl",
             ExportFormat::ThreeMf => "3mf",
         }
@@ -79,6 +91,7 @@ impl ExportFormat {
         let ext = path.extension()?.to_str()?.to_ascii_lowercase();
         match ext.as_str() {
             "step" | "stp" => Some(ExportFormat::Step),
+            "igs" | "iges" => Some(ExportFormat::Iges),
             "stl" => Some(ExportFormat::Stl),
             "3mf" => Some(ExportFormat::ThreeMf),
             _ => None,
@@ -151,6 +164,8 @@ pub struct Exported {
     /// Semantic annotations not written, by body and name: none of their
     /// probes landed on a face of the body's shape.
     pub annotations_left_out: Vec<String>,
+    /// What the writer left out or carried only in part, a sentence each.
+    pub warnings: Vec<String>,
 }
 
 /// Write `bodies` as `format`; `detail` sets the mesh formats' tolerance.
@@ -183,8 +198,10 @@ pub fn export_with_annotations(
     detail: &TessellationSettings,
 ) -> KernelResult<Exported> {
     match format {
-        ExportFormat::Step => export_step(bodies, notes, semantic, false),
-        ExportFormat::StepNurbs => export_step(bodies, notes, semantic, true),
+        ExportFormat::Step => export_exact(bodies, notes, semantic, Exact::Step),
+        ExportFormat::StepNurbs => export_exact(bodies, notes, semantic, Exact::StepNurbs),
+        ExportFormat::Iges => export_exact(bodies, notes, semantic, Exact::Iges),
+        ExportFormat::IgesFaces => export_exact(bodies, notes, semantic, Exact::IgesFaces),
         ExportFormat::Stl | ExportFormat::ThreeMf => export_mesh(bodies, format, detail),
     }
 }
@@ -192,13 +209,25 @@ pub fn export_with_annotations(
 /// A rigid row-major 4×4 matrix.
 type Matrix = [[f64; 4]; 4];
 
-fn export_step(
+/// The formats that carry exact shapes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Exact {
+    Step,
+    StepNurbs,
+    Iges,
+    IgesFaces,
+}
+
+fn export_exact(
     bodies: &[ExportBody<'_>],
     notes: &[ExportNote],
     semantic: &[ExportPmi],
-    nurbs: bool,
+    kind: Exact,
 ) -> KernelResult<Exported> {
-    progress::context("Writing STEP");
+    let nurbs = kind == Exact::StepNurbs;
+    let iges = matches!(kind, Exact::Iges | Exact::IgesFaces);
+    let format = if iges { "IGES" } else { "STEP" };
+    progress::context(if iges { "Writing IGES" } else { "Writing STEP" });
     let mut model = Model::new();
     let mut skipped = Vec::new();
     // Each distinct shape once, as a part in its own frame; each body an
@@ -271,14 +300,14 @@ fn export_step(
         part_of.push(Some(part));
     }
     if placed.is_empty() {
-        return Err(KernelError::InvalidInput(
-            "no body has a shape to write as STEP".into(),
-        ));
+        return Err(KernelError::InvalidInput(format!(
+            "no body has a shape to write as {format}"
+        )));
     }
     let written = placed.len();
     let mut document = ogeom::doc::Document::over(model);
     let fail = |e: ogeom::core::OgeomError| {
-        KernelError::Other(anyhow::anyhow!("STEP writing failed: {e}"))
+        KernelError::Other(anyhow::anyhow!("{format} writing failed: {e}"))
     };
     // The shapes each part is written as: where its body sits when there
     // is one body, else in the part's own frame.
@@ -329,6 +358,32 @@ fn export_step(
                 .map_err(fail)?;
         }
     }
+    if iges {
+        let options =
+            ogeom::io::IgesOptions::default().with_solids_as_faces(kind == Exact::IgesFaces);
+        let deck =
+            ogeom::io::write_iges_with(&document, options, tess::tolerances()).map_err(fail)?;
+        let mut warnings = deck.warnings;
+        let annotated = notes.len()
+            + semantic
+                .iter()
+                .filter(|p| !p.annotations.is_empty())
+                .count();
+        if annotated > 0 {
+            warnings.push(format!(
+                "{annotated} note(s) and annotation set(s) left out: IGES carries the shapes \
+                 alone, STEP carries them too"
+            ));
+        }
+        return Ok(Exported {
+            bytes: deck.text.into_bytes(),
+            written,
+            skipped,
+            triangles: 0,
+            annotations_left_out: Vec::new(),
+            warnings,
+        });
+    }
     // Each note where its body sits: the drawing's coordinates are the
     // document's, the bodies' placements applied. Its words go as the
     // callout's text as well as its name, and the faces it is about as the
@@ -375,6 +430,7 @@ fn export_step(
         skipped,
         triangles: 0,
         annotations_left_out: left_out,
+        warnings: Vec::new(),
     })
 }
 
@@ -516,6 +572,7 @@ fn export_mesh(
         written: meshes.len(),
         skipped: Vec::new(),
         annotations_left_out: Vec::new(),
+        warnings: Vec::new(),
         triangles,
     })
 }

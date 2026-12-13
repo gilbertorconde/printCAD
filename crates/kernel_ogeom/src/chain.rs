@@ -1254,6 +1254,24 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                     base.ok_or_else(|| err("removing faces needs an existing solid".into()))?;
                 ops::dressup::remove_faces(&mut model, &solid, faces, face_names).map_err(&err)?
             }
+            SolidOp::Defeature {
+                max_round_radius,
+                max_chamfer_width,
+                max_hole_diameter,
+            } => {
+                let solid =
+                    base.ok_or_else(|| err("defeaturing needs an existing solid".into()))?;
+                ops::dressup::defeature(
+                    &mut model,
+                    &solid,
+                    ops::dressup::SmallFeatures {
+                        round_radius: *max_round_radius,
+                        chamfer_width: *max_chamfer_width,
+                        hole_diameter: *max_hole_diameter,
+                    },
+                )
+                .map_err(&err)?
+            }
             SolidOp::Thickness {
                 value,
                 open_faces,

@@ -64,10 +64,12 @@ Parametric CAD for designing 3D-printed parts. Linux, Windows and macOS; Rust an
   datums, notes and layers they carry; STL, OBJ, 3MF, PLY, glTF and VRML
   as meshes that convert to solids, their round faces found on request;
   FreeCAD files (`.FCStd`) as sketches and features rebuilt here.
-- **Export:** STEP, STL and 3MF, or straight to your slicer, the bodies
-  where they sit or laid out for printing: each part flat on the bed, as
-  many as the parts list prints. Nut traps for captive nuts, and the
-  filament each part takes; see [docs/PRINTING.md](docs/PRINTING.md).
+- **Export:** STEP, IGES (solids, or each solid as its trimmed faces for
+  tools that read no IGES solid), STL and 3MF, or straight to your
+  slicer, the bodies where they sit or laid out for printing: each part
+  flat on the bed, as many as the parts list prints. Nut traps for
+  captive nuts, and the filament each part takes; see
+  [docs/PRINTING.md](docs/PRINTING.md).
 - **Documents:** `.prtcad` files, one tab each, with undo and redo, and
   notes pinned to a body's faces. Each file's view, the open tabs and the
   window come back on the next start.

@@ -427,6 +427,35 @@ pub(super) fn plan_dressup(
                 face_names: face_names(faces),
             });
         }
+        DesignFeature::Defeature {
+            rounds,
+            round_radius,
+            chamfers,
+            chamfer_width,
+            holes,
+            hole_diameter,
+        } => {
+            if !(*rounds || *chamfers || *holes) {
+                return Err(fail(
+                    "turn on rounds, chamfers or holes to find something to remove".into(),
+                ));
+            }
+            let limit = |on: bool, size: f32, what: &str| -> Result<Option<f64>, BuildError> {
+                if !on {
+                    return Ok(None);
+                }
+                if !(size.is_finite() && size > 0.0) {
+                    return Err(fail(format!("the {what} must be above zero")));
+                }
+                Ok(Some(f64::from(size)))
+            };
+            let op = SolidOp::Defeature {
+                max_round_radius: limit(*rounds, *round_radius, "round radius")?,
+                max_chamfer_width: limit(*chamfers, *chamfer_width, "chamfer width")?,
+                max_hole_diameter: limit(*holes, *hole_diameter, "hole diameter")?,
+            };
+            plan.ops.push(op);
+        }
         DesignFeature::Thickness {
             value,
             faces,

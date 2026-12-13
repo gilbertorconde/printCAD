@@ -306,6 +306,33 @@ pub(super) fn dressup_editor(
                  taken away.",
             );
         }
+        DesignFeature::Defeature {
+            rounds,
+            round_radius,
+            chamfers,
+            chamfer_width,
+            holes,
+            hole_diameter,
+        } => {
+            changed |= f.check(rounds, "Rounds", "Fillets up to the radius below");
+            if *rounds {
+                changed |= mm_drag(f, fx, round_radius, ("Round radius", "round_radius"));
+            }
+            changed |= f.check(chamfers, "Chamfers", "Bevels up to the width below");
+            if *chamfers {
+                changed |= mm_drag(f, fx, chamfer_width, ("Chamfer width", "chamfer_width"));
+            }
+            changed |= f.check(holes, "Holes and bosses", "Up to the diameter below");
+            if *holes {
+                changed |= mm_drag(f, fx, hole_diameter, ("Hole diameter", "hole_diameter"));
+            }
+            taper_note(
+                f,
+                "The features are found on the solid each time it builds, so an edit before \
+                 this one that adds or resizes a fillet, a chamfer or a hole is picked up. \
+                 The faces around each one grow to close it, as Delete faces does.",
+            );
+        }
         DesignFeature::Thickness {
             value,
             faces,

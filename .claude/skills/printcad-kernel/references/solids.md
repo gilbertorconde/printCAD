@@ -44,7 +44,11 @@ as `shape_body_from_file` bodies, the saved `.brp` restated for the
 kernel's reader by `project_archive::restate`.
 Design's Delete Faces (`DesignFeature::DeleteFaces`, `SolidOp::RemoveFaces`)
 takes picked faces away through the kernel's `remove_faces`, the
-neighbours closing the openings; Offset Faces and Move Faces
+neighbours closing the openings. Defeature (`DesignFeature::Defeature`,
+`SolidOp::Defeature`, `ops::dressup::defeature`) stores only the kinds
+and their limits and runs the kernel's `find_rounds`/`find_chamfers`/
+`find_holes` on the running solid at build time, then one `remove_faces`
+of everything found, so it follows edits before it. Offset Faces and Move Faces
 (`SolidOp::OffsetFaces`/`MoveFaces`, a distance, or a translation and a
 turn about an axis as a rigid row-major matrix) go through its
 `offset_faces`/`move_faces`, the neighbours following on their own

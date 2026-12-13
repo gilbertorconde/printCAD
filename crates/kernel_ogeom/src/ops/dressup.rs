@@ -1786,6 +1786,62 @@ pub fn remove_faces(
         .map_err(|e| format!("deleting the faces failed: {e}"))
 }
 
+/// The largest features [`defeature`] takes off, by kind; a kind whose
+/// limit is `None` stays.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SmallFeatures {
+    /// A round's radius (a torus's tube).
+    pub round_radius: Option<f64>,
+    /// A chamfer's width across its face.
+    pub chamfer_width: Option<f64>,
+    /// A hole's or a boss's diameter.
+    pub hole_diameter: Option<f64>,
+}
+
+/// `solid` with its rounds, chamfers, holes and bosses no larger than
+/// `limits` found by the kernel's recognisers on the solid as it stands
+/// and removed in one go, the faces around each closing the opening.
+/// With nothing found the solid comes back as it is.
+pub fn defeature(model: &mut Model, solid: &Shape, limits: SmallFeatures) -> Result<Shape, String> {
+    use ogeom::heal::{find_chamfers, find_holes, find_rounds};
+    type Finder = fn(
+        &Model,
+        &Shape,
+        f64,
+        ogeom::core::Tolerances,
+    ) -> ogeom::core::OgeomResult<Vec<ogeom::heal::FoundFeature>>;
+    let kinds: [(Option<f64>, &str, Finder); 3] = [
+        (limits.round_radius, "rounds", find_rounds),
+        (limits.chamfer_width, "chamfers", find_chamfers),
+        (limits.hole_diameter, "holes", find_holes),
+    ];
+    if kinds.iter().all(|(limit, _, _)| limit.is_none()) {
+        return Err("choose at least one kind of feature to remove".into());
+    }
+    let mut faces: Vec<Shape> = Vec::new();
+    for (limit, what, find) in kinds {
+        let Some(limit) = limit else {
+            continue;
+        };
+        let found = find(model, solid, limit, tol())
+            .map_err(|e| format!("finding the {what} failed: {e}"))?;
+        for face in found.into_iter().flat_map(|f| f.faces) {
+            if !faces.iter().any(|kept| kept.node() == face.node()) {
+                faces.push(face);
+            }
+        }
+    }
+    if faces.is_empty() {
+        return Ok(solid.clone());
+    }
+    ogeom::boolean::remove_faces(model, solid, &faces, tol())
+        .map(|b| {
+            crate::naming::record(&b.history);
+            b.shape
+        })
+        .map_err(|e| format!("removing the small features failed: {e}"))
+}
+
 /// Hollow `solid` into walls `value` thick, opened at the faces named,
 /// inward or outward (`side`), or both ways at once when `side` is `None`:
 /// one wall `value` to each side of the solid's faces, the rim at each

@@ -905,8 +905,8 @@ pub(crate) fn export_options(spec: CommandSpec) -> CommandSpec {
     spec.optional(
         "format",
         ParamKind::String,
-        "step, step_nurbs (every surface a spline), stl or 3mf; from the path's \
-                 extension when left out",
+        "step, step_nurbs (every surface a spline), iges, iges_faces (every solid as its \
+         trimmed faces), stl or 3mf; from the path's extension when left out",
     )
     .optional(
         "bodies",

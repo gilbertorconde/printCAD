@@ -14,17 +14,19 @@ pub fn export_format(
         Some(name) => match name.to_ascii_lowercase().as_str() {
             "step" | "stp" => Ok(ExportFormat::Step),
             "step_nurbs" => Ok(ExportFormat::StepNurbs),
+            "iges" | "igs" => Ok(ExportFormat::Iges),
+            "iges_faces" => Ok(ExportFormat::IgesFaces),
             "stl" => Ok(ExportFormat::Stl),
             "3mf" => Ok(ExportFormat::ThreeMf),
             _ => Err(CommandError::bad(
                 "format",
-                "must be step, step_nurbs, stl or 3mf",
+                "must be step, step_nurbs, iges, iges_faces, stl or 3mf",
             )),
         },
         None => ExportFormat::of_path(path).ok_or_else(|| {
             CommandError::bad(
                 "format",
-                "is needed when the path has no .step, .stl or .3mf",
+                "is needed when the path has no .step, .igs, .stl or .3mf",
             )
         }),
     }
@@ -36,6 +38,8 @@ pub fn format_name(format: kernel_ogeom::export::ExportFormat) -> &'static str {
     match format {
         ExportFormat::Step => "step",
         ExportFormat::StepNurbs => "step_nurbs",
+        ExportFormat::Iges => "iges",
+        ExportFormat::IgesFaces => "iges_faces",
         ExportFormat::Stl => "stl",
         ExportFormat::ThreeMf => "3mf",
     }
