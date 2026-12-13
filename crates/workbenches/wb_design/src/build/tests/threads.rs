@@ -157,6 +157,40 @@ fn a_thread_asks_for_the_face_its_standard_is_made_for() {
     assert_eq!(thread_op(&doc, body).1.taper, ThreadTaper::Either);
 }
 
+/// A Whitworth-form standard, parallel or taper, rounds its root with the
+/// form's 0.137329 P (BS 84, ISO 228-1, ISO 7-1); NPT, metric and a
+/// thread of its own pitch keep a flat floor. No standard leans its
+/// flanks unevenly.
+#[test]
+fn a_whitworth_form_rounds_its_root() {
+    let (mut doc, body, sketch) = doc_with_body_sketch();
+    add(&mut doc, body, pad(sketch, 6.0), "Pad");
+    let id = add(&mut doc, body, thread_on(10.0, None), "Thread");
+    for (standard, size, tpi) in [
+        (ThreadStandard::Bsw, "1/2", Some(12.0)),
+        (ThreadStandard::Bsf, "1/4", Some(26.0)),
+        (ThreadStandard::BspParallel, "1/4", Some(19.0)),
+        (ThreadStandard::BspTaper, "1/2", Some(14.0)),
+        (ThreadStandard::Npt, "1/4", None),
+        (ThreadStandard::IsoMetricCoarse, "M6", None),
+    ] {
+        let spec = ThreadSpec::new(standard, size);
+        doc.update_feature_data(id, thread_on(10.0, Some(spec)).to_json())
+            .unwrap();
+        let (_, form) = thread_op(&doc, body);
+        let want = tpi.map_or(0.0, |tpi| 0.137_329 * 25.4 / tpi);
+        assert!(
+            (form.root_radius - want).abs() < 1e-9,
+            "{standard:?} {size}: {} not {want}",
+            form.root_radius
+        );
+        assert_eq!(form.far_flank_deg, None);
+    }
+    doc.update_feature_data(id, thread_on(10.0, None).to_json())
+        .unwrap();
+    assert_eq!(thread_op(&doc, body).1.root_radius, 0.0);
+}
+
 /// A thread cut to a standard size takes its pitch and depth from it, and
 /// a hole sized from its thread its diameter: the parameter list leaves
 /// those out, and gives them back with no standard.

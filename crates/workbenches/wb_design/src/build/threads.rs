@@ -1,5 +1,5 @@
 //! Threads cut into a cylindrical or conical face, and where a thread
-//! sits on a cylindrical face as the view draws it.
+//! sits on its face as the view draws it.
 
 use core_document::{BodyId, Document, FeatureId};
 use kernel_api::{FaceProbe, FaceThread, SolidOp, ThreadTaper};
@@ -54,6 +54,17 @@ fn thread_taper(feature: &DesignFeature) -> ThreadTaper {
             thread: Some(_), ..
         } => ThreadTaper::Straight,
         _ => ThreadTaper::Either,
+    }
+}
+
+/// The radius rounding a thread's root into its flanks: its standard's,
+/// none for a thread of its own pitch and depth.
+fn thread_root_radius(feature: &DesignFeature, pitch: f64) -> f64 {
+    match feature {
+        DesignFeature::Thread {
+            thread: Some(spec), ..
+        } => spec.standard.root_radius(pitch),
+        _ => 0.0,
     }
 }
 
@@ -156,6 +167,8 @@ pub(super) fn thread_ops(feature: &DesignFeature) -> Result<Vec<SolidOp>, String
                 0.0
             },
             taper: thread_taper(feature),
+            far_flank_deg: None,
+            root_radius: thread_root_radius(feature, pitch),
         },
     }])
 }
@@ -178,7 +191,11 @@ pub(crate) struct ThreadSeat {
     pub into: [f64; 3],
     /// Square to the axis, toward where the face was picked.
     pub across: [f64; 3],
+    /// The face's radius at `start`.
     pub radius: f64,
+    /// How much the radius grows per unit along `into`: zero on a
+    /// cylinder, the cone's slope on a cone.
+    pub taper: f64,
     /// How far the thread runs along the face.
     pub length: f64,
     /// The face's own length along its axis.
@@ -187,11 +204,18 @@ pub(crate) struct ThreadSeat {
     pub external: bool,
 }
 
+impl ThreadSeat {
+    /// The face's radius `down` along `into` from `start`.
+    pub fn radius_at(&self, down: f64) -> f64 {
+        self.radius + self.taper * down
+    }
+}
+
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-/// What thread `id` asks of its body's solid: its face's cylinder and how
+/// What thread `id` asks of its body's solid: its face's surface and how
 /// far the faces on it reach along its axis, the face as the thread was
 /// made on it (its stored data, as the face probes that follow it ask).
 pub(crate) fn seat_probe(document: &Document, id: FeatureId) -> Option<kernel_api::ShapeProbe> {
@@ -207,8 +231,8 @@ pub(crate) fn seat_probe(document: &Document, id: FeatureId) -> Option<kernel_ap
     })
 }
 
-/// Where thread `feature` (feature `id`) sits: on the cylinder of its
-/// face, as far as the solid's faces on that cylinder reach, as the last
+/// Where thread `feature` (feature `id`) sits: on the cylinder or cone of
+/// its face, as far as the solid's faces on it reach, as the last
 /// build measured them on the solid before the thread; `None` when the
 /// build found no round face there.
 pub(crate) fn thread_seat(
@@ -232,6 +256,7 @@ pub(crate) fn thread_seat(
         radius,
         low: lo,
         high: hi,
+        taper,
         ..
     }) = document
         .derived()
@@ -240,8 +265,9 @@ pub(crate) fn thread_seat(
     else {
         return None;
     };
-    let (origin, axis, radius, lo, hi) = (*origin, *axis, *radius, *lo, *hi);
-    if hi <= lo || radius <= 0.0 {
+    let (origin, axis, lo, hi, taper) = (*origin, *axis, *lo, *hi, *taper);
+    let radius_at = |t: f64| *radius + taper * t;
+    if hi <= lo || radius_at(lo) <= 0.0 || radius_at(hi) <= 0.0 {
         return None;
     }
     let picked = face.point.map(f64::from);
@@ -257,17 +283,18 @@ pub(crate) fn thread_seat(
             .to_array()
     };
     let near_low = (at - lo).abs() <= (hi - at).abs();
-    let (from, into) = if near_low != *from_far_end {
-        (lo, axis)
+    let (from, into, taper) = if near_low != *from_far_end {
+        (lo, axis, taper)
     } else {
-        (hi, axis.map(|c| -c))
+        (hi, axis.map(|c| -c), -taper)
     };
     let whole = hi - lo;
     Some(ThreadSeat {
         start: std::array::from_fn(|k| origin[k] + axis[k] * from),
         into,
         across,
-        radius,
+        radius: radius_at(from),
+        taper,
         length: if *full_length {
             whole
         } else {
@@ -279,7 +306,8 @@ pub(crate) fn thread_seat(
 }
 
 /// A cosmetic thread as lines in its body's frame: a helix of its pitch
-/// along its face, just off the face so the face does not hide it. Empty
+/// along its face, its radius following the face's, just off the face so
+/// the face does not hide it. Empty
 /// for a thread that is cut, or whose face the solid does not show.
 pub(crate) fn thread_lines(
     document: &Document,
@@ -301,10 +329,12 @@ pub(crate) fn seat_lines(feature: &DesignFeature, seat: &ThreadSeat) -> kernel_a
     let Ok((pitch, _, _)) = thread_form(feature) else {
         return mesh;
     };
-    let radius = if seat.external {
-        seat.radius * 1.01 + 0.02
-    } else {
-        seat.radius * 0.98
+    let drawn = |radius: f64| {
+        if seat.external {
+            radius * 1.01 + 0.02
+        } else {
+            radius * 0.98
+        }
     };
     let u = seat.across;
     let v = super::cross3(seat.into, u);
@@ -320,6 +350,7 @@ pub(crate) fn seat_lines(feature: &DesignFeature, seat: &ThreadSeat) -> kernel_a
         let down = seat.length * i as f64 / steps as f64;
         let angle = turn * std::f64::consts::TAU * down / pitch;
         let (sin, cos) = angle.sin_cos();
+        let radius = drawn(seat.radius_at(down));
         let point: [f32; 3] = std::array::from_fn(|k| {
             (seat.start[k] + seat.into[k] * down + radius * (cos * u[k] + sin * v[k])) as f32
         });
@@ -426,6 +457,7 @@ fn moved_seat(m: &super::Mat4, seat: &ThreadSeat) -> Option<ThreadSeat> {
         into: into.map(|c| c / into_len),
         across: across.map(|c| c / grow),
         radius: seat.radius * grow,
+        taper: seat.taper,
         length: seat.length * grow,
         face_length: seat.face_length * grow,
         external: seat.external,
@@ -433,7 +465,7 @@ fn moved_seat(m: &super::Mat4, seat: &ThreadSeat) -> Option<ThreadSeat> {
 }
 
 /// Whether `mesh` shows a round face where `seat` says: a point of it on
-/// the cylinder within the seat's length.
+/// the seat's cylinder or cone within the seat's length.
 fn seat_drawn(mesh: &kernel_api::TriMesh, seat: &ThreadSeat) -> bool {
     let reach = (seat.radius * 0.05).max(0.02);
     mesh.positions.iter().any(|p| {
@@ -441,6 +473,6 @@ fn seat_drawn(mesh: &kernel_api::TriMesh, seat: &ThreadSeat) -> bool {
         let along = dot(rel, seat.into);
         let off: [f64; 3] = std::array::from_fn(|k| rel[k] - seat.into[k] * along);
         (-reach..=seat.length + reach).contains(&along)
-            && (dot(off, off).sqrt() - seat.radius).abs() <= reach
+            && (dot(off, off).sqrt() - seat.radius_at(along)).abs() <= reach
     })
 }

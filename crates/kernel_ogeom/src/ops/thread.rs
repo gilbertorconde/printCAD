@@ -11,10 +11,12 @@ use super::tol;
 use crate::convert::point;
 
 /// `base` with the thread a [`kernel_api::SolidOp::Thread`] cuts: the
-/// groove (the tooth space) between flanks `form.flank_deg` apart, its
-/// floor an eighth of a pitch wide (half the flat the flanks leave, where
-/// they leave no more than an eighth) and
-/// `form.depth` from the face, run
+/// groove (the tooth space) between flanks `form.flank_deg` apart (the far
+/// one leaning `form.far_flank_deg` of it, when given), its floor an
+/// eighth of a pitch wide (half the flat the flanks leave, where they
+/// leave no more than an eighth; as wide as `form.root_radius`'s arcs
+/// reach, where they reach further), rounded into the flanks by those
+/// arcs, and `form.depth` from the face, run
 /// from the face's end nearer where it was picked (the other with
 /// `from_far_end`) for `form.length` (the face's whole length when none,
 /// or when longer), shallowing out over `run_out`, with a 45° chamfer at
@@ -36,6 +38,8 @@ pub fn threaded(
         chamfer,
         run_out,
         taper,
+        far_flank_deg,
+        root_radius,
     } = *form;
     if !(pitch > 0.0 && pitch.is_finite()) {
         return Err("the thread's pitch must be more than zero".into());
@@ -52,20 +56,56 @@ pub fn threaded(
     if run_out.is_nan() || run_out < 0.0 {
         return Err("the thread's run-out must not be negative".into());
     }
-    let flank_angle = (flank_deg * 0.5).to_radians();
-    let flats = pitch - 2.0 * depth * flank_angle.tan();
+    if !(root_radius >= 0.0 && root_radius.is_finite()) {
+        return Err("the thread's root radius must not be negative".into());
+    }
+    let (near_lean, far_lean) = match far_flank_deg {
+        None => (flank_deg * 0.5, flank_deg * 0.5),
+        Some(far) => {
+            let near = flank_deg - far;
+            if !((0.0..90.0).contains(&far) && (0.0..90.0).contains(&near)) {
+                return Err(format!(
+                    "a far flank leaning {far:.1}° leaves the other leaning {near:.1}° of the \
+                     {flank_deg:.1}° between them: each leans from 0° up to a right angle"
+                ));
+            }
+            (near, far)
+        }
+    };
+    let (flank_angle, far_flank_angle) = (near_lean.to_radians(), far_lean.to_radians());
+    let flats = pitch - depth * (flank_angle.tan() + far_flank_angle.tan());
     // An eighth of a pitch, or half the flat the flanks leave where that
     // takes all of it.
-    let root = if flats - pitch / 8.0 > 1e-6 * pitch {
+    let narrow = if flats - pitch / 8.0 > 1e-6 * pitch {
         pitch / 8.0
     } else {
         flats * 0.5
     };
+    // Each root arc reaches `r cos(a) / (1 + sin(a))` along the floor from
+    // the corner of a flank leaning `a`; the floor holds both.
+    let reach = |lean: f64| root_radius * lean.cos() / (1.0 + lean.sin());
+    let root = narrow.max(reach(flank_angle) + reach(far_flank_angle));
     let crest = flats - root;
     if crest <= 1e-6 * pitch {
+        return Err(if root > narrow {
+            format!(
+                "a root radius of {root_radius:.3} mm takes the whole of the flat the thread's \
+                 flanks leave between turns {pitch:.3} mm apart"
+            )
+        } else {
+            format!(
+                "the thread's flanks, {depth:.3} mm deep and {flank_deg:.1}° apart, leave no land \
+                 between turns {pitch:.3} mm apart"
+            )
+        });
+    }
+    // Each arc meets its flank `reach cos(a)` above the floor, below the
+    // face.
+    let arc_top = (reach(flank_angle) * flank_angle.cos())
+        .max(reach(far_flank_angle) * far_flank_angle.cos());
+    if arc_top >= depth {
         return Err(format!(
-            "the thread's flanks, {depth:.3} mm deep and {flank_deg:.1}° apart, leave no land \
-             between turns {pitch:.3} mm apart"
+            "a root radius of {root_radius:.3} mm rises past the face of a groove {depth:.3} mm deep"
         ));
     }
 
@@ -108,10 +148,10 @@ pub fn threaded(
         pitch,
         depth,
         flank_angle,
-        far_flank_angle: None,
+        far_flank_angle: far_flank_deg.map(|_| far_flank_angle),
         crest,
         root,
-        root_radius: 0.0,
+        root_radius,
         left_handed,
         starts: 1,
         length: run,

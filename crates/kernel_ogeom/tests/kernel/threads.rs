@@ -86,27 +86,55 @@ fn metric(pitch: f64) -> FaceThread {
 /// face: each axial section of it, an annulus between the face (`radius`)
 /// and the groove's root, takes the groove's share of that annulus turned
 /// once a pitch, so the volume is the groove's section in the material
-/// turned round the axis, once per pitch of length. The groove's floor is
-/// a pitch's eighth wide, or as wide as the land where the flanks leave
-/// less than a quarter pitch for the two flats.
+/// turned round the axis, once per pitch of length.
+///
+/// The section: flanks leaning half of `flank_deg` each (the far one
+/// `far_flank_deg` of it, when given) and a floor a pitch's eighth wide,
+/// or half the flat the flanks leave where they leave less than a quarter
+/// pitch for the two flats, widened to hold the root arcs. Each arc of
+/// `root_radius` is tangent to the floor and to a flank leaning `a`, so it
+/// touches the floor `r tan(45° - a/2)` from the corner and fills the
+/// corner below the circle there.
 #[cfg(feature = "heavy-tests")]
 fn groove_volume(radius: f64, form: &FaceThread, external: bool, length: f64) -> f64 {
-    let (p, h) = (form.pitch, form.depth);
-    let tan = (form.flank_deg * 0.5).to_radians().tan();
-    let crest = (p / 16.0).min((p - 2.0 * h * tan) / 4.0);
-    let root = if external { radius - h } else { radius + h };
-    // ∫ 2πρ · 2(crest + |ρ − root| tan) dρ between the face and the root.
-    let steps = 2000;
-    let (a, b) = if external {
-        (root, radius)
-    } else {
-        (radius, root)
+    let (p, h, r) = (form.pitch, form.depth, form.root_radius);
+    let far = form.far_flank_deg.unwrap_or(form.flank_deg * 0.5);
+    let (near, far) = ((form.flank_deg - far).to_radians(), far.to_radians());
+    let (tan_near, tan_far) = (near.tan(), far.tan());
+    let flats = p - h * (tan_near + tan_far);
+    let touch = |a: f64| r * (PI / 4.0 - a / 2.0).tan();
+    let (touch_near, touch_far) = (touch(near), touch(far));
+    let floor = (p / 8.0).min(flats / 2.0).max(touch_near + touch_far);
+    // The groove's width `y` above its floor: between the flanks, less
+    // what each corner's arc fills. An arc's centre stands `r` above the
+    // floor, so it meets a flank leaning `a` `r (1 - sin a)` up, and below
+    // that the arc bounds the groove.
+    let width = |y: f64| {
+        let chord = (r * r - (r - y) * (r - y)).max(0.0).sqrt();
+        let left = if y < r * (1.0 - near.sin()) {
+            touch_near - chord
+        } else {
+            -y * tan_near
+        };
+        let right = if y < r * (1.0 - far.sin()) {
+            floor - touch_far + chord
+        } else {
+            floor + y * tan_far
+        };
+        right - left
     };
-    let dr = (b - a) / steps as f64;
+    // ∫ 2πρ · width dρ between the root and the face.
+    let steps = 4000;
+    let dy = h / steps as f64;
     let turned: f64 = (0..steps)
         .map(|i| {
-            let rho = a + (i as f64 + 0.5) * dr;
-            TAU * rho * 2.0 * (crest + (rho - root).abs() * tan) * dr
+            let y = (i as f64 + 0.5) * dy;
+            let rho = if external {
+                radius - h + y
+            } else {
+                radius + h - y
+            };
+            TAU * rho * width(y) * dy
         })
         .sum();
     turned * length / p
@@ -343,6 +371,115 @@ fn a_cosmetic_thread_runs_its_round_face_s_exact_length() {
     assert!(drawn < 7.0 - 1e-4, "the mesh's side reaches {drawn}");
 }
 
+/// A root radius whose arcs take the whole flat the flanks leave between
+/// turns fails on the thread's op, naming the radius; one that fits
+/// builds.
+#[test]
+fn a_root_radius_wider_than_the_flat_fails_naming_it() {
+    let shaft = primitive(PrimitiveKind::Cylinder {
+        radius: 3.0,
+        height: 2.0,
+        angle_deg: 360.0,
+    });
+    let side = FaceProbe {
+        point: [3.0, 0.0, 1.0],
+        normal: [1.0, 0.0, 0.0],
+        name: 0,
+    };
+    // The 60° flanks of a metric thread 1 mm apart leave 0.375 mm of
+    // flats; arcs of 0.6 mm reach 2 · 0.6 · tan 30° ≈ 0.69 mm.
+    let wide = FaceThread {
+        root_radius: 0.6,
+        ..metric(1.0)
+    };
+    let err = try_chain(&[shaft, thread(side, wide)]).unwrap_err();
+    assert_eq!(err.op_index, 1);
+    assert!(
+        err.message
+            .contains("a root radius of 0.600 mm takes the whole of the flat"),
+        "{}",
+        err.message
+    );
+}
+
+/// A cosmetic NPT thread on a taper shaft draws a helix whose radius
+/// follows the cone just off it, the cone's whole length, and the
+/// document calls it out by its size at the end it was picked nearer.
+#[test]
+fn a_cosmetic_thread_on_a_cone_follows_it_and_is_called_out() {
+    use super::common::{Features, registry, settle_as_host};
+    use core_document::Document;
+    // A 1:16 taper on the diameter, narrowing upward.
+    let (r1, h) = (6.8, 10.0);
+    let r2 = r1 - h / 32.0;
+    let registry = registry();
+    let mut doc = Document::new("t");
+    let body = doc.create_body(Some("Plug".into()));
+    doc.add_in(
+        body,
+        "Taper",
+        primitive_feature(
+            PrimitiveKind::Cone {
+                radius1: r1,
+                radius2: r2,
+                height: h,
+                angle_deg: 360.0,
+            },
+            [0.0; 3],
+        ),
+    );
+    let side = cone_side_at(r1, r2, h, 1.0, true);
+    let mut feature = thread_feature(r1 as f32, "M6", true);
+    if let wb_design::DesignFeature::Thread { face, thread, .. } = &mut feature {
+        face.point = side.point.map(|c| c as f32);
+        face.normal = side.normal.map(|c| c as f32);
+        *thread = Some(wb_design::ThreadSpec::new(
+            wb_design::ThreadStandard::Npt,
+            "1/4",
+        ));
+    }
+    let thread = doc.add_in(body, "Thread", feature);
+    settle_as_host(&registry, &mut doc);
+
+    let cone = |z: f64| r1 + (r2 - r1) * z / h;
+    let lines = registry
+        .feature_geometry(&doc, thread)
+        .expect("the thread draws");
+    assert!(
+        lines.mesh.positions.len() > 100,
+        "{} points",
+        lines.mesh.positions.len()
+    );
+    let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
+    for p in &lines.mesh.positions {
+        let p = p.map(f64::from);
+        let off = p[0].hypot(p[1]) - cone(p[2]);
+        // Drawn 1 % and 0.02 mm out, so the face does not hide it; the
+        // f32 points add a few micrometres.
+        let want = cone(p[2]) * 0.01 + 0.02;
+        assert!(
+            (off - want).abs() < 1e-4,
+            "at z = {}: {off} off the cone, not {want}",
+            p[2]
+        );
+        (low, high) = (low.min(p[2]), high.max(p[2]));
+    }
+    assert!(
+        low.abs() < 1e-4 && (high - h).abs() < 1e-4,
+        "runs {low} to {high}"
+    );
+
+    let callouts = doc.derived().cosmetic_threads();
+    assert_eq!(callouts.len(), 1, "{callouts:?}");
+    let callout = &callouts[0];
+    assert_eq!(callout.designation, "1/4 NPT");
+    assert!((callout.radius - r1).abs() < 1e-3, "{}", callout.radius);
+    assert!(
+        callout.mouth.iter().all(|c| c.abs() < 1e-3) && (callout.axis[2] - 1.0).abs() < 1e-6,
+        "at the wide end, into the taper: {callout:?}"
+    );
+}
+
 /// Threads cut along their whole length (many turns, long builds): run
 /// with the package's `heavy-tests` feature (`node scripts/test-budget.mjs --heavy`).
 #[cfg(feature = "heavy-tests")]
@@ -484,6 +621,100 @@ mod heavy {
         assert!(
             (removed - want).abs() < want * 0.02,
             "removed {removed}, the groove's {want}"
+        );
+    }
+
+    /// A Whitworth form (55°, 0.640327 P deep) rounds its root with one
+    /// arc of 0.137329 P tangent to both flanks, which widens the floor to
+    /// a sixth of a pitch: what the groove takes is the rounded section's
+    /// turned volume, well apart from the sharp floor's.
+    #[test]
+    fn a_rounded_root_takes_the_rounded_section() {
+        let (r, h) = (6.35, 4.0);
+        let pitch = 25.4 / 20.0;
+        let sharp = FaceThread {
+            pitch,
+            depth: 0.640_327 * pitch,
+            flank_deg: 55.0,
+            ..Default::default()
+        };
+        let form = FaceThread {
+            root_radius: 0.137_329 * pitch,
+            ..sharp
+        };
+        let built = chain(&[shaft(r, h), thread(side_at(r, 1.0, true), form)]);
+        assert!(is_sound(&built.brep_blob), "a closed solid");
+        let removed = PI * r * r * h - volume(&built.brep_blob);
+        let want = groove_volume(r, &form, true, h);
+        let flat = groove_volume(r, &sharp, true, h);
+        assert!(
+            (want - flat).abs() > want * 0.04,
+            "the two sections differ: {want} and {flat}"
+        );
+        assert!(
+            (removed - want).abs() < want * 0.01,
+            "removed {removed}, the rounded groove's {want}"
+        );
+    }
+
+    /// A BSP taper thread with its rounded root down a taper shaft: the
+    /// arcs follow the cone, and the groove's volume is the rounded
+    /// section's at the frustum's mean radius, within the taper's 2 %.
+    #[test]
+    fn a_rounded_root_tapers_with_a_cone() {
+        let (r1, h) = (10.5, 4.0);
+        let r2 = r1 - h / 32.0;
+        let pitch = 25.4 / 14.0;
+        let form = FaceThread {
+            pitch,
+            depth: 0.640_327 * pitch,
+            flank_deg: 55.0,
+            taper: ThreadTaper::Tapered,
+            root_radius: 0.137_329 * pitch,
+            ..Default::default()
+        };
+        let uncut = PI * h / 3.0 * (r1 * r1 + r1 * r2 + r2 * r2);
+        let built = chain(&[
+            frustum(r1, r2, h, BooleanOp::NewSolid),
+            thread(cone_side_at(r1, r2, h, 1.0, true), form),
+        ]);
+        assert!(is_sound(&built.brep_blob), "a closed solid");
+        let removed = uncut - volume(&built.brep_blob);
+        let want = groove_volume((r1 + r2) * 0.5, &form, true, h);
+        assert!(
+            (removed - want).abs() < want * 0.02,
+            "removed {removed}, the groove's {want}"
+        );
+    }
+
+    /// A buttress form, its flanks leaning 7° and 45° (52° between them),
+    /// 0.6 P deep: the groove takes its lopsided section's turned volume,
+    /// apart from a symmetric 52° groove's of the same depth.
+    #[test]
+    fn a_buttress_form_leans_its_far_flank() {
+        let (r, h, pitch) = (5.0, 4.0, 1.5);
+        let symmetric = FaceThread {
+            pitch,
+            depth: 0.6 * pitch,
+            flank_deg: 52.0,
+            ..Default::default()
+        };
+        let form = FaceThread {
+            far_flank_deg: Some(45.0),
+            ..symmetric
+        };
+        let built = chain(&[shaft(r, h), thread(side_at(r, 1.0, true), form)]);
+        assert!(is_sound(&built.brep_blob), "a closed solid");
+        let removed = PI * r * r * h - volume(&built.brep_blob);
+        let want = groove_volume(r, &form, true, h);
+        let even = groove_volume(r, &symmetric, true, h);
+        assert!(
+            (want - even).abs() > want * 0.04,
+            "the two sections differ: {want} and {even}"
+        );
+        assert!(
+            (removed - want).abs() < want * 0.01,
+            "removed {removed}, the buttress groove's {want}"
         );
     }
 
