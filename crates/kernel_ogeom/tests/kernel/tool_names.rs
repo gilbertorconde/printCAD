@@ -474,8 +474,7 @@ fn cases() -> Vec<(&'static str, Vec<SolidOp>)> {
 }
 
 /// A sketch projected onto the block's top or wrapped round a cylinder's
-/// side, raised or sunk, its faces named by where they lie (as files
-/// that do not say expect) or from the kernel's record.
+/// side, raised or sunk.
 fn projections() -> Vec<(&'static str, Vec<SolidOp>)> {
     let named = |segments: Vec<ProfileSegment>, name: &[u8]| ProfileWire {
         names: (0..segments.len() as u8)
@@ -507,7 +506,7 @@ fn projections() -> Vec<(&'static str, Vec<SolidOp>)> {
             ring(2.0, b"inner"),
         ],
     };
-    let project = |mode, history_names| {
+    let project = |mode| {
         on_block(SolidOp::Project {
             profile: label.clone(),
             faces: vec![FaceProbe {
@@ -517,10 +516,9 @@ fn projections() -> Vec<(&'static str, Vec<SolidOp>)> {
             }],
             mode,
             height: 1.0,
-            history_names,
         })
     };
-    let wrap = |mode, history_names| {
+    let wrap = |mode| {
         let mut ops = new_solid(profile(vec![circle([0.0, 0.0], 10.0)]), blind(20.0));
         ops.push(SolidOp::Wrap {
             profile: Profile {
@@ -539,26 +537,15 @@ fn projections() -> Vec<(&'static str, Vec<SolidOp>)> {
             }],
             mode,
             height: 1.0,
-            history_names,
         });
         ops
     };
     use ProjectMode::{Deboss, Emboss};
     vec![
-        ("label raised, named where it lies", project(Emboss, false)),
-        ("label sunk, named where it lies", project(Deboss, false)),
-        ("label raised", project(Emboss, true)),
-        ("label sunk", project(Deboss, true)),
-        (
-            "label wrapped and raised, named where it lies",
-            wrap(Emboss, false),
-        ),
-        (
-            "label wrapped and sunk, named where it lies",
-            wrap(Deboss, false),
-        ),
-        ("label wrapped and raised", wrap(Emboss, true)),
-        ("label wrapped and sunk", wrap(Deboss, true)),
+        ("label raised", project(Emboss)),
+        ("label sunk", project(Deboss)),
+        ("label wrapped and raised", wrap(Emboss)),
+        ("label wrapped and sunk", wrap(Deboss)),
     ]
 }
 

@@ -24,16 +24,15 @@ use crate::naming::{self, NameMap, Slab};
 use crate::profile::{self, BuiltWire};
 
 /// What a projection made: the solid, and the names of the slabs it
-/// raised or sank, when they are named from the kernel's record.
+/// raised or sank, none for a split.
 pub struct Projected {
     pub shape: Shape,
     pub slabs: Option<NameMap>,
 }
 
-/// `sketch` carried onto `faces` of `base` as `mode` says. With `named`,
-/// the feature's tag, the slabs' faces are named from the kernel's record
-/// of how they were built ([`naming::slab_names`]); without, the chain
-/// names them by where they lie.
+/// `sketch` carried onto `faces` of `base` as `mode` says, by the feature
+/// tagged `tag`: the slabs' faces are named from the kernel's record of
+/// how they were built ([`naming::slab_names`]).
 #[expect(clippy::too_many_arguments, reason = "the op's fields and its naming")]
 pub fn apply(
     model: &mut Model,
@@ -43,7 +42,7 @@ pub fn apply(
     mode: ProjectMode,
     height: f64,
     wrap: bool,
-    named: Option<TopoName>,
+    tag: TopoName,
 ) -> Result<Projected, String> {
     if faces.is_empty() {
         return Err("pick the faces to project the sketch onto".into());
@@ -142,9 +141,7 @@ pub fn apply(
             continue;
         }
         naming::record(&split.built.history);
-        if named.is_some() {
-            splits.push(split.built.history.clone());
-        }
+        splits.push(split.built.history.clone());
         let mut carried: Vec<(Shape, bool)> = pieces
             .iter()
             .flat_map(|(p, covered)| {
@@ -199,7 +196,7 @@ pub fn apply(
     // where each stands on a flat piece clear of the solid's other faces.
     let slabs = covered
         .iter()
-        .map(|piece| slab(model, piece, height, raise, named.is_some()))
+        .map(|piece| slab(model, piece, height, raise))
         .collect::<Result<Vec<_>, _>>()?;
     let solids: Vec<Shape> = slabs.iter().map(|s| s.solid.clone()).collect();
     let tool = match solids.as_slice() {
@@ -208,40 +205,25 @@ pub fn apply(
             .add_compound(&solids)
             .map_err(|e| format!("gathering the slabs failed: {e}"))?,
     };
-    let names = named
-        .map(|tag| naming::slab_names(model, &tool, tag, sketch, &segment_of, &splits, &slabs));
+    let names = naming::slab_names(model, &tool, tag, sketch, &segment_of, &splits, &slabs);
     Ok(Projected {
         shape: super::seated_once(model, &shape, &tool, kind)?,
-        slabs: names,
+        slabs: Some(names),
     })
 }
 
 /// `piece` thickened by `height` out of the solid (`raise`) or into it:
 /// a face of the solid faces out of it, and the kernel thickens a face
-/// the way it faces. With `keep`, the slab holds the kernel's records of
-/// the copy and the thickening, for [`naming::slab_names`]; without, the
-/// thickening's record goes to the chain.
-fn slab(
-    model: &mut Model,
-    piece: &Shape,
-    height: f64,
-    raise: bool,
-    keep: bool,
-) -> Result<Slab, String> {
+/// the way it faces. The slab holds the kernel's records of the copy and
+/// the thickening, for [`naming::slab_names`].
+fn slab(model: &mut Model, piece: &Shape, height: f64, raise: bool) -> Result<Slab, String> {
     let copy = copied(model, piece).map_err(|e| format!("copying a region failed: {e}"))?;
     let thickness = if raise { height } else { -height };
     let built = make_thick_sheet(model, &copy.shape, thickness, false, tol())
         .map_err(|e| format!("thickening a region failed: {e}"))?;
-    if !keep {
-        naming::record(&built.history);
-    }
     Ok(Slab {
         solid: built.shape,
         piece: piece.clone(),
-        histories: if keep {
-            vec![copy.history, built.history]
-        } else {
-            Vec::new()
-        },
+        histories: vec![copy.history, built.history],
     })
 }
