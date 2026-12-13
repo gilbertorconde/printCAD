@@ -12,7 +12,15 @@
   has one (prisms, tapered prisms, revolutions, lofts, pipes) and
   by the segment's middle lying on the wall where it does not (helices,
   whose walls one segment makes turn after turn, spline segments); a
-  loft's walls take the first section's names, as do a pipe's through
+  tool sweeping a face of the solid (padded, turned, a loft's or a
+  pipe's face section) names each wall after the face across the edge
+  it was swept from (`naming::record_face`), a loft to or from a point
+  after its first other section; a sheet extruded or revolved from
+  curves names each face after its sketch segment or after the faces
+  either side of its picked edge (`naming::record_curve`,
+  `Walls::Sheet`), a lofted or swept sheet afresh (ogeom-rs#1778); a
+  rib's web, a borrowed face's tool and an absorbed shape are named
+  afresh; a loft's walls take the first section's names, as do a pipe's through
   further sections (a wall per side where every section has as many
   sides and the strips hold the tolerance, else one wall round the loop
   bearing every side's name; down a line into a tangent arc, an arc into
@@ -29,20 +37,21 @@
   an extended corner whose angle changes is built of other pieces,
   renumbering those after it), and their ends are the faces the kernel
   marks `SWEEP_BOTTOM` and `SWEEP_TOP`; other tools' ends after
-  where they stand; the regions a Project or Text raises or sinks, where
-  the feature has `history_names` (every one made, none read from a file
-  that does not say), from the kernel's records of the split, the copy
-  and the thickening (`naming::slab_names`): each wall after the sketch
+  where they stand; the regions a Project or Text raises or sinks from
+  the kernel's records of the split, the copy and the thickening
+  (`naming::slab_names`): each wall after the sketch
   segment the split laid its edge along (numbered as a pipe's pieces
   where a segment has several), each top or floor the child `cap` of its
-  walls' least name; without it, by where they lie, as the files that
-  hold them expect; other new faces by surface kind and facing; a face a
+  walls' least name; other new faces by surface kind and facing; a face a
   later op splits, trims or merges after the faces the kernel's history
   says it came from (every `Built.history` an op's kernel calls return
   is recorded, `naming::record`, and followed back), a face generated
   from an edge (a fillet's round) after that edge's two faces, and where
-  the history says nothing after the faces it lies on or covers; the
-  faces an op left alone recognised by a `Print`), each op under its
+  the history says nothing (a fillet's corner patch, a thickness's
+  rims) after the faces it lies on, a face so named also after those it
+  covers when the op has no history at all; the faces an op left alone
+  recognised by a `Print`; `NameMap::carry` logs how many took each way
+  under `printcad.chain`), each op under its
   feature's name (`ChainRequest::tags`, the worker's tags). The
   mesh carries `face_names` (each face's least name), `face_other_names`
   (the rest, which `doc.faces` / `doc.edges` list as `also`) and

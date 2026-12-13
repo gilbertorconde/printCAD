@@ -27,7 +27,6 @@ pub(super) fn project_editor(
             mode,
             height,
             wrap,
-            history_names: _,
         } => {
             changed |= face_list_editor(f, ctx, faces, "Faces to project onto:");
             changed |= pick(
@@ -70,7 +69,6 @@ pub(super) fn project_editor(
             along,
             full_turn,
             radius,
-            history_names: _,
         } => {
             if let Some(bench_api::PanelEvent::Text { value, .. }) = f.entry(
                 "Text",

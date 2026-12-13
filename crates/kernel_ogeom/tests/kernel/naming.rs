@@ -595,9 +595,8 @@ fn a_pick_that_lost_one_of_its_faces_is_warned_of() {
 }
 
 /// The block `height` tall with the square of side 8 at (4, 4), its sides
-/// named 1 to 4, on a plane over it, raised 2 mm out of the top; its
-/// faces named from the kernel's record as `history_names` says.
-fn labelled_block(height: f64, history_names: bool) -> Vec<SolidOp> {
+/// named 1 to 4, on a plane over it, raised 2 mm out of the top.
+fn labelled_block(height: f64) -> Vec<SolidOp> {
     vec![
         block(height),
         SolidOp::Project {
@@ -612,7 +611,6 @@ fn labelled_block(height: f64, history_names: bool) -> Vec<SolidOp> {
             }],
             mode: kernel_api::ProjectMode::Emboss,
             height: 2.0,
-            history_names,
         },
     ]
 }
@@ -638,7 +636,7 @@ fn label_names(mesh: &kernel_api::TriMesh, height: f64) -> ([TopoName; 4], TopoN
 /// same on every build and when the block it stands on changes.
 #[test]
 fn a_raised_region_is_named_after_its_sketch() {
-    let built = build(&labelled_block(10.0, true), &[]);
+    let built = build(&labelled_block(10.0), &[]);
     let (walls, top) = label_names(&built.mesh, 10.0);
     let want: Vec<TopoName> = (1..=4u8)
         .map(|i| naming::child(TAGS[1], &naming::name_of(&[i]).to_le_bytes()))
@@ -646,23 +644,18 @@ fn a_raised_region_is_named_after_its_sketch() {
     assert_eq!(walls.to_vec(), want, "each wall after its side");
     let least = *want.iter().min().unwrap();
     assert_eq!(top, naming::child(least, b"cap"));
-    let again = build(&labelled_block(10.0, true), &[]);
+    let again = build(&labelled_block(10.0), &[]);
     assert_eq!(again.mesh.face_names, built.mesh.face_names);
-    let taller = build(&labelled_block(25.0, true), &[]);
+    let taller = build(&labelled_block(25.0), &[]);
     assert_eq!(label_names(&taller.mesh, 25.0), (walls, top));
 }
 
-/// A projection read from a file that does not say how its faces are
-/// named names them by where they lie, as the release that wrote it
-/// did: a pick of its top kept by that release finds the top by its
-/// name, unwarned, when the block grows. The names differ from those
-/// the kernel's record gives.
+/// A pick of a raised region's top finds the top by its name, unwarned,
+/// when the block it stands on grows.
 #[test]
-fn a_pick_on_a_region_named_by_where_it_lies_finds_it_by_name() {
-    let picked = build(&labelled_block(10.0, false), &[]);
+fn a_pick_on_a_raised_region_finds_it_by_name() {
+    let picked = build(&labelled_block(10.0), &[]);
     let (_, top) = label_names(&picked.mesh, 10.0);
-    let (_, recorded) = label_names(&build(&labelled_block(10.0, true), &[]).mesh, 10.0);
-    assert_ne!(top, recorded);
     // Asked at the block's corner, where a pick found by position alone
     // would take the block's top.
     let probe = ChainProbe {
@@ -673,7 +666,7 @@ fn a_pick_on_a_region_named_by_where_it_lies_finds_it_by_name() {
             name: top,
         },
     };
-    let grown = build(&labelled_block(25.0, false), &[probe]);
+    let grown = build(&labelled_block(25.0), &[probe]);
     let Ok(ProbeAnswer::Face { point, .. }) = &grown.probes[0] else {
         panic!("{:?}", grown.probes[0]);
     };

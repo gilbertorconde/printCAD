@@ -424,40 +424,6 @@ pipe along a block's edges: 200 0 60 022a157393cbbf77
 pipe along a block's edges: 203 150 -3 23ce5d4051236069
 pipe along a block's edges: 210 -5 20 7dd73b8b15d3eebd
 pipe along a block's edges: 220 -10 0 d946d1bff855fc0b
-label raised, named where it lies: -200 0 50 cdeeecd7da37e67d
-label raised, named where it lies: -160 0 105 92f93050afd999ca
-label raised, named where it lies: -140 80 105 86f561b2be5922b5
-label raised, named where it lies: -126 -16 110 efd372e331e81f62
-label raised, named where it lies: -120 20 105 c7740e13380b6e75
-label raised, named where it lies: -110 -80 105 7c57f31feb7a136a
-label raised, named where it lies: -90 -40 105 80e518bd1b38715a
-label raised, named where it lies: -60 -60 105 b0c45514f9636968
-label raised, named where it lies: 0 -150 50 37f2acbe1d1ecfa0
-label raised, named where it lies: 0 0 0 d2ff6496fab0eb65
-label raised, named where it lies: 0 150 50 26e5a14a09626fb1
-label raised, named where it lies: 5 1 100 017999c66530b3fc
-label raised, named where it lies: 80 0 100 017999c66530b3fc
-label raised, named where it lies: 80 0 105 bd27cca17f1a1160
-label raised, named where it lies: 80 0 105 c5076dd081743850
-label raised, named where it lies: 80 0 110 d257730cc49f77af
-label raised, named where it lies: 200 0 50 022a157393cbbf77
-label sunk, named where it lies: -200 0 50 cdeeecd7da37e67d
-label sunk, named where it lies: -160 0 95 c7740e13380b6e75
-label sunk, named where it lies: -140 80 95 7c57f31feb7a136a
-label sunk, named where it lies: -126 -16 90 efd372e331e81f62
-label sunk, named where it lies: -120 20 95 92f93050afd999ca
-label sunk, named where it lies: -110 -80 95 86f561b2be5922b5
-label sunk, named where it lies: -90 -40 95 3bddc2964743ac29
-label sunk, named where it lies: -60 -60 95 a1df5c985dbb05aa
-label sunk, named where it lies: 0 -150 50 37f2acbe1d1ecfa0
-label sunk, named where it lies: 0 0 0 d2ff6496fab0eb65
-label sunk, named where it lies: 0 150 50 26e5a14a09626fb1
-label sunk, named where it lies: 5 1 100 017999c66530b3fc
-label sunk, named where it lies: 80 0 90 d257730cc49f77af
-label sunk, named where it lies: 80 0 95 bd27cca17f1a1160
-label sunk, named where it lies: 80 0 95 c5076dd081743850
-label sunk, named where it lies: 80 0 100 017999c66530b3fc
-label sunk, named where it lies: 200 0 50 022a157393cbbf77
 label raised: -200 0 50 cdeeecd7da37e67d
 label raised: -160 0 105 c6146ffa3b8449c6
 label raised: -140 80 105 62889008de9be483
@@ -492,22 +458,6 @@ label sunk: 80 0 95 32c92bee1bdc2cb6
 label sunk: 80 0 95 7b2e194822f671a0
 label sunk: 80 0 100 017999c66530b3fc
 label sunk: 200 0 50 022a157393cbbf77
-label wrapped and raised, named where it lies: -59 -87 100 c57adc4cf57f1003
-label wrapped and raised, named where it lies: 0 -103 100 f890134ee91f9c90
-label wrapped and raised, named where it lies: 0 -99 80 5b70949a05f1c40a
-label wrapped and raised, named where it lies: 0 -99 120 06f8dcd0d3c215f5
-label wrapped and raised, named where it lies: 0 0 0 d2ff6496fab0eb65
-label wrapped and raised, named where it lies: 0 0 200 017999c66530b3fc
-label wrapped and raised, named where it lies: 0 4 100 95f36565a15afb6b
-label wrapped and raised, named where it lies: 59 -87 100 4606f7db3dc3935a
-label wrapped and sunk, named where it lies: -54 -78 100 c799c83a58b8d38d
-label wrapped and sunk, named where it lies: 0 -89 80 06f8dcd0d3c215f5
-label wrapped and sunk, named where it lies: 0 -89 120 5b70949a05f1c40a
-label wrapped and sunk, named where it lies: 0 -85 100 4c51043ffb8b6a04
-label wrapped and sunk, named where it lies: 0 0 0 d2ff6496fab0eb65
-label wrapped and sunk, named where it lies: 0 0 200 017999c66530b3fc
-label wrapped and sunk, named where it lies: 0 4 100 95f36565a15afb6b
-label wrapped and sunk, named where it lies: 54 -78 100 392cb273dfea6bc4
 label wrapped and raised: -59 -87 100 474c898fe283dc41
 label wrapped and raised: 0 -103 100 dfae84846239ab60
 label wrapped and raised: 0 -99 80 8122f8bd82800a9c
@@ -524,3 +474,67 @@ label wrapped and sunk: 0 0 0 d2ff6496fab0eb65
 label wrapped and sunk: 0 0 200 017999c66530b3fc
 label wrapped and sunk: 0 4 100 95f36565a15afb6b
 label wrapped and sunk: 54 -78 100 d946d1bff855fc0b
+pad of the block's top: -200 0 50 cdeeecd7da37e67d
+pad of the block's top: -200 0 125 c791f2bf590884b3
+pad of the block's top: 0 -150 50 37f2acbe1d1ecfa0
+pad of the block's top: 0 -150 125 366e451c853adcca
+pad of the block's top: 0 0 0 d2ff6496fab0eb65
+pad of the block's top: 0 0 150 2bace47b392a3758
+pad of the block's top: 0 150 50 26e5a14a09626fb1
+pad of the block's top: 0 150 125 cba048c4f10f16e0
+pad of the block's top: 200 0 50 022a157393cbbf77
+pad of the block's top: 200 0 125 73766e73de500483
+block's top turned about a line beside it: -200 0 50 cdeeecd7da37e67d
+block's top turned about a line beside it: -36 0 386 c791f2bf590884b3
+block's top turned about a line beside it: 0 -150 50 37f2acbe1d1ecfa0
+block's top turned about a line beside it: 0 0 0 d2ff6496fab0eb65
+block's top turned about a line beside it: 0 150 50 26e5a14a09626fb1
+block's top turned about a line beside it: 57 -150 293 366e451c853adcca
+block's top turned about a line beside it: 57 150 293 cba048c4f10f16e0
+block's top turned about a line beside it: 200 0 50 022a157393cbbf77
+block's top turned about a line beside it: 218 0 132 73766e73de500483
+block's top turned about a line beside it: 250 0 350 db83a3c218a99662
+loft from the block's top: -200 0 50 cdeeecd7da37e67d
+loft from the block's top: -138 0 142 c791f2bf590884b3
+loft from the block's top: 0 -150 50 37f2acbe1d1ecfa0
+loft from the block's top: 0 -110 140 366e451c853adcca
+loft from the block's top: 0 0 0 d2ff6496fab0eb65
+loft from the block's top: 0 0 200 2bace47b392a3758
+loft from the block's top: 0 110 140 cba048c4f10f16e0
+loft from the block's top: 0 150 50 26e5a14a09626fb1
+loft from the block's top: 138 0 142 73766e73de500483
+loft from the block's top: 200 0 50 022a157393cbbf77
+loft to a point: -67 0 50 cdeeecd7da37e67d
+loft to a point: 0 -67 50 37f2acbe1d1ecfa0
+loft to a point: 0 0 0 d2ff6496fab0eb65
+loft to a point: 0 67 50 26e5a14a09626fb1
+loft to a point: 67 0 50 022a157393cbbf77
+loft from a point: -67 0 -50 cdeeecd7da37e67d
+loft from a point: 0 -67 -50 37f2acbe1d1ecfa0
+loft from a point: 0 0 0 d2ff6496fab0eb65
+loft from a point: 0 67 -50 26e5a14a09626fb1
+loft from a point: 67 0 -50 022a157393cbbf77
+closed loft: 16 0 0 022a157393cbbf77
+pipe of the block's top: -200 0 50 cdeeecd7da37e67d
+pipe of the block's top: -200 0 200 c791f2bf590884b3
+pipe of the block's top: 0 -150 50 37f2acbe1d1ecfa0
+pipe of the block's top: 0 -150 200 366e451c853adcca
+pipe of the block's top: 0 0 0 d2ff6496fab0eb65
+pipe of the block's top: 0 0 300 2bace47b392a3758
+pipe of the block's top: 0 150 50 26e5a14a09626fb1
+pipe of the block's top: 0 150 200 cba048c4f10f16e0
+pipe of the block's top: 200 0 50 022a157393cbbf77
+pipe of the block's top: 200 0 200 73766e73de500483
+sheet extruded from a sketch's chain: -50 25 50 37f2acbe1d1ecfa0
+sheet extruded from a sketch's chain: 50 25 50 022a157393cbbf77
+sheet extruded from a sketch's chain: 125 40 50 26e5a14a09626fb1
+sheet revolved from a sketch's chain: -52 88 -112 37f2acbe1d1ecfa0
+sheet revolved from a sketch's chain: 52 88 -112 022a157393cbbf77
+sheet revolved from a sketch's chain: 123 96 -104 26e5a14a09626fb1
+sheet extruded from the block's edge: -200 0 50 cdeeecd7da37e67d
+sheet extruded from the block's edge: 0 -200 100 77e2b24e4329f059
+sheet extruded from the block's edge: 0 -150 50 37f2acbe1d1ecfa0
+sheet extruded from the block's edge: 0 0 0 d2ff6496fab0eb65
+sheet extruded from the block's edge: 0 0 100 017999c66530b3fc
+sheet extruded from the block's edge: 0 150 50 26e5a14a09626fb1
+sheet extruded from the block's edge: 200 0 50 022a157393cbbf77

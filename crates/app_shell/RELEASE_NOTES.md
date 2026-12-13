@@ -4,6 +4,11 @@ Each release is a `## <version>` heading, its topics `### <topic>`, and one
 bullet per change. The start page's What's new shows these, the running
 version first.
 
+## Unreleased
+
+### Design
+- Faces of sweeps, lofts through faces and surfaces now take their names from how they were built, so picks on them in older files may need picking again.
+
 ## 0.23.0
 
 ### Design

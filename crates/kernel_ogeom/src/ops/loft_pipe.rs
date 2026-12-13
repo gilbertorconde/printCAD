@@ -95,14 +95,13 @@ pub fn loft_through_tool(
     ruled: bool,
     closed: bool,
 ) -> Result<Shape, String> {
-    let built = through_sections(model, base, sections, closed, false)?;
+    let built = through_sections(model, base, sections, closed)?;
     loft_sections(model, built, Skin::Plain { ruled, closed })
 }
 
 /// A smooth, open loft through sections as [`loft_through_tool`] takes
 /// them, leaving its first section as `start` says and arriving at its
-/// last as `end` says. Sections that are all profiles keep the first one's
-/// edges for the walls' names, as [`loft_tool`] does.
+/// last as `end` says.
 pub fn loft_with_ends_tool(
     model: &mut Model,
     base: Option<&Shape>,
@@ -110,10 +109,7 @@ pub fn loft_with_ends_tool(
     start: LoftEnd,
     end: LoftEnd,
 ) -> Result<Shape, String> {
-    let keep = sections
-        .iter()
-        .all(|s| matches!(s, LoftSection::Profile(_)));
-    let built = through_sections(model, base, sections, false, keep)?;
+    let built = through_sections(model, base, sections, false)?;
     let mut start = kernel_end(start, "start")?;
     let mut end = kernel_end(end, "end")?;
     // A first point goes last: the conditions go round with it, a
@@ -161,23 +157,24 @@ pub(crate) fn kernel_end(end: LoftEnd, which: &str) -> Result<ogeom::offset::Lof
 
 /// The sections of a loft through profiles, flat faces of `base` and
 /// points, each winding as the one before it, a first point put last;
-/// with `keep`, the first section's edges kept for the walls' names.
+/// the edges of the first that is not a point kept for the walls' names
+/// (`naming::record_profile`, `naming::record_face`).
 fn through_sections(
     model: &mut Model,
     base: Option<&Shape>,
     sections: &[LoftSection],
     closed: bool,
-    keep: bool,
 ) -> Result<Vec<Section>, String> {
     if sections.len() < 2 {
         return Err("loft needs at least two sections".into());
     }
     let last = sections.len() - 1;
+    let named = naming_section(sections);
     let mut built = Vec::with_capacity(sections.len());
     for (i, section) in sections.iter().enumerate() {
         built.push(match section {
             LoftSection::Profile(p) => {
-                single_region_kept(model, p, "a loft section", keep && i == 0)?
+                single_region_kept(model, p, "a loft section", named == Some(i))?
             }
             LoftSection::Face(probe) => face_section(model, base, probe)?,
             LoftSection::Point(p) => {
@@ -203,6 +200,14 @@ fn through_sections(
         built.reverse();
     }
     Ok(built)
+}
+
+/// The section of a loft through `sections` its walls are named after:
+/// the first that is not a point.
+pub(crate) fn naming_section(sections: &[LoftSection]) -> Option<usize> {
+    sections
+        .iter()
+        .position(|s| !matches!(s, LoftSection::Point(_)))
 }
 
 /// Reverse each section that winds against the one before it, so every
@@ -250,13 +255,14 @@ fn face_section(
     wires.sort_by(|a, b| b.0.total_cmp(&a.0));
     let mut wires = wires.into_iter().map(|(_, w)| w);
     let outer = wires.next().ok_or("the section's face has no boundary")?;
-    let (_, normal) =
+    let (at, normal) =
         super::sweep::face_plane(model, &face).ok_or("the section's face is not flat")?;
     let outward = if face.orientation() == ogeom::topo::Orientation::Reversed {
         normal.reversed()
     } else {
         normal
     };
+    crate::naming::record_face(model, &face, &face, at, outward.vector());
     Ok(Section {
         outer,
         holes: wires.collect(),
@@ -405,11 +411,12 @@ pub fn pipe_through_tool(
             let base = base.ok_or("a face as the profile needs a solid to take it from")?;
             let found = super::sweep::face_by_name(model, base, probe.name, point(probe.point))?
                 .ok_or("no face of the solid lies where the profile's face was picked")?;
-            let (_, normal) =
+            let (at, normal) =
                 super::sweep::face_plane(model, &found).ok_or("the profile's face is not flat")?;
             let copy = ogeom::algo::copied(model, &found)
                 .map_err(|e| format!("copying the profile's face failed: {e}"))?
                 .shape;
+            crate::naming::record_face(model, &found, &copy, at, normal.vector());
             (
                 profile::BuiltProfile {
                     faces: vec![copy],

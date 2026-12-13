@@ -417,8 +417,9 @@ impl NameMap {
 
     /// The faces of `result`, each named after every face of `sources` it
     /// came from: as the kernel's `histories` of the op say, else as a
-    /// face it looks just like or lies on; faces that came from none are
-    /// named afresh under `fresh`.
+    /// face it looks just like or lies on, a face named by where it lies
+    /// also after those it covers when the histories name no face; faces
+    /// that came from none are named afresh under `fresh`.
     pub fn carry(
         model: &Model,
         result: &Shape,
@@ -464,8 +465,12 @@ impl NameMap {
         let prints: OnceCell<HashMap<Print, (&NamedFace, usize)>> = OnceCell::new();
         let mut by_history = false;
         // How many faces each way named, for the chain's log.
-        let mut counts = [0usize; 3];
+        let mut counts = Counts::default();
+        // The faces named by where they lie, the only ones a merge's cover
+        // may add to.
+        let mut lying: HashSet<SameKey> = HashSet::new();
         let map = Self::assign_reusing(model, result, fresh, sources, |f| {
+            counts.asked += 1;
             // What the kernel says the face came from, first.
             if !histories.is_empty() {
                 let came_from = ancestors(&f.face, &histories);
@@ -481,7 +486,7 @@ impl NameMap {
                 }
                 if !names.is_empty() {
                     by_history = true;
-                    counts[0] += 1;
+                    counts.history += 1;
                     names.sort_unstable();
                     names.dedup();
                     return names;
@@ -499,14 +504,15 @@ impl NameMap {
                 prints
             });
             if let Some(&(g, 1)) = prints.get(f.print(model)) {
-                counts[1] += 1;
+                counts.print += 1;
                 let names = g.names.clone();
                 *f = g.as_face(f.face.clone());
                 return names;
             }
             // Else where it lies: a piece lies on the face it was cut from.
-            counts[2] += 1;
+            lying.insert(SameKey(f.face.clone()));
             let Some((p, _)) = f.drawing(model).sample else {
+                counts.unplaced += 1;
                 return Vec::new();
             };
             let chord = f.drawing(model).chord;
@@ -516,20 +522,31 @@ impl NameMap {
                     names.extend(&g.names);
                 }
             }
+            if names.is_empty() {
+                counts.unplaced += 1;
+            } else {
+                counts.lying += 1;
+            }
             names
         });
+        // Without the kernel's word, a face named by where it lies and
+        // merged from others covers them.
+        let covering = !by_history && !lying.is_empty();
         tracing::debug!(
             target: "printcad.chain",
-            "faces named by history {}, by print {}, by where they lie {}",
-            counts[0],
-            counts[1],
-            counts[2]
+            "faces {}: kept {}, by history {}, by print {}, by where they lie {}, afresh {}{}",
+            map.faces.len(),
+            map.faces.len() - counts.asked,
+            counts.history,
+            counts.print,
+            counts.lying,
+            counts.unplaced,
+            if covering { ", with what they cover" } else { "" }
         );
-        // Without the kernel's word, a face that merged others covers them.
-        if by_history {
-            map
+        if covering {
+            map.with_covered(model, sources, &lying)
         } else {
-            map.with_covered(model, sources)
+            map
         }
     }
 
@@ -539,7 +556,14 @@ impl NameMap {
     /// where it lies on their shared rim): a face's drawing reaches past
     /// its rim by its chord, which on a wide flat face takes in the inside
     /// of a narrow face beside it.
-    fn with_covered(mut self, model: &Model, sources: &[&NameMap]) -> Self {
+    /// Only the faces in `lying` take names this way; every face counts
+    /// toward which lies nearest.
+    fn with_covered(
+        mut self,
+        model: &Model,
+        sources: &[&NameMap],
+        lying: &HashSet<SameKey>,
+    ) -> Self {
         // How far each source face's inside lies from the faces that hold
         // it, and from the nearest of them.
         let mut near: Vec<Vec<((usize, usize), f64)>> = vec![Vec::new(); self.faces.len()];
@@ -568,6 +592,9 @@ impl NameMap {
             }
         }
         for (f, near) in self.faces.iter_mut().zip(near) {
+            if !lying.contains(&SameKey(f.face.clone())) {
+                continue;
+            }
             for ((si, gi), d) in near {
                 if d <= least[&(si, gi)] + SLACK {
                     f.names.extend(&sources[si].faces[gi].names);
@@ -651,6 +678,16 @@ impl NameMap {
 
 /// How faces whose kind of surface and facing are alike are put in order
 /// to be told apart.
+/// How [`NameMap::carry`] named the faces it was asked to name.
+#[derive(Default)]
+struct Counts {
+    asked: usize,
+    history: usize,
+    print: usize,
+    lying: usize,
+    unplaced: usize,
+}
+
 #[derive(Clone, Copy)]
 enum Rank {
     /// By where they lie.
@@ -713,10 +750,34 @@ pub(crate) enum Walls {
     /// with the one before (see `pieces_in_order`), whatever order the
     /// kernel built them in.
     Runs,
+    /// A sheet's faces, swept from curves: each piece the record traces
+    /// to a curve's segment named as [`Walls::Along`] names it, the rest
+    /// afresh. A sheet has no ends.
+    Sheet,
 }
 
-/// The names of a feature's tool, which sweeps `profile`: each wall after
-/// the profile segment it was swept from, as the kernel's record of the
+/// What a feature's tool sweeps, as its faces are named after it: a
+/// point of its plane, the plane's normal, and the name of every segment
+/// wire by wire with a point on it (none for a spline).
+pub(crate) struct Swept {
+    origin: Point,
+    normal: Vector,
+    segments: Vec<Vec<(TopoName, Option<Point>)>>,
+}
+
+impl Swept {
+    /// A sketch's profile: its segments by the names the sketch gives them.
+    pub fn of(profile: &Profile) -> Self {
+        Self {
+            origin: point(profile.plane.origin),
+            normal: vector(profile.plane.normal),
+            segments: profile_segments(profile),
+        }
+    }
+}
+
+/// The names of a feature's tool, which sweeps `swept`: each wall after
+/// the segment it was swept from, as the kernel's record of the
 /// tool's build says (`built`), the ends (flat faces square to the
 /// profile's normal) after where they stand along it, the rest afresh
 /// (faces alike told apart by the order the kernel built them in).
@@ -727,13 +788,12 @@ pub(crate) fn tool_names(
     model: &Model,
     tool: &Shape,
     feature: TopoName,
-    profile: &Profile,
+    swept: &Swept,
     built: &ToolRecord,
     walls: Walls,
 ) -> NameMap {
-    let origin = point(profile.plane.origin);
-    let normal = vector(profile.plane.normal);
-    let segments = profile_segments(profile);
+    let (origin, normal) = (swept.origin, swept.normal);
+    let segments = &swept.segments;
     let by_edge: HashMap<SameKey, (usize, usize)> = built
         .edges
         .iter()
@@ -766,6 +826,11 @@ pub(crate) fn tool_names(
     };
     let faces = explore_unique(model, tool, ShapeType::Face).unwrap_or_default();
     let traced: Vec<Vec<(usize, usize)>> = faces.iter().map(swept_of).collect();
+    // A sheet whose record traces no face to its curves is named afresh,
+    // by where its faces lie, as a tool without a record is.
+    if walls == Walls::Sheet && traced.iter().all(Vec::is_empty) {
+        return NameMap::assign(model, tool, feature, |_| Vec::new());
+    }
     // A segment the record traces to several faces (a helix's wall, turn
     // after turn) names none of them by the record: the one holding the
     // segment's middle takes its name below, the rest are named afresh.
@@ -812,8 +877,10 @@ pub(crate) fn tool_names(
             })
     };
     let name_face = |f: &mut NamedFace, swept: &[(usize, usize)], piece: &[u32]| {
-        if matches!(walls, Walls::Along | Walls::Runs) {
-            if let Some(end) = sweep_end(&f.face) {
+        if matches!(walls, Walls::Along | Walls::Runs | Walls::Sheet) {
+            if walls != Walls::Sheet
+                && let Some(end) = sweep_end(&f.face)
+            {
                 return vec![naming::child(feature, end)];
             }
             let named: Vec<TopoName> = swept
@@ -825,7 +892,7 @@ pub(crate) fn tool_names(
                     k => naming::child(wall(name), &k.to_le_bytes()),
                 })
                 .collect();
-            if !named.is_empty() {
+            if !named.is_empty() || walls == Walls::Sheet {
                 return named;
             }
         }
@@ -1016,11 +1083,21 @@ fn point_triangle_distance(p: Point, t: &[Point; 3]) -> f64 {
 
 /// What the kernel's operations building a feature's tool did, oldest
 /// first, and the edges of the profile it sweeps: each with the wire and
-/// segment of the profile it was built from.
+/// segment of the profile it was built from. A tool sweeping a face of
+/// the solid holds what it sweeps too ([`record_face`]).
 #[derive(Default)]
 pub(crate) struct ToolRecord {
     histories: Vec<History>,
     edges: Vec<(Shape, usize, usize)>,
+    face: Option<Swept>,
+}
+
+impl ToolRecord {
+    /// The face of the solid the tool sweeps, its edges named after the
+    /// faces across them, when [`record_face`] kept one.
+    pub fn face(&self) -> Option<&Swept> {
+        self.face.as_ref()
+    }
 }
 
 /// While this lives, what the kernel's operations on this thread do is
@@ -1074,6 +1151,207 @@ pub(crate) fn record_profile(built: &BuiltProfile) {
             }
         }
     });
+}
+
+/// Keep the edges of `swept`, a flat face of the solid the op works on
+/// or a copy of it (`face`), that a feature's tool sweeps along `normal`,
+/// while a [`ToolBuild`] lives: the segments the tool's walls are named
+/// after ([`ToolRecord::face`]). Each edge is named after the face of the
+/// solid across its edge of `face` (that face's least name), so a wall
+/// keeps its name while the faces round the swept one keep theirs; edges
+/// between the same two faces are numbered in turn by where they lie.
+/// Nothing is kept for a face whose neighbours have no names (a face of
+/// another body's shape).
+pub(crate) fn record_face(
+    model: &Model,
+    face: &Shape,
+    swept: &Shape,
+    origin: Point,
+    normal: Vector,
+) {
+    if TOOL.with(|t| t.borrow().as_ref().is_none_or(|r| !r.edges.is_empty())) {
+        return;
+    }
+    let edges = explore_unique(model, face, ShapeType::Edge).unwrap_or_default();
+    // A copy holds its edges in the order the face does.
+    let copied = explore_unique(model, swept, ShapeType::Edge).unwrap_or_default();
+    if copied.len() != edges.len() {
+        return;
+    }
+    let own: HashSet<SameKey> = edges.iter().cloned().map(SameKey).collect();
+    let across: HashMap<SameKey, TopoName> = CURRENT.with(|c| {
+        let mut across = HashMap::new();
+        let current = c.borrow();
+        let Some(map) = current.as_ref() else {
+            return across;
+        };
+        let this = SameKey(face.clone());
+        for g in map.faces.iter().filter(|g| SameKey(g.face.clone()) != this) {
+            let Some(least) = g.names.iter().copied().min() else {
+                continue;
+            };
+            for e in explore_unique(model, &g.face, ShapeType::Edge).unwrap_or_default() {
+                let key = SameKey(e);
+                if own.contains(&key) {
+                    let name = across.entry(key).or_insert(least);
+                    *name = (*name).min(least);
+                }
+            }
+        }
+        across
+    });
+    if across.is_empty() {
+        return;
+    }
+    let mut named: Vec<(TopoName, Option<Point>)> = edges
+        .iter()
+        .map(|edge| {
+            let name = across.get(&SameKey(edge.clone())).copied().unwrap_or(0);
+            (name, edge_middle(model, edge))
+        })
+        .collect();
+    // Edges sharing a name take it in turn, by where their middles lie.
+    let mut by_name: HashMap<TopoName, Vec<usize>> = HashMap::new();
+    for (i, (name, _)) in named.iter().enumerate() {
+        by_name.entry(*name).or_default().push(i);
+    }
+    let at = |i: usize| {
+        named[i]
+            .1
+            .map_or([0; 3], |p| array(p).map(|c| (c * 1e3).round() as i64))
+    };
+    let mut renamed: Vec<(usize, TopoName)> = Vec::new();
+    for (name, mut held) in by_name {
+        if held.len() < 2 && name != 0 {
+            continue;
+        }
+        held.sort_by_key(|&i| at(i));
+        let base = if name == 0 {
+            naming::name_of(b"rim")
+        } else {
+            name
+        };
+        for (k, i) in held.into_iter().enumerate() {
+            renamed.push((
+                i,
+                if k == 0 {
+                    base
+                } else {
+                    naming::child(base, &(k as u32).to_le_bytes())
+                },
+            ));
+        }
+    }
+    for (i, name) in renamed {
+        named[i].0 = name;
+    }
+    TOOL.with(|t| {
+        let mut t = t.borrow_mut();
+        // The first section kept is the one the walls are named after.
+        let Some(record) = t.as_mut().filter(|r| r.edges.is_empty()) else {
+            return;
+        };
+        for (s, edge) in copied.into_iter().enumerate() {
+            record.edges.push((edge, 0, s));
+        }
+        record.face = Some(Swept {
+            origin,
+            normal,
+            segments: vec![named],
+        });
+    });
+}
+
+/// Keep `edges`, one curve a sheet is swept from, each named as `names`
+/// says (one per edge, in order), while a [`ToolBuild`] lives: the
+/// segments of the sheet's [`ToolRecord::face`], curve after curve.
+pub(crate) fn record_curve(edges: &[Shape], names: Vec<(TopoName, Option<Point>)>) {
+    if edges.len() != names.len() {
+        return;
+    }
+    TOOL.with(|t| {
+        let mut t = t.borrow_mut();
+        let Some(record) = t.as_mut() else {
+            return;
+        };
+        let swept = record.face.get_or_insert_with(|| Swept {
+            origin: Point::new(0.0, 0.0, 0.0),
+            normal: Vector::new(0.0, 0.0, 0.0),
+            segments: Vec::new(),
+        });
+        let w = swept.segments.len();
+        swept.segments.push(names);
+        for (s, edge) in edges.iter().enumerate() {
+            record.edges.push((edge.clone(), w, s));
+        }
+    });
+}
+
+/// The names of one sketch wire's segments, as a profile's are named
+/// ([`Swept::of`]).
+pub(crate) fn wire_names(
+    plane: &kernel_api::ProfilePlane,
+    wire: &kernel_api::ProfileWire,
+) -> Vec<(TopoName, Option<Point>)> {
+    profile_segments(&Profile {
+        plane: *plane,
+        wires: vec![wire.clone()],
+    })
+    .pop()
+    .unwrap_or_default()
+}
+
+/// The name each of `edges`, edges of the solid the op on this thread
+/// works on, takes as a curve a sheet is swept from: after the two faces
+/// it runs between (their least names), or the one face it bounds.
+pub(crate) fn edge_names(model: &Model, edges: &[Shape]) -> Vec<(TopoName, Option<Point>)> {
+    let mut by_edge: HashMap<SameKey, Vec<TopoName>> = HashMap::new();
+    CURRENT.with(|c| {
+        let current = c.borrow();
+        let Some(map) = current.as_ref() else {
+            return;
+        };
+        let wanted: HashSet<SameKey> = edges.iter().cloned().map(SameKey).collect();
+        for f in &map.faces {
+            let Some(least) = f.names.iter().copied().min() else {
+                continue;
+            };
+            for e in explore_unique(model, &f.face, ShapeType::Edge).unwrap_or_default() {
+                let key = SameKey(e);
+                if wanted.contains(&key) {
+                    by_edge.entry(key).or_default().push(least);
+                }
+            }
+        }
+    });
+    edges
+        .iter()
+        .map(|edge| {
+            let mut faces = by_edge
+                .get(&SameKey(edge.clone()))
+                .cloned()
+                .unwrap_or_default();
+            faces.sort_unstable();
+            faces.dedup();
+            let name = match faces.as_slice() {
+                [] => 0,
+                [one] => *one,
+                [a, b, ..] => {
+                    let mut bytes = a.to_le_bytes().to_vec();
+                    bytes.extend_from_slice(&b.to_le_bytes());
+                    naming::name_of(&bytes)
+                }
+            };
+            (name, edge_middle(model, edge))
+        })
+        .collect()
+}
+
+/// A point halfway along `edge`'s drawn line.
+fn edge_middle(model: &Model, edge: &Shape) -> Option<Point> {
+    let deflection = Deflection::with_chord(FINEST * 4.0).ok()?;
+    let line = ogeom::mesh::polyline_of_edge(model, edge, deflection, tess::tolerances()).ok()?;
+    line.get(line.len() / 2).copied()
 }
 
 thread_local! {

@@ -369,6 +369,43 @@ fn tool_names_fresh(model: &Model, tool: &Shape, tag: TopoName) -> NameMap {
     NameMap::assign(model, tool, tag, |_| Vec::new())
 }
 
+/// A tool sweeping a face of the solid named from its build's record: its
+/// walls after the faces round the face ([`naming::record_face`]), afresh
+/// where nothing was kept (a face of another body's shape).
+fn face_tool_names(
+    model: &Model,
+    tool: &Shape,
+    tag: TopoName,
+    built: &naming::ToolRecord,
+) -> NameMap {
+    match built.face() {
+        Some(swept) => naming::tool_names(model, tool, tag, swept, built, naming::Walls::One),
+        None => tool_names_fresh(model, tool, tag),
+    }
+}
+
+/// A loft through profiles, faces and points named from its build's
+/// record: its walls run after run after the segments of the first
+/// section that is not a point, a sketch's by its names, a face's by the
+/// faces round it, and its ends by the kernel's roles.
+fn section_tool_names(
+    model: &Model,
+    tool: &Shape,
+    tag: TopoName,
+    sections: &[kernel_api::LoftSection],
+    built: &naming::ToolRecord,
+) -> NameMap {
+    let first = ops::loft_pipe::naming_section(sections).and_then(|i| sections.get(i));
+    let swept = match first {
+        Some(kernel_api::LoftSection::Profile(profile)) => Some(naming::Swept::of(profile)),
+        _ => None,
+    };
+    match swept.as_ref().or(built.face()) {
+        Some(swept) => naming::tool_names(model, tool, tag, swept, built, naming::Walls::Runs),
+        None => tool_names_fresh(model, tool, tag),
+    }
+}
+
 /// A kernel message as a refusal shows it: without the kernel's pointers
 /// into its own documentation, its numbers tidied.
 fn tidy(message: &str) -> String {
@@ -789,7 +826,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                     &model,
                     &tool,
                     tag,
-                    profile,
+                    &naming::Swept::of(profile),
                     &built,
                     naming::Walls::One,
                 ));
@@ -799,9 +836,10 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 combine(&mut model, base.as_ref(), tool, *op, withheld[index]).map_err(&err)?
             }
             SolidOp::SweepFace { face, kind, op } => {
+                let building = naming::ToolBuild::start();
                 let tool = ops::sweep::build_face_tool(&mut model, base.as_ref(), face, kind)
                     .map_err(&err)?;
-                tool_names = Some(tool_names_fresh(&model, &tool, tag));
+                tool_names = Some(face_tool_names(&model, &tool, tag, &building.take()));
                 tool_snapshot = ToolSnapshot::of(solid_op, *op, Some(tool.clone()));
                 keep(&tool, *op);
 
@@ -813,10 +851,11 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 kind,
                 op,
             } => {
+                let building = naming::ToolBuild::start();
                 let tool =
                     ops::sweep::build_face_about_tool(&mut model, base.as_ref(), face, plane, kind)
                         .map_err(&err)?;
-                tool_names = Some(tool_names_fresh(&model, &tool, tag));
+                tool_names = Some(face_tool_names(&model, &tool, tag, &building.take()));
                 tool_snapshot = ToolSnapshot::of(solid_op, *op, Some(tool.clone()));
                 keep(&tool, *op);
 
@@ -867,7 +906,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                     &model,
                     &tool,
                     tag,
-                    profile,
+                    &naming::Swept::of(profile),
                     &built,
                     naming::Walls::One,
                 ));
@@ -894,6 +933,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 closed,
                 op,
             } => {
+                let building = naming::ToolBuild::start();
                 let tool = ops::loft_pipe::loft_through_tool(
                     &mut model,
                     base.as_ref(),
@@ -902,7 +942,13 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                     *closed,
                 )
                 .map_err(&err)?;
-                tool_names = Some(tool_names_fresh(&model, &tool, tag));
+                tool_names = Some(section_tool_names(
+                    &model,
+                    &tool,
+                    tag,
+                    sections,
+                    &building.take(),
+                ));
                 tool_snapshot = ToolSnapshot::of(solid_op, *op, Some(tool.clone()));
                 keep(&tool, *op);
 
@@ -923,21 +969,13 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                     *end,
                 )
                 .map_err(&err)?;
-                let built = building.take();
-                // Through profiles alone, named as the plain loft's are.
-                let profiles: Option<Vec<&kernel_api::Profile>> = sections
-                    .iter()
-                    .map(|s| match s {
-                        kernel_api::LoftSection::Profile(p) => Some(p),
-                        _ => None,
-                    })
-                    .collect();
-                tool_names = Some(match profiles.as_deref() {
-                    Some([first, ..]) => {
-                        naming::tool_names(&model, &tool, tag, first, &built, naming::Walls::Runs)
-                    }
-                    _ => tool_names_fresh(&model, &tool, tag),
-                });
+                tool_names = Some(section_tool_names(
+                    &model,
+                    &tool,
+                    tag,
+                    sections,
+                    &building.take(),
+                ));
                 tool_snapshot = ToolSnapshot::of(solid_op, *op, Some(tool.clone()));
                 keep(&tool, *op);
 
@@ -957,10 +995,15 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 // they were lofted from, a ruled loft's run after run, and
                 // its ends after the kernel's roles, as its record says.
                 tool_names = Some(match sections.first() {
-                    Some(first) if !*closed => {
-                        naming::tool_names(&model, &tool, tag, first, &built, naming::Walls::Runs)
-                    }
-                    _ => tool_names_fresh(&model, &tool, tag),
+                    Some(first) => naming::tool_names(
+                        &model,
+                        &tool,
+                        tag,
+                        &naming::Swept::of(first),
+                        &built,
+                        naming::Walls::Runs,
+                    ),
+                    None => tool_names_fresh(&model, &tool, tag),
                 });
                 tool_snapshot = ToolSnapshot::of(solid_op, *op, None);
                 keep(&tool, *op);
@@ -986,7 +1029,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                     &model,
                     &tool,
                     tag,
-                    profile,
+                    &naming::Swept::of(profile),
                     &built,
                     naming::Walls::Along,
                 ));
@@ -1016,17 +1059,16 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 .map_err(&err)?;
                 let built = building.take();
                 // A sketch's walls are named after its segments, as a
-                // pipe's are; a face's afresh.
-                tool_names = Some(match profile {
-                    kernel_api::LoftSection::Profile(profile) => naming::tool_names(
-                        &model,
-                        &tool,
-                        tag,
-                        profile,
-                        &built,
-                        naming::Walls::Along,
-                    ),
-                    _ => tool_names_fresh(&model, &tool, tag),
+                // pipe's are; a face's after the faces round it.
+                let swept = match profile {
+                    kernel_api::LoftSection::Profile(profile) => Some(naming::Swept::of(profile)),
+                    _ => None,
+                };
+                tool_names = Some(match swept.as_ref().or(built.face()) {
+                    Some(swept) => {
+                        naming::tool_names(&model, &tool, tag, swept, &built, naming::Walls::Along)
+                    }
+                    None => tool_names_fresh(&model, &tool, tag),
                 });
                 tool_snapshot = ToolSnapshot::of(solid_op, *op, Some(tool.clone()));
                 keep(&tool, *op);
@@ -1180,19 +1222,11 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 faces,
                 mode,
                 height,
-                history_names,
             } => {
                 let solid =
                     base.ok_or_else(|| err("projecting a sketch needs an existing solid".into()))?;
                 let made = ops::project::apply(
-                    &mut model,
-                    &solid,
-                    profile,
-                    faces,
-                    *mode,
-                    *height,
-                    false,
-                    history_names.then_some(tag),
+                    &mut model, &solid, profile, faces, *mode, *height, false, tag,
                 )
                 .map_err(&err)?;
                 tool_names = made.slabs;
@@ -1203,19 +1237,11 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 faces,
                 mode,
                 height,
-                history_names,
             } => {
                 let solid =
                     base.ok_or_else(|| err("wrapping a sketch needs an existing solid".into()))?;
                 let made = ops::project::apply(
-                    &mut model,
-                    &solid,
-                    profile,
-                    faces,
-                    *mode,
-                    *height,
-                    true,
-                    history_names.then_some(tag),
+                    &mut model, &solid, profile, faces, *mode, *height, true, tag,
                 )
                 .map_err(&err)?;
                 tool_names = made.slabs;
@@ -1394,9 +1420,23 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 ops::combine_solids(&mut model, &solid, &tool, *kind).map_err(&err)?
             }
             SolidOp::Surface(op) => {
+                let building = naming::ToolBuild::start();
                 let made = ops::surface::apply(&mut model, base.as_ref(), op).map_err(&err)?;
+                let built = building.take();
+                // A sheet's faces are named after the curves they were
+                // swept from, as the kernel's record says.
                 if let Some(sheet) = &made.sheet {
-                    tool_names = Some(tool_names_fresh(&model, sheet, tag));
+                    tool_names = Some(match built.face() {
+                        Some(swept) => naming::tool_names(
+                            &model,
+                            sheet,
+                            tag,
+                            swept,
+                            &built,
+                            naming::Walls::Sheet,
+                        ),
+                        None => tool_names_fresh(&model, sheet, tag),
+                    });
                 }
                 made.shape
             }

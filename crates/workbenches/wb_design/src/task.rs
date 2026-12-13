@@ -1235,7 +1235,6 @@ mod tests {
                     along: false,
                     full_turn: false,
                     radius: 10.0,
-                    history_names: true,
                 },
                 "Text".to_string(),
                 body,

@@ -236,10 +236,11 @@ pub fn build_face_about_tool(
     }
     let found = face_by_name(model, base, face.name, point(face.point))?
         .ok_or("no face of the solid lies where the face was picked")?;
-    face_plane(model, &found).ok_or("the picked face is not flat")?;
+    let (at, normal) = face_plane(model, &found).ok_or("the picked face is not flat")?;
     let copy = ogeom::algo::copied(model, &found)
         .map_err(|e| format!("copying the picked face failed: {e}"))?
         .shape;
+    crate::naming::record_face(model, &found, &copy, at, normal.vector());
     let built = BuiltProfile {
         faces: vec![copy],
         groups: Vec::new(),
@@ -281,7 +282,7 @@ fn face_tool(
     found: &Shape,
     kind: &SweepKind,
 ) -> Result<Shape, String> {
-    let (_, normal) = face_plane(model, found).ok_or("the picked face is not flat")?;
+    let (at, normal) = face_plane(model, found).ok_or("the picked face is not flat")?;
     let outward = if found.orientation() == ogeom::topo::Orientation::Reversed {
         normal.reversed()
     } else {
@@ -290,6 +291,7 @@ fn face_tool(
     let copy = ogeom::algo::copied(model, found)
         .map_err(|e| format!("copying the picked face failed: {e}"))?
         .shape;
+    crate::naming::record_face(model, found, &copy, at, outward.vector());
     let built = BuiltProfile {
         faces: vec![copy],
         groups: Vec::new(),
