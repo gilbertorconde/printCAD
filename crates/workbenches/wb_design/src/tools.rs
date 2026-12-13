@@ -601,6 +601,20 @@ impl DesignWorkbench {
                     "OffsetFaces",
                 )
             }
+            "design.defeature" => {
+                need_material(has_solid)?;
+                (
+                    DesignFeature::Defeature {
+                        rounds: true,
+                        round_radius: 1.0,
+                        chamfers: true,
+                        chamfer_width: 1.0,
+                        holes: true,
+                        hole_diameter: 3.0,
+                    },
+                    "Defeature",
+                )
+            }
             "design.offset_solid" => {
                 need_material(has_solid)?;
                 (DesignFeature::OffsetSolid { distance: 1.0 }, "OffsetSolid")

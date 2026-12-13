@@ -377,6 +377,7 @@ impl DesignFeature {
                 | DesignFeature::Draft { .. }
                 | DesignFeature::Thickness { .. }
                 | DesignFeature::DeleteFaces { .. }
+                | DesignFeature::Defeature { .. }
                 | DesignFeature::OffsetFaces { .. }
                 | DesignFeature::OffsetSolid { .. }
                 | DesignFeature::Scale { .. }

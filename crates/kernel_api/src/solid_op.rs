@@ -1008,6 +1008,20 @@ pub enum SolidOp {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         face_names: Vec<TopoName>,
     },
+    /// Find the small features of the running solid as it stands and
+    /// remove their faces, closing the openings as [`SolidOp::RemoveFaces`]
+    /// does: rounds of at most `max_round_radius`, chamfers at most
+    /// `max_chamfer_width` wide, and holes and bosses of at most
+    /// `max_hole_diameter`, each kind left alone where its limit is `None`.
+    /// A solid with none of them comes through unchanged.
+    Defeature {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_round_radius: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_chamfer_width: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_hole_diameter: Option<f64>,
+    },
     /// Hollow the solid, removing the faces sampled by `open_faces`.
     Thickness {
         value: f64,

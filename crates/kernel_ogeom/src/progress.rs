@@ -94,6 +94,7 @@ pub fn op_label(op: &SolidOp) -> &'static str {
         SolidOp::Draft { .. } => "Draft",
         SolidOp::Thickness { .. } => "Thickness",
         SolidOp::RemoveFaces { .. } => "Deleting faces",
+        SolidOp::Defeature { .. } => "Defeaturing",
         SolidOp::OffsetFaces { .. } => "Offsetting faces",
         SolidOp::MoveFaces { .. } => "Moving faces",
         SolidOp::Project { .. } => "Projecting a sketch",

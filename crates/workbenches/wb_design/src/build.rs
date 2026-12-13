@@ -452,6 +452,7 @@ fn plan_feature(
         | DesignFeature::OffsetSolid { .. }
         | DesignFeature::Scale { .. }
         | DesignFeature::DeleteFaces { .. }
+        | DesignFeature::Defeature { .. }
         | DesignFeature::Thickness { .. } => {
             plan_dressup(document, plan, feature_id, feature, &fail)?;
         }

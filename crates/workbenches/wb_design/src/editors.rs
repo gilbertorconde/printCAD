@@ -950,7 +950,9 @@ pub fn feature_editor(
         DesignFeature::Project { .. } | DesignFeature::Text { .. } => {
             changed |= project::project_editor(f, ctx, fx, feature);
         }
-        DesignFeature::DeleteFaces { .. } | DesignFeature::Thickness { .. } => {
+        DesignFeature::DeleteFaces { .. }
+        | DesignFeature::Defeature { .. }
+        | DesignFeature::Thickness { .. } => {
             changed |= dressup::dressup_editor(f, ctx, fx, body, feature_id, feature);
         }
         DesignFeature::Mirrored { .. }

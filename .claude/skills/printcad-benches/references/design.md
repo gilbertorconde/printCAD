@@ -1,7 +1,7 @@
 # Design bench
 
 - `workbenches/wb_design`: Pad/Pocket/Revolution/Groove/Loft/Pipe/Helix/
-  Primitive/Hole/Thread/Rib/Fillet/Chamfer/Draft/Thickness/Offset solid/Scale/patterns/Boolean/Split/Piece features
+  Primitive/Hole/Thread/Rib/Fillet/Chamfer/Draft/Thickness/Delete faces/Defeature/Offset solid/Scale/patterns/Boolean/Split/Piece features
   (`feature/`: the enum in `mod.rs`, its settings types by family in
   `refs`, `extrude`, `sweeps`, `dressup`, `transforms`, `holes` and
   `borrow`; every one that fuses or cuts, and Fillet and Chamfer, carries `refine`, which the build follows with a `SolidOp::Refine`

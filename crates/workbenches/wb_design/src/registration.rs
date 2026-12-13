@@ -345,6 +345,10 @@ impl DesignWorkbench {
         );
         register(
             context,
+            action("design.defeature", "Defeature", "delete", "dressup"),
+        );
+        register(
+            context,
             action(
                 "design.project",
                 "Project sketch onto faces",
@@ -473,6 +477,7 @@ impl DesignWorkbench {
             | "design.draft"
             | "design.thickness"
             | "design.delete_faces"
+            | "design.defeature"
             | "design.offset_faces"
             | "design.offset_solid"
             | "design.scale_body"

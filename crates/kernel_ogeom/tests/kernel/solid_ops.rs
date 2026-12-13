@@ -4703,3 +4703,81 @@ fn regions_on_both_sides_or_stacked_past_the_pitch_sweep_together() {
         "mirrored revolve: {ring}, want {want}"
     );
 }
+
+/// Defeature finds what it removes on the solid where it stands: the block
+/// with a 1 mm chamfer along one top edge, a 1 mm round along the opposite
+/// one and a 2 mm through hole. With every limit above those sizes it
+/// gives back the plain block; with the hole's alone, the chamfer's and
+/// the round's material stays; with every limit below them, nothing
+/// changes. A limit the kernel refuses fails at the op.
+#[test]
+fn defeature_removes_only_the_kinds_and_sizes_it_is_given() {
+    use std::f64::consts::PI;
+    let part = [
+        block(),
+        SolidOp::Chamfer {
+            spec: ChamferSpec::EqualDistance { distance: 1.0 },
+            flip: false,
+            edges: near_top_edge(),
+            follow_tangent: false,
+            corner: Default::default(),
+            overflow: Default::default(),
+        },
+        SolidOp::Fillet {
+            radius: 1.0,
+            edges: EdgeSelection::Near(vec![[10.0, 20.0, 10.0]]),
+            follow_tangent: false,
+            corner: Default::default(),
+            distances: None,
+            auto: false,
+            variable: None,
+            overflow: Default::default(),
+        },
+        extrude_on(
+            plane_at_z(-1.0),
+            vec![circle_wire(10.0, 10.0, 1.0)],
+            ExtrudeTermination::Blind { distance: 12.0 },
+            false,
+            BooleanOp::Cut,
+        ),
+    ];
+    let defeatured = |round: Option<f64>, chamfer: Option<f64>, hole: Option<f64>| {
+        let mut ops = part.to_vec();
+        ops.push(SolidOp::Defeature {
+            max_round_radius: round,
+            max_chamfer_width: chamfer,
+            max_hole_diameter: hole,
+        });
+        try_chain(&ops)
+    };
+    let chamfer = 0.5 * 20.0;
+    let round = (1.0 - PI / 4.0) * 20.0;
+    let hole = PI * 10.0;
+    let block_volume = 4000.0;
+
+    let plain = defeatured(Some(2.0), Some(2.0), Some(3.0)).unwrap_or_else(|e| panic!("{e}"));
+    let got = volume(&plain.brep_blob);
+    assert!((got - block_volume).abs() < 1e-4, "{got}");
+    assert_eq!(
+        count_shapes(&plain.brep_blob, ogeom::topo::ShapeType::Face),
+        6
+    );
+    assert!(is_sound(&plain.brep_blob));
+
+    let holes_only = defeatured(None, None, Some(3.0)).unwrap_or_else(|e| panic!("{e}"));
+    let want = block_volume - chamfer - round;
+    let got = volume(&holes_only.brep_blob);
+    assert!((got - want).abs() < 1e-4, "{got} against {want}");
+
+    let below = defeatured(Some(0.5), Some(0.5), Some(1.5)).unwrap_or_else(|e| panic!("{e}"));
+    let want = block_volume - chamfer - round - hole;
+    let got = volume(&below.brep_blob);
+    assert!((got - want).abs() < 1e-4, "{got} against {want}");
+
+    let refused = defeatured(Some(-1.0), None, None).expect_err("a negative radius");
+    assert_eq!(refused.op_index, 4);
+    assert!(
+        refused.to_string().contains("finding the rounds failed"),
+        "{refused}"
+    );
+}

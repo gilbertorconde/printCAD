@@ -57,6 +57,10 @@ pub(super) const FEATURES: &[(&str, &str)] = &[
         "Delete faces and close the openings from their neighbours",
     ),
     (
+        "design.defeature",
+        "Find the small rounds, chamfers and holes and delete them",
+    ),
+    (
         "design.offset_faces",
         "Push or pull faces along their normals, their neighbours following",
     ),

@@ -897,6 +897,26 @@ pub enum DesignFeature {
     /// Delete faces of the solid and close the openings from their
     /// neighbours: a hole, a boss or a round taken away.
     DeleteFaces { faces: Vec<FacePick> },
+    /// Find the small rounds, chamfers, holes and bosses of the solid as
+    /// it stands when it builds, and delete them as Delete Faces does:
+    /// each kind that is on, up to its limit.
+    Defeature {
+        #[walk(setting)]
+        rounds: bool,
+        /// mm: the largest round radius taken off.
+        #[walk(length("round_radius", "Round radius"))]
+        round_radius: f32,
+        #[walk(setting)]
+        chamfers: bool,
+        /// mm: the widest chamfer taken off.
+        #[walk(length("chamfer_width", "Chamfer width"))]
+        chamfer_width: f32,
+        #[walk(setting)]
+        holes: bool,
+        /// mm: the largest hole or boss diameter taken off.
+        #[walk(length("hole_diameter", "Hole diameter"))]
+        hole_diameter: f32,
+    },
     /// Push or pull faces of the solid along their outward normals, the
     /// faces around them following: a wall thicker, a bore wider.
     OffsetFaces {
