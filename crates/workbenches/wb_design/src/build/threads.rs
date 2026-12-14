@@ -169,6 +169,10 @@ pub(super) fn thread_ops(feature: &DesignFeature) -> Result<Vec<SolidOp>, String
             taper: thread_taper(feature),
             far_flank_deg: None,
             root_radius: thread_root_radius(feature, pitch),
+            // Every standard's crest is cut sharp: the Whitworth form's
+            // rounded crest takes its whole land, which the kernel's cut
+            // does not close.
+            crest_radius: 0.0,
         },
     }])
 }

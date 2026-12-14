@@ -40,6 +40,7 @@ pub fn threaded(
         taper,
         far_flank_deg,
         root_radius,
+        crest_radius,
     } = *form;
     if !(pitch > 0.0 && pitch.is_finite()) {
         return Err("the thread's pitch must be more than zero".into());
@@ -58,6 +59,9 @@ pub fn threaded(
     }
     if !(root_radius >= 0.0 && root_radius.is_finite()) {
         return Err("the thread's root radius must not be negative".into());
+    }
+    if !(crest_radius >= 0.0 && crest_radius.is_finite()) {
+        return Err("the thread's crest radius must not be negative".into());
     }
     let (near_lean, far_lean) = match far_flank_deg {
         None => (flank_deg * 0.5, flank_deg * 0.5),
@@ -152,7 +156,7 @@ pub fn threaded(
         crest,
         root,
         root_radius,
-        crest_radius: 0.0,
+        crest_radius,
         left_handed,
         starts: 1,
         length: run,

@@ -1215,6 +1215,11 @@ pub struct FaceThread {
     /// the corners sharp.
     #[serde(default)]
     pub root_radius: f64,
+    /// The radius of the arcs that round the land between grooves into
+    /// the flanks, mm, each tangent to the face and its flank; zero leaves
+    /// the corners sharp.
+    #[serde(default)]
+    pub crest_radius: f64,
 }
 
 /// The face a [`FaceThread`]'s form is made for: a straight standard's
