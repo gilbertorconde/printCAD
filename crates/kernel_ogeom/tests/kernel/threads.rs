@@ -657,6 +657,48 @@ mod heavy {
         );
     }
 
+    /// A 20 TPI groove of the Whitworth section 2 mm long with its root
+    /// rounded, and its land rounded into the flanks by arcs `crest` pitches across:
+    /// what the rounded crest takes beyond the sharp land's.
+    fn crest_takes(crest: f64) -> f64 {
+        let (r, h) = (6.35, 2.0);
+        let pitch = 25.4 / 20.0;
+        let root = FaceThread {
+            pitch,
+            depth: 0.640_327 * pitch,
+            flank_deg: 55.0,
+            root_radius: 0.137_329 * pitch,
+            ..Default::default()
+        };
+        let removed = |form: FaceThread| {
+            let built = chain(&[shaft(r, h), thread(side_at(r, 1.0, true), form)]);
+            assert!(is_sound(&built.brep_blob), "a closed solid");
+            PI * r * r * h - volume(&built.brep_blob)
+        };
+        let rounded = FaceThread {
+            crest_radius: crest * pitch,
+            ..root
+        };
+        removed(rounded) - removed(root)
+    }
+
+    /// Arcs rounding the land into the flanks take its corners off.
+    #[test]
+    fn a_rounded_crest_takes_the_lands_corners() {
+        let taken = crest_takes(0.12);
+        assert!(taken > 0.05, "{taken} mm³");
+    }
+
+    /// The full Whitworth section, its land rounded by the form's
+    /// 0.137329 P as its root is: the crest's arcs meet in one arc across
+    /// the land, tangent to the face.
+    #[test]
+    #[ignore = "kernel: make_thread fails when crest arcs take the whole land (ogeom-rs#1812)"]
+    fn a_whitworth_crest_rounds_its_whole_land() {
+        let taken = crest_takes(0.137_329);
+        assert!(taken > 0.05, "{taken} mm³");
+    }
+
     /// A BSP taper thread with its rounded root down a taper shaft: the
     /// arcs follow the cone, and the groove's volume is the rounded
     /// section's at the frustum's mean radius, within the taper's 2 %.
