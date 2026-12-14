@@ -152,6 +152,7 @@ pub fn threaded(
         crest,
         root,
         root_radius,
+        crest_radius: 0.0,
         left_handed,
         starts: 1,
         length: run,

@@ -7,7 +7,8 @@ version first.
 ## Unreleased
 
 ### Design
-- Faces of sweeps, lofts through faces and surfaces now take their names from how they were built, so picks on them in older files may need picking again.
+- Faces of sweeps, lofts through faces, surfaces and rib webs now take their names from how they were built, so picks on them in older files may need picking again.
+- Fillet rounds an edge whose wall is lower than its radius by rolling over onto the face beyond, where it failed before.
 
 ## 0.23.0
 
