@@ -542,12 +542,12 @@ fn a_chamfer_wider_than_the_front_rolls_over_as_a_notch() {
     assert!(is_sound(&built.brep_blob));
 }
 
-/// A fillet or chamfer refused names the edges that fail and only them: a
-/// block with a 1 mm step on top, whose step's back edge has too short a
-/// wall under it for a 2 mm round, among two edges that round alone and
-/// together; and the largest size that fits all three, which a preview
-/// of a size that builds reports as what a drag stops at.
-fn names_its_failing_edge(dress_up: &dyn Fn(f64) -> SolidOp) {
+/// A fillet or chamfer of size `refused` refused names the edges that
+/// fail and only them: a block with a 1 mm step on top, 5 mm deep, whose
+/// step's back edge cannot take the size, among two edges that round
+/// alone and together; and the largest size that fits all three, which a
+/// preview of a size that builds reports as what a drag stops at.
+fn names_its_failing_edge(dress_up: &dyn Fn(f64) -> SolidOp, refused: f64) {
     let step = extrude_on(
         plane_at_z(10.0),
         vec![rect_wire(0.0, 0.0, 20.0, 5.0)],
@@ -556,7 +556,7 @@ fn names_its_failing_edge(dress_up: &dyn Fn(f64) -> SolidOp) {
         BooleanOp::Fuse,
     );
     let at = |size: f64| try_chain(&[block(), step.clone(), dress_up(size)]);
-    let err = at(2.0).expect_err("the step's back edge fails");
+    let err = at(refused).expect_err("the step's back edge fails");
     assert_eq!(err.op_index, 2);
     let [failing] = err.edges.failing.as_slice() else {
         panic!("one edge named: {}", err.message);
@@ -567,8 +567,14 @@ fn names_its_failing_edge(dress_up: &dyn Fn(f64) -> SolidOp) {
     assert!((y - 5.0).abs() < 1e-6 && (z - 11.0).abs() < 1e-6 && x > 0.0 && x < 20.0);
     assert!(failing.points.len() >= 2);
     // The largest size that fits builds, and 5 % more does not.
-    let fits = 2.0 * err.edges.fits.expect("a smaller size fits");
-    assert!(failing.fits.is_some());
+    let whole = err.edges.fits.expect("a smaller size fits");
+    let fits = refused * whole;
+    if let Some(alone) = failing.fits {
+        assert!(
+            alone >= whole - 1e-9,
+            "{alone}: the edge alone takes no less"
+        );
+    }
     at(fits).unwrap_or_else(|e| panic!("{fits} fits: {e}"));
     assert!(at(fits * 1.05).is_err(), "{fits} is the largest that fits");
     // Previewed at a size that builds, the build says where it stops.
@@ -597,31 +603,37 @@ fn step_picks() -> EdgeSelection {
 
 #[test]
 fn a_refused_chamfer_names_its_failing_edge() {
-    names_its_failing_edge(&|size| SolidOp::Chamfer {
-        spec: ChamferSpec::EqualDistance { distance: size },
-        flip: false,
-        edges: step_picks(),
-        follow_tangent: false,
-        corner: Default::default(),
-        overflow: Default::default(),
-    });
+    names_its_failing_edge(
+        &|size| SolidOp::Chamfer {
+            spec: ChamferSpec::EqualDistance { distance: size },
+            flip: false,
+            edges: step_picks(),
+            follow_tangent: false,
+            corner: Default::default(),
+            overflow: Default::default(),
+        },
+        2.0,
+    );
 }
 
 /// A chamfer mitred to a point and trimmed through what it reaches is
 /// refused naming its failing edge as the default chamfer is.
 #[test]
 fn a_refused_point_chamfer_under_overflow_names_its_failing_edge() {
-    names_its_failing_edge(&|size| SolidOp::Chamfer {
-        spec: ChamferSpec::EqualDistance { distance: size },
-        flip: false,
-        edges: step_picks(),
-        follow_tangent: false,
-        corner: kernel_api::ChamferCorner::Point,
-        overflow: kernel_api::Overflow {
-            trim_through: true,
-            ..Default::default()
+    names_its_failing_edge(
+        &|size| SolidOp::Chamfer {
+            spec: ChamferSpec::EqualDistance { distance: size },
+            flip: false,
+            edges: step_picks(),
+            follow_tangent: false,
+            corner: kernel_api::ChamferCorner::Point,
+            overflow: kernel_api::Overflow {
+                trim_through: true,
+                ..Default::default()
+            },
         },
-    });
+        2.0,
+    );
 }
 
 /// A chamfer mitred to a point that the block cannot take is refused as a
@@ -4234,35 +4246,75 @@ mod heavy {
 
     #[test]
     fn a_refused_fillet_names_its_failing_edge() {
-        names_its_failing_edge(&|size| SolidOp::Fillet {
-            radius: size,
-            edges: step_picks(),
-            follow_tangent: false,
-            corner: Default::default(),
-            distances: None,
-            auto: false,
-            variable: None,
-            overflow: Default::default(),
-        });
+        names_its_failing_edge(
+            &|size| SolidOp::Fillet {
+                radius: size,
+                edges: step_picks(),
+                follow_tangent: false,
+                corner: Default::default(),
+                distances: None,
+                auto: false,
+                variable: None,
+                overflow: Default::default(),
+            },
+            6.0,
+        );
+    }
+
+    /// A round larger than the wall under its edge rolls over onto the
+    /// face beyond: the step's 1 mm back edge takes 2 mm, sound, and
+    /// takes more than a 1 mm round does.
+    #[test]
+    fn a_round_larger_than_its_wall_rolls_over_the_step() {
+        let step = extrude_on(
+            plane_at_z(10.0),
+            vec![rect_wire(0.0, 0.0, 20.0, 5.0)],
+            ExtrudeTermination::Blind { distance: 1.0 },
+            false,
+            BooleanOp::Fuse,
+        );
+        let rounded = |radius: f64| {
+            let built = try_chain(&[
+                block(),
+                step.clone(),
+                SolidOp::Fillet {
+                    radius,
+                    edges: step_picks(),
+                    follow_tangent: false,
+                    corner: Default::default(),
+                    distances: None,
+                    auto: false,
+                    variable: None,
+                    overflow: Default::default(),
+                },
+            ])
+            .unwrap_or_else(|e| panic!("{radius} mm builds: {}", e.message));
+            assert!(is_sound(&built.brep_blob), "{radius} mm");
+            volume(&built.brep_blob)
+        };
+        assert!(rounded(2.0) < rounded(1.0) - 1.0);
     }
 
     /// A rolling-ball fillet holding the edges it reaches is refused
     /// naming its failing edge as the default fillet is.
     #[test]
     fn a_refused_fillet_under_overflow_names_its_failing_edge() {
-        names_its_failing_edge(&|size| SolidOp::Fillet {
-            radius: size,
-            edges: step_picks(),
-            follow_tangent: false,
-            corner: kernel_api::FilletCorner::RollingBall,
-            distances: None,
-            auto: false,
-            variable: None,
-            overflow: kernel_api::Overflow {
-                hold_edge: true,
-                ..Default::default()
+        names_its_failing_edge(
+            &|size| SolidOp::Fillet {
+                radius: size,
+                edges: step_picks(),
+                follow_tangent: false,
+                corner: kernel_api::FilletCorner::RollingBall,
+                distances: None,
+                auto: false,
+                variable: None,
+                overflow: kernel_api::Overflow {
+                    hold_edge: true,
+                    ..Default::default()
+                },
             },
-        });
+            2.0,
+        );
     }
 
     /// A worm (a revolved core with a helical groove and a bore) and a 608

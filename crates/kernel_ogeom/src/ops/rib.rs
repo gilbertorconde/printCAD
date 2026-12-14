@@ -1,6 +1,8 @@
 //! A rib: a web grown from an open chain of a sketch's lines and arcs
 //! until it meets the solid, built whole by the kernel's rib
-//! (`make_rib_with_web`), in the plane or along its normal.
+//! (`make_rib_with_web`), in the plane or along its normal. The chain's
+//! segments and the kernel's record of what each grew are kept for the
+//! web's names (`naming::record_curve`, `naming::record_tool`).
 
 use kernel_api::{Profile, ProfileSegment, RibForm, RibSide};
 use ogeom::topo::{Model, Shape};
@@ -73,16 +75,18 @@ pub fn tool(
         (near_side, -far_side)
     };
     let kernel_plane = convert::plane_of(&plane).map_err(|e| format!("the rib's plane: {e}"))?;
-    let wire = crate::profile::build_wire(model, &plane, wire_in, false)?;
+    let built = crate::profile::build_wire_edges(model, &plane, wire_in, false)?;
+    crate::naming::record_curve(&built.edges, crate::naming::wire_names(&plane, wire_in));
     let rib = ogeom::offset::make_rib_with_web(
         model,
         base,
-        &wire,
+        &built.wire,
         kernel_plane,
         sides,
         form.along_normal,
         tol(),
     )
     .map_err(|e| format!("growing the rib failed: {e}"))?;
+    crate::naming::record_tool(&rib.web_history);
     Ok(rib.web)
 }

@@ -5153,8 +5153,8 @@ fn an_edge_projected_from_the_sketchs_own_body_follows_it_through_a_pocket() {
     );
 }
 
-/// A fillet refused on one edge of three, the step's back edge whose wall
-/// is too short for its radius, leaves that edge sharp at the user's word:
+/// A fillet refused on one edge of three, the back edge of a step whose
+/// 5 mm deep top cannot take its radius, leaves that edge sharp at the user's word:
 /// one undoable edit of its edges, after which it builds as asked; undo
 /// puts the edge back, and the fillet fails again.
 #[test]
@@ -5177,7 +5177,7 @@ fn leaving_a_refused_fillets_failing_edge_sharp_is_one_undoable_edit() {
         body,
         "Fillet",
         DesignFeature::Fillet {
-            radius: 2.0,
+            radius: 6.0,
             edges: wb_design::EdgeSel::Edges(vec![
                 pick([10.0, 20.0, 10.0], [1.0, 0.0, 0.0]),
                 pick([10.0, 5.0, 11.0], [1.0, 0.0, 0.0]),

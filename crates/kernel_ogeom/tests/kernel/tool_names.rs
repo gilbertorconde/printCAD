@@ -1823,7 +1823,6 @@ fn lofts_to_a_point_or_closed_name_their_walls_after_their_section() {
 /// its walls after the faces round it, as the top does: the block's
 /// top and bottom and the two sides beside it.
 #[test]
-#[ignore = "kernel: make_revolution refuses a prism's side face turned about an axis in its plane (ogeom-rs#1774)"]
 fn a_side_face_turned_about_a_line_in_its_plane_names_its_walls() {
     let ops = on_block(SolidOp::SweepFaceAbout {
         face: FaceProbe {
@@ -1897,7 +1896,6 @@ fn a_sheet_names_its_faces_after_its_curves() {
 /// of the first chain it was lofted from, as a sheet extruded from it
 /// does.
 #[test]
-#[ignore = "kernel: sheet lofts and sweeps record no face per section edge (ogeom-rs#1778)"]
 fn a_lofted_sheet_names_its_faces_after_its_first_chain() {
     let lofted = |length: f64| {
         vec![SolidOp::Surface(SurfaceOp::Loft {
@@ -1916,7 +1914,6 @@ fn a_lofted_sheet_names_its_faces_after_its_first_chain() {
 /// A rib names the faces of its web after the chain's segment each grew
 /// from, as a pad names its walls after its sketch's.
 #[test]
-#[ignore = "kernel: make_rib_with_web gives the web without history from the chain's edges (ogeom-rs#1779)"]
 fn a_ribs_web_is_named_after_its_chain() {
     let mut ops = channel();
     ops.push(SolidOp::Rib {

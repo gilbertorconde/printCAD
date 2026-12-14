@@ -1286,8 +1286,16 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
             }
             SolidOp::Rib { profile, form } => {
                 let solid = base.ok_or_else(|| err("a rib needs an existing solid".into()))?;
+                let building = naming::ToolBuild::start();
                 let tool = ops::rib::tool(&mut model, &solid, profile, form).map_err(&err)?;
-                tool_names = Some(tool_names_fresh(&model, &tool, tag));
+                tool_names = Some(naming::tool_names(
+                    &model,
+                    &tool,
+                    tag,
+                    &naming::Swept::of(profile),
+                    &building.take(),
+                    naming::Walls::One,
+                ));
                 tool_snapshot = ToolSnapshot::of(solid_op, BooleanOp::Fuse, Some(tool.clone()));
                 keep(&tool, BooleanOp::Fuse);
                 combine(
