@@ -335,6 +335,7 @@ fn draft_tilts_side_faces() {
     let result = chain(&[
         block(),
         SolidOp::Draft {
+            both_ways: false,
             face_names: Vec::new(),
             angle_deg: -10.0,
             neutral_point: [0.0, 0.0, 0.0],
@@ -371,6 +372,7 @@ fn draft_carries_the_rounds_tangent_to_a_wall() {
             overflow: Default::default(),
         },
         SolidOp::Draft {
+            both_ways: false,
             face_names: Vec::new(),
             angle_deg: -10.0,
             neutral_point: [0.0, 0.0, 0.0],
@@ -3289,6 +3291,7 @@ fn a_drafted_solid_measures() {
     let result = chain(&[
         block(),
         SolidOp::Draft {
+            both_ways: false,
             face_names: Vec::new(),
             angle_deg: 1.5,
             neutral_point: [10.0, 10.0, 0.0],
@@ -5009,4 +5012,77 @@ fn defeature_takes_off_slots_up_to_their_width() {
     .unwrap_or_else(|e| panic!("{}", e.message));
     let back = volume(&closed.brep_blob);
     assert!((back - full).abs() < full * 1e-6, "{back} mm³, not {full}");
+}
+
+/// `base` with the faces at `faces` drafted 5° both ways from the plane
+/// 5 mm up, pulled up the Z axis.
+fn parted(base: SolidOp, faces: Vec<[f64; 3]>) -> Result<kernel_api::SolidBuildResult, String> {
+    try_chain(&[
+        base,
+        SolidOp::Draft {
+            angle_deg: 5.0,
+            neutral_point: [0.0, 0.0, 5.0],
+            neutral_normal: [0.0, 0.0, 1.0],
+            pull_dir: None,
+            faces,
+            face_names: Vec::new(),
+            both_ways: true,
+        },
+    ])
+    .map_err(|e| e.message)
+}
+
+/// A frustum's volume, `height` tall between ends of areas `a` and `b`.
+fn frustum(height: f64, a: f64, b: f64) -> f64 {
+    height / 3.0 * (a + b + (a * b).sqrt())
+}
+
+/// The block's four sides drafted both ways from its middle narrow away
+/// from it up and down: two square frustums 5 mm tall, 20 mm across at
+/// the parting line; and the drum's side, split round its middle, two
+/// round frustums.
+#[test]
+fn a_draft_both_ways_narrows_the_part_away_from_its_parting_line() {
+    let lean = 5.0 * 5f64.to_radians().tan();
+    let sides = vec![
+        [10.0, 0.0, 2.0],
+        [20.0, 10.0, 2.0],
+        [10.0, 20.0, 2.0],
+        [0.0, 10.0, 2.0],
+    ];
+    let block = parted(block(), sides).unwrap_or_else(|e| panic!("{e}"));
+    assert!(is_sound(&block.brep_blob));
+    let narrow = (20.0 - 2.0 * lean).powi(2);
+    near(
+        volume(&block.brep_blob),
+        2.0 * frustum(5.0, 400.0, narrow),
+        "two square frustums",
+    );
+
+    let drum = blind_pad(vec![circle_wire(0.0, 0.0, 5.0)], 10.0, BooleanOp::NewSolid);
+    let drum = parted(drum, vec![[5.0, 0.0, 2.0]]).unwrap_or_else(|e| panic!("{e}"));
+    assert!(is_sound(&drum.brep_blob));
+    let round = |r: f64| std::f64::consts::PI * r * r;
+    near(
+        volume(&drum.brep_blob),
+        2.0 * frustum(5.0, round(5.0), round(5.0 - lean)),
+        "two round frustums",
+    );
+}
+
+/// A face lying in the parting plane has no side to draft away from:
+/// the draft is refused on the feature.
+#[test]
+fn a_face_in_the_parting_plane_is_refused() {
+    let top = SolidOp::Draft {
+        angle_deg: 5.0,
+        neutral_point: [0.0, 0.0, 10.0],
+        neutral_normal: [0.0, 0.0, 1.0],
+        pull_dir: None,
+        faces: vec![[10.0, 10.0, 10.0]],
+        face_names: Vec::new(),
+        both_ways: true,
+    };
+    let err = try_chain(&[block(), top]).expect_err("the top lies in the plane");
+    assert_eq!(err.op_index, 1, "{}", err.message);
 }

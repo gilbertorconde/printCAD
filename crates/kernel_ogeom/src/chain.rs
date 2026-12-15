@@ -1152,11 +1152,13 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 pull_dir,
                 faces,
                 face_names,
+                both_ways,
             } => {
                 let solid = base.ok_or_else(|| err("draft needs an existing solid".into()))?;
                 ops::dressup::draft(
                     &mut model,
                     &solid,
+                    *both_ways,
                     *angle_deg,
                     *neutral_point,
                     *neutral_normal,

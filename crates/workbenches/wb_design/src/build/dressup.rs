@@ -247,6 +247,7 @@ pub(super) fn plan_dressup(
             reversed,
             neutral_plane,
             pull,
+            both_ways,
         } => {
             if faces.is_empty() {
                 return Err(fail(
@@ -281,6 +282,7 @@ pub(super) fn plan_dressup(
                 pull_dir: pull,
                 faces: face_points(faces),
                 face_names: face_names(faces),
+                both_ways: *both_ways,
             });
         }
         DesignFeature::OffsetFaces { faces, distance } => {
