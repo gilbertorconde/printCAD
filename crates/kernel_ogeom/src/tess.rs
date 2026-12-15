@@ -243,6 +243,7 @@ fn mesh_faces(
     // What the mesher could not mesh as asked, by face, reported below.
     let mut folds: Vec<(usize, Point)> = Vec::new();
     let mut capped: Vec<(usize, Point)> = Vec::new();
+    let mut turned: Vec<(usize, Point, usize)> = Vec::new();
 
     for (i, (face_shape, work)) in computed.iter().enumerate() {
         let tri = match work {
@@ -259,6 +260,9 @@ fn mesh_faces(
             match finding {
                 ogeom::topo::MeshFinding::SurfaceFolds { point, .. } => folds.push((i, *point)),
                 ogeom::topo::MeshFinding::RepairCapped { point, .. } => capped.push((i, *point)),
+                ogeom::topo::MeshFinding::TurnedAgainst {
+                    point, triangles, ..
+                } => turned.push((i, *point, *triangles)),
                 _ => {}
             }
         }
@@ -368,6 +372,22 @@ fn mesh_faces(
             "{} face(s) stopped refining before meeting the chord, the first near \
              ({:.3}, {:.3}, {:.3}): the mesh may stand off the face there by more than asked",
             capped.len(),
+            at.x,
+            at.y,
+            at.z
+        );
+    }
+
+    if let Some((face, at, _)) = turned.first() {
+        let triangles: usize = turned.iter().map(|(_, _, n)| n).sum();
+        warn!(
+            target: "printcad.kernel",
+            faces = turned.len(),
+            triangles,
+            face,
+            "{triangles} triangle(s) on {} face(s) face against their surface, the first near \
+             ({:.3}, {:.3}, {:.3}): the face's outline runs back on itself or its surface folds there",
+            turned.len(),
             at.x,
             at.y,
             at.z
