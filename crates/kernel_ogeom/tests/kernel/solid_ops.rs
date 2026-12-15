@@ -5109,3 +5109,44 @@ fn a_face_offset_in_past_a_chamfer_takes_the_chamfer_with_it() {
         "a plain block 7 tall",
     );
 }
+
+/// The block with a 2 mm bore through its middle under a counterbore 4
+/// mm in radius and 3 deep. The bore's wall offset 1 mm into the solid
+/// widens it under the counterbore; offset 3 mm, past the counterbore's
+/// own wall, the counterbore's floor turns over into a ledge facing down,
+/// the 5 mm bore undercutting the 4 mm counterbore above it.
+#[test]
+fn a_bore_widened_past_its_counterbore_undercuts_it() {
+    let top = plane_at_z(10.0);
+    let through = ExtrudeTermination::Blind { distance: 10.0 };
+    let counterbore = ExtrudeTermination::Blind { distance: 3.0 };
+    let ops = vec![
+        block(),
+        extrude_on(
+            top,
+            vec![circle_wire(10.0, 10.0, 2.0)],
+            through,
+            true,
+            BooleanOp::Cut,
+        ),
+        extrude_on(
+            top,
+            vec![circle_wire(10.0, 10.0, 4.0)],
+            counterbore,
+            true,
+            BooleanOp::Cut,
+        ),
+    ];
+    let pi = std::f64::consts::PI;
+    let bore_wall = [12.0, 10.0, 3.0];
+    near(
+        offset_volume(ops.clone(), bore_wall, -1.0),
+        4000.0 - pi * (16.0 * 3.0 + 9.0 * 7.0),
+        "a 3 mm bore under the counterbore",
+    );
+    near(
+        offset_volume(ops, bore_wall, -3.0),
+        4000.0 - pi * (16.0 * 3.0 + 25.0 * 7.0),
+        "a 5 mm bore under the 4 mm counterbore",
+    );
+}
