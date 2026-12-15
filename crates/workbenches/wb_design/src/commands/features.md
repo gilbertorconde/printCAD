@@ -875,7 +875,10 @@ assert(math.abs(volume - (12000 - taken)) < 0.01, volume)
 
 `angle_deg` is 1.5 when left out. The faces keep their place on the neutral
 plane and lean outward away from it, against its outward normal; `reversed =
-true` leans them in.
+true` leans them in. `both_ways = true` drafts from a parting line: the faces
+on the pull's side of the neutral plane as above, those on the other side the
+other way, so the part narrows away from the plane both ways, and a face the
+plane crosses is split along it first. A face lying in the plane is refused.
 
 See also: `doc.faces`, `design.thickness`
 

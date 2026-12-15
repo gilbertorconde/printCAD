@@ -4478,7 +4478,7 @@ Notes:
 
 - It makes the feature and builds nothing: a feature that cannot build is told by `pc.doc.rebuild()`, in the list it returns, and its body stays the solid before it. A misspelt field is refused here, naming the fields the feature has.
 - `face_point` and `face_normal` name the neutral plane's face and are required; `faces = {{point = .., normal = ..}, ...}` are the faces to tilt. Without `faces` it fails at `pc.doc.rebuild()` (no faces to tilt).
-- `angle_deg` is 1.5 when left out. The faces keep their place on the neutral plane and lean outward away from it, against its outward normal; `reversed = true` leans them in.
+- `angle_deg` is 1.5 when left out. The faces keep their place on the neutral plane and lean outward away from it, against its outward normal; `reversed = true` leans them in. `both_ways = true` drafts from a parting line: the faces on the pull's side of the neutral plane as above, those on the other side the other way, so the part narrows away from the plane both ways, and a face the plane crosses is split along it first. A face lying in the plane is refused.
 
 See also `pc.doc.rebuild`, `pc.design.set`, `pc.doc.faces`, `pc.design.thickness`.
 

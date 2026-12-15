@@ -585,6 +585,7 @@ impl DesignWorkbench {
                         neutral: pick,
                         faces: picks.collect(),
                         reversed: false,
+                        both_ways: false,
                     },
                     "Draft",
                 )

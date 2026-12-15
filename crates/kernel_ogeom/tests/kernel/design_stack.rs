@@ -1187,6 +1187,7 @@ fn features_placed_by_a_picked_face_follow_it() {
                         reversed: false,
                         neutral_plane: None,
                         pull: None,
+                        both_ways: false,
                     },
                 );
                 body

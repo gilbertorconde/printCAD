@@ -1007,7 +1007,10 @@ pub enum SolidOp {
         overflow: Overflow,
     },
     /// Tilt the selected faces by `angle_deg` about their intersection with
-    /// the neutral plane.
+    /// the neutral plane; with `both_ways`, away from it on both sides, as
+    /// from a mould's parting line: the faces above the plane along the
+    /// pull, those below against it, a face the plane crosses split along
+    /// it first.
     Draft {
         angle_deg: f64,
         neutral_point: [f64; 3],
@@ -1018,6 +1021,8 @@ pub enum SolidOp {
         /// or zero where a face has none.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         face_names: Vec<TopoName>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        both_ways: bool,
     },
     /// Merge adjacent faces of the solid that lie on one plane: the split
     /// a fuse or cut leaves where two pieces meet flush.

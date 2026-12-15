@@ -237,11 +237,17 @@ pub(super) fn dressup_editor(
             reversed,
             neutral_plane,
             pull,
+            both_ways,
         } => {
             changed |= deg_drag(f, fx, angle_deg, ("Angle:", "angle"), 0.1..=45.0);
             changed |= draft_references_editor(f, ctx, body, neutral, neutral_plane, pull);
             changed |= face_list_editor(f, ctx, faces, "Faces to draft:");
             changed |= f.check(reversed, "Reversed pull", "");
+            changed |= f.check(
+                both_ways,
+                "Both ways from the parting line",
+                "Faces below the neutral plane draft the other way",
+            );
         }
         DesignFeature::OffsetFaces { faces, distance } => {
             changed |= face_list_editor(f, ctx, faces, "Faces to offset:");

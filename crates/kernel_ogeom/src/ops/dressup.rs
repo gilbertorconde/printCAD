@@ -17,8 +17,8 @@ use ogeom::fillet::{
 use ogeom::geom::Curve3d as _;
 use ogeom::math::{Direction, Plane, Point, Vector};
 use ogeom::offset::{
-    DraftOptions, Join, Walls, apply_draft_with, make_thick_solid_sided, move_faces, offset_faces,
-    offset_shape,
+    DraftOptions, Join, Walls, apply_draft_with, apply_parting_draft, make_thick_solid_sided,
+    move_faces, offset_faces, offset_shape,
 };
 use ogeom::topo::{EdgeRepr, Model, NodeData, Shape, ShapeType, ancestors_of, explore_unique};
 
@@ -1644,9 +1644,16 @@ fn share_an_edge(model: &Model, a: &Shape, b: &Shape) -> bool {
     ea.iter().any(|x| eb.iter().any(|y| x.is_same(y)))
 }
 
+/// `solid` with the faces at `faces` (by name first) tilted `angle_deg`
+/// about where they meet the neutral plane, pulled along `pull_dir` (the
+/// plane's normal when none), the rounds tangent to them drafted with
+/// them; with `both_ways`, away from the plane on both sides, the faces
+/// below it against the pull and a face the plane crosses split along it.
+#[allow(clippy::too_many_arguments)]
 pub fn draft(
     model: &mut Model,
     solid: &Shape,
+    both_ways: bool,
     angle_deg: f64,
     neutral_point: [f64; 3],
     neutral_normal: [f64; 3],
@@ -1667,6 +1674,22 @@ pub fn draft(
     let mut found = Vec::with_capacity(faces.len());
     for (point, name) in faces {
         found.push(face_named_or_nearest(model, solid, Some(*name), *point)?);
+    }
+    if both_ways {
+        return apply_parting_draft(
+            model,
+            solid,
+            &found,
+            neutral,
+            pull,
+            angle_deg.to_radians(),
+            tol(),
+        )
+        .map(|b| {
+            crate::naming::record(&b.history);
+            b.shape
+        })
+        .map_err(|e| format!("draft failed: {e}"));
     }
     // The rounds meeting a drafted face tangent are drafted with it.
     apply_draft_with(

@@ -903,6 +903,11 @@ pub enum DesignFeature {
         /// The way the draft pulls, in place of the neutral plane's normal.
         #[serde(default)]
         pull: Option<PullRef>,
+        /// Away from the neutral plane on both sides, as from a mould's
+        /// parting line: the faces below it drafted against the pull.
+        #[serde(default)]
+        #[walk(setting)]
+        both_ways: bool,
     },
     /// Delete faces of the solid and close the openings from their
     /// neighbours: a hole, a boss or a round taken away.

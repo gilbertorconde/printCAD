@@ -59,6 +59,7 @@ fn a_draft_stands_on_a_plane_and_pulls_along_a_datum_line() {
                 name: 0,
             }],
             reversed: false,
+            both_ways: false,
             neutral_plane: Some(PlaneTarget::Base(BasePlane::XY)),
             pull: Some(PullRef::Datum(line)),
         },
