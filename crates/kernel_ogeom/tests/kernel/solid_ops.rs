@@ -5086,3 +5086,26 @@ fn a_face_in_the_parting_plane_is_refused() {
     let err = try_chain(&[block(), top]).expect_err("the top lies in the plane");
     assert_eq!(err.op_index, 1, "{}", err.message);
 }
+
+/// The block's top, with a 2 mm chamfer along its front edge, offset 3 mm
+/// into the solid, past the whole of the chamfer: the block comes out
+/// plain and 7 tall, the chamfer gone with the slab above.
+#[test]
+fn a_face_offset_in_past_a_chamfer_takes_the_chamfer_with_it() {
+    let ops = vec![
+        block(),
+        SolidOp::Chamfer {
+            spec: ChamferSpec::EqualDistance { distance: 2.0 },
+            flip: false,
+            edges: near_top_edge(),
+            follow_tangent: false,
+            corner: Default::default(),
+            overflow: Default::default(),
+        },
+    ];
+    near(
+        offset_volume(ops, [10.0, 10.0, 10.0], -3.0),
+        20.0 * 20.0 * 7.0,
+        "a plain block 7 tall",
+    );
+}

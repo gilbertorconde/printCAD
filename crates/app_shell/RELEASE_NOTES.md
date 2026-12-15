@@ -11,7 +11,7 @@ version first.
 - Fillet rounds an edge whose wall is lower than its radius by rolling over onto the face beyond, where it failed before.
 - Draft can work both ways from a parting line, as a moulded part needs: faces above the neutral plane lean one way and those below the other, a face the plane crosses split along it.
 - Defeature takes off slots and keyways up to a width, closing each as Delete faces does.
-- Offset and Move faces carry a face past its neighbours: a boss's top pushed down past its base becomes a pocket or a hole through, and a pocket's floor pushed up past the top becomes a boss.
+- Offset and Move faces carry a face past its neighbours: a boss's top pushed down past its base becomes a pocket or a hole through, and a pocket's floor pushed up past the top becomes a boss, and a top pushed down past a chamfer or lip round it takes them with it.
 - Loft takes a new start or end condition, Tangent to face: pick a face of the solid whose edge the section lies on, and the loft carries that face on smoothly.
 
 ### Surface
