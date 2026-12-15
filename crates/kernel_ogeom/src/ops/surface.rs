@@ -19,9 +19,10 @@ use ogeom::algo::{
 use ogeom::geom::{PlaneSurface, SurfaceGeometry};
 use ogeom::math::{Axis, Direction, Point, Transform, Vector};
 use ogeom::offset::{
-    FillBoundary, PipeCorners, PipeLaw, make_filling_n, make_loft_surface,
-    make_loft_surface_with_contacts, make_pipe_shell_with, make_ruled, make_sweep_surface,
-    make_sweep_surface_with_contacts, make_sweep_two_rails, make_thick_sheet, offset_sheet,
+    FillBoundary, PipeCorners, PipeLaw, make_filling_n, make_guided_loft_surface_with_contacts,
+    make_loft_surface, make_loft_surface_with_contacts, make_pipe_shell_with, make_ruled,
+    make_sweep_surface, make_sweep_surface_with_contacts, make_sweep_two_rails, make_thick_sheet,
+    offset_sheet,
 };
 use ogeom::topo::{Model, Shape, ShapeType, explore_unique};
 
@@ -134,7 +135,12 @@ pub fn apply(model: &mut Model, base: Option<&Shape>, op: &SurfaceOp) -> Result<
             start,
             end,
         } => loft_with_ends(model, base, sections, *start, *end)?,
-        SurfaceOp::GuidedLoft { sections, guides } => guided_loft(model, base, sections, guides)?,
+        SurfaceOp::GuidedLoft {
+            sections,
+            guides,
+            start,
+            end,
+        } => guided_loft(model, base, sections, guides, (*start, *end))?,
         SurfaceOp::SweepTwoRails {
             profile,
             first_rail,
@@ -584,16 +590,20 @@ fn loft_with_ends(
         .map_err(|e| format!("the loft failed: {e}"))
 }
 
-/// A surface through the sections that follows the guides, one face.
+/// A surface through the sections that follows the guides, one face,
+/// meeting its first and last sections as `start` and `end` say.
 fn guided_loft(
     model: &mut Model,
     base: Option<&Shape>,
     sections: &[CurveSource],
     guides: &[CurveSource],
+    (start, end): (kernel_api::LoftEnd, kernel_api::LoftEnd),
 ) -> Result<Shape, String> {
+    let start = super::loft_pipe::kernel_contact(model, base, start, "start")?;
+    let end = super::loft_pipe::kernel_contact(model, base, end, "end")?;
     let sections = shapes_of(model, base, sections)?;
     let guides = shapes_of(model, base, guides)?;
-    make_loft_surface(model, &sections, false, &guides, false, tol())
+    make_guided_loft_surface_with_contacts(model, &sections, &guides, &start, &end, tol())
         .map(traced)
         .map_err(|e| format!("the guided loft failed: {e}"))
 }

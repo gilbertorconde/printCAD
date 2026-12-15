@@ -443,6 +443,8 @@ fn surface_steps_that_cannot_build_say_why() {
             vec![SurfaceOp::GuidedLoft {
                 sections: vec![section(0.0), section(10.0)],
                 guides: vec![stray],
+                start: Default::default(),
+                end: Default::default(),
             }],
             0,
             "guided loft",
@@ -1385,6 +1387,8 @@ fn a_loft_follows_its_guides() {
     let result = build(vec![SurfaceOp::GuidedLoft {
         sections: vec![section(0.0), section(10.0)],
         guides: vec![guide(0.0), guide(10.0)],
+        start: Default::default(),
+        end: Default::default(),
     }])
     .unwrap();
     assert_eq!(census(&result), (1, 0), "one face");
@@ -1394,6 +1398,43 @@ fn a_loft_follows_its_guides() {
         lo[1].abs() < 1e-2 && (hi[2] - 10.0).abs() < 1e-3,
         "{lo:?} {hi:?}"
     );
+}
+
+/// A guided loft leaving its first section straight up: with guides that
+/// rise straight from it, it builds, one face; with guides that arch off
+/// sideways, which leave the section another way, the condition is
+/// refused on the step.
+#[test]
+fn a_guided_loft_meets_its_first_section_as_its_condition_says() {
+    let section = |z: f64| sketch(xy(z), vec![line([0.0, 0.0], [10.0, 0.0])]);
+    // In a plane square to X at `x`: straight up Z.
+    let upright = |x: f64| {
+        sketch(
+            plane([x, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]),
+            vec![line([0.0, 0.0], [10.0, 0.0])],
+        )
+    };
+    let arched = |x: f64| {
+        sketch(
+            plane([x, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]),
+            vec![arc([0.0, 0.0], [5.0, 3.0], [10.0, 0.0])],
+        )
+    };
+    let up = LoftEnd::Direction {
+        direction: [0.0, 0.0, 1.0],
+        strength: 1.0,
+    };
+    let guided = |guides: Vec<CurveSource>| {
+        build(vec![SurfaceOp::GuidedLoft {
+            sections: vec![section(0.0), section(10.0)],
+            guides,
+            start: up,
+            end: Default::default(),
+        }])
+    };
+    let straight = guided(vec![upright(0.0), upright(10.0)]).expect("straight guides build");
+    assert_eq!(census(&straight), (1, 0), "one face");
+    guided(vec![arched(0.0), arched(10.0)]).expect_err("arched guides leave another way");
 }
 
 /// An arch swept between two rails that spread apart: it widens with

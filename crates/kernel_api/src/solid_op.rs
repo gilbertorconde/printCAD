@@ -1397,10 +1397,16 @@ pub enum SurfaceOp {
         end: LoftEnd,
     },
     /// A surface through section curves in order that also follows guide
-    /// curves, each crossing every section once: one face.
+    /// curves, each crossing every section once: one face, meeting its
+    /// first section as `start` says and its last as `end` (a strength
+    /// of one), the guides setting the pace along them.
     GuidedLoft {
         sections: Vec<CurveSource>,
         guides: Vec<CurveSource>,
+        #[serde(default, skip_serializing_if = "LoftEnd::is_free")]
+        start: LoftEnd,
+        #[serde(default, skip_serializing_if = "LoftEnd::is_free")]
+        end: LoftEnd,
     },
     /// A profile running from the first rail's start to the second's,
     /// swept along both: at each point along them it is turned and scaled

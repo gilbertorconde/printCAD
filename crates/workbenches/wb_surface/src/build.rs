@@ -303,14 +303,7 @@ pub fn op_of(
             }
             // A condition at either end takes the smooth, open loft; both
             // free, the loft builds as it always has.
-            if !start.is_free() || !end.is_free() {
-                if !guides.is_empty() {
-                    return Err(
-                        "a loft that follows guides takes no start or end condition; \
-                         set both ends free"
-                            .into(),
-                    );
-                }
+            if guides.is_empty() && (!start.is_free() || !end.is_free()) {
                 if *closed {
                     return Err("a closed loft has no first or last section to meet; turn \
                          Closed off, or set both ends free"
@@ -332,6 +325,8 @@ pub fn op_of(
                 SurfaceOp::GuidedLoft {
                     sections: chains,
                     guides: curves(guides)?,
+                    start: *start,
+                    end: *end,
                 }
             }
         }
