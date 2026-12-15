@@ -4911,3 +4911,39 @@ fn a_face_moved_past_its_neighbours_turns_a_boss_into_a_pocket() {
     assert!(is_sound(&built.brep_blob));
     near(volume(&built.brep_blob), 3925.0, "a pocket 3 deep");
 }
+
+/// A keyway 2 mm wide and 1 mm deep cut along the middle of a 5 mm
+/// shaft, 20 long, and its five faces removed: the shaft closes over it,
+/// round again and as full as before the cut.
+#[test]
+fn removing_a_keyways_faces_closes_the_shaft() {
+    let shaft = blind_pad(vec![circle_wire(0.0, 0.0, 5.0)], 20.0, BooleanOp::NewSolid);
+    let keyway = extrude_on(
+        plane_at_z(5.0),
+        vec![rect_wire(4.0, -1.0, 6.0, 1.0)],
+        ExtrudeTermination::Blind { distance: 10.0 },
+        false,
+        BooleanOp::Cut,
+    );
+    let full = volume(&chain(std::slice::from_ref(&shaft)).brep_blob);
+    let cut = volume(&chain(&[shaft.clone(), keyway.clone()]).brep_blob);
+    assert!(full - cut > 10.0, "the keyway takes {} mm³", full - cut);
+    let closed = try_chain(&[
+        shaft,
+        keyway,
+        SolidOp::RemoveFaces {
+            faces: vec![
+                [4.0, 0.0, 10.0],
+                [4.5, 1.0, 10.0],
+                [4.5, -1.0, 10.0],
+                [4.5, 0.0, 5.0],
+                [4.5, 0.0, 15.0],
+            ],
+            face_names: Vec::new(),
+        },
+    ])
+    .unwrap_or_else(|e| panic!("{}", e.message));
+    assert!(is_sound(&closed.brep_blob));
+    let back = volume(&closed.brep_blob);
+    assert!((back - full).abs() < full * 1e-6, "{back} mm³, not {full}");
+}
