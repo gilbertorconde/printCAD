@@ -320,3 +320,42 @@ fn a_held_edge_whose_name_is_lost_is_warned_of_on_its_step() {
         }
     }
 }
+
+/// A loft between two lines that follows two upright guides and leaves
+/// its first line straight up, as its start condition says: the plan
+/// carries the condition to the guided loft, and it builds, one face.
+#[test]
+fn a_guided_loft_takes_a_start_condition() {
+    let mut host = benches();
+    run(
+        &mut host,
+        r#"
+        local function edge(z)
+          local s = pc.sketch.new{plane = "XY", offset = z}
+          pc.sketch.line{sketch = s, x1 = 0, y1 = 0, x2 = 10, y2 = 0}
+          return s
+        end
+        local function guide(x)
+          local s = pc.sketch.new{plane = "YZ", offset = x}
+          pc.sketch.line{sketch = s, x1 = 0, y1 = 0, x2 = 0, y2 = 10}
+          return {Sketch = s}
+        end
+        pc.surface.loft{sketches = {edge(0), edge(10)}, guides = {guide(0), guide(10)},
+          start = {Direction = {direction = {0, 0, 1}, strength = 1}}}
+        "#,
+    );
+    let (body, faces, _, _) = built(&host);
+    assert_eq!(faces, 1);
+    let plan = wb_surface::build::body_plan(&host.document, body).unwrap();
+    assert!(
+        plan.ops.iter().any(|op| matches!(
+            op,
+            kernel_api::SolidOp::Surface(kernel_api::SurfaceOp::GuidedLoft {
+                start: kernel_api::LoftEnd::Direction { .. },
+                ..
+            })
+        )),
+        "{:?}",
+        plan.ops
+    );
+}

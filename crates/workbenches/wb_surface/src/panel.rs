@@ -322,15 +322,15 @@ pub fn editor(
             );
             form.list("Guides", guides, &picked, curve);
             form.check("Closed back to the first", closed);
-            // End conditions shape a loft without guides that does not
-            // close; set ones stay in view to be cleared.
-            let plain = guides.is_empty() && !*closed;
-            if plain || !start.is_free() || !end.is_free() {
+            // End conditions shape a loft that does not close; set ones
+            // stay in view to be cleared.
+            if !*closed || !start.is_free() || !end.is_free() {
                 form.hint(
                     "How the surface leaves its first section and arrives at its last: \
                      free, square to the section's plane, along a direction, or tangent \
                      to a face the section lies on the edge of, a strength of 1 a slope \
-                     as long as the loft. Not with guides or Closed.",
+                     as long as the loft. With guides the strength stays 1, the guides \
+                     setting the pace. Not with Closed.",
                 );
                 loft_end_rows(form, "Start", start, &faces);
                 loft_end_rows(form, "End", end, &faces);

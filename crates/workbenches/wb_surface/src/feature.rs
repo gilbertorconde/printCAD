@@ -155,7 +155,7 @@ pub enum SurfaceFeature {
         #[serde(default)]
         guides: Vec<CurveRef>,
         /// How the surface leaves the first section; a condition at either
-        /// end takes a loft without guides that does not close.
+        /// end takes a loft that does not close.
         #[serde(default)]
         start: LoftEnd,
         /// How the surface arrives at the last section, as `start`.
