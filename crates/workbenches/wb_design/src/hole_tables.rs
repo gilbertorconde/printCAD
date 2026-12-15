@@ -105,11 +105,11 @@ impl ThreadStandard {
         }
     }
 
-    /// The radius that rounds the root of a thread of `pitch`
-    /// into its flanks, mm: the Whitworth form's 0.137329 P (BS 84, and
-    /// ISO 228-1 and ISO 7-1 for the pipe threads that share it), whose
-    /// one arc is tangent to both flanks. Zero for the forms this
-    /// table cuts with a flat root.
+    /// The radius that rounds the root of a thread of `pitch` into its
+    /// flanks, and its crest into them, mm: the Whitworth form's
+    /// 0.137329 P (BS 84, and ISO 228-1 and ISO 7-1 for the pipe threads
+    /// that share it), whose one arc is tangent to both flanks. Zero for
+    /// the forms this table cuts with flat roots and crests.
     pub fn root_radius(self, pitch: f64) -> f64 {
         match self {
             ThreadStandard::Bsw

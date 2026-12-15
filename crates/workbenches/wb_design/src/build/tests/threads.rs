@@ -157,12 +157,12 @@ fn a_thread_asks_for_the_face_its_standard_is_made_for() {
     assert_eq!(thread_op(&doc, body).1.taper, ThreadTaper::Either);
 }
 
-/// A Whitworth-form standard, parallel or taper, rounds its root with the
-/// form's 0.137329 P (BS 84, ISO 228-1, ISO 7-1); NPT, metric and a
+/// A Whitworth-form standard, parallel or taper, rounds its root and crest
+/// with the form's 0.137329 P (BS 84, ISO 228-1, ISO 7-1); NPT, metric and a
 /// thread of its own pitch keep a flat floor. No standard leans its
 /// flanks unevenly.
 #[test]
-fn a_whitworth_form_rounds_its_root() {
+fn a_whitworth_form_rounds_its_root_and_crest() {
     let (mut doc, body, sketch) = doc_with_body_sketch();
     add(&mut doc, body, pad(sketch, 6.0), "Pad");
     let id = add(&mut doc, body, thread_on(10.0, None), "Thread");
@@ -184,6 +184,7 @@ fn a_whitworth_form_rounds_its_root() {
             "{standard:?} {size}: {} not {want}",
             form.root_radius
         );
+        assert_eq!(form.crest_radius, form.root_radius, "{standard:?} {size}");
         assert_eq!(form.far_flank_deg, None);
     }
     doc.update_feature_data(id, thread_on(10.0, None).to_json())

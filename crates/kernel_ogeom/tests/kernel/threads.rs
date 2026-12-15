@@ -693,7 +693,6 @@ mod heavy {
     /// 0.137329 P as its root is: the crest's arcs meet in one arc across
     /// the land, tangent to the face.
     #[test]
-    #[ignore = "kernel: make_thread fails when crest arcs take the whole land (ogeom-rs#1812)"]
     fn a_whitworth_crest_rounds_its_whole_land() {
         let taken = crest_takes(0.137_329);
         assert!(taken > 0.05, "{taken} mm³");
