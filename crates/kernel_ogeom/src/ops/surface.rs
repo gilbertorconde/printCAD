@@ -19,9 +19,9 @@ use ogeom::algo::{
 use ogeom::geom::{PlaneSurface, SurfaceGeometry};
 use ogeom::math::{Axis, Direction, Point, Transform, Vector};
 use ogeom::offset::{
-    FillBoundary, LoftEnds, PipeCorners, PipeLaw, make_filling_n, make_loft_surface,
-    make_loft_surface_with_ends, make_pipe_shell_with, make_ruled, make_sweep_surface,
-    make_sweep_two_rails, make_thick_sheet, offset_sheet,
+    FillBoundary, PipeCorners, PipeLaw, make_filling_n, make_loft_surface,
+    make_loft_surface_with_contacts, make_pipe_shell_with, make_ruled, make_sweep_surface,
+    make_sweep_surface_with_contacts, make_sweep_two_rails, make_thick_sheet, offset_sheet,
 };
 use ogeom::topo::{Model, Shape, ShapeType, explore_unique};
 
@@ -144,7 +144,9 @@ pub fn apply(model: &mut Model, base: Option<&Shape>, op: &SurfaceOp) -> Result<
             profile,
             path,
             frame,
-        } => sweep(model, base, profile, path, frame)?,
+            start,
+            end,
+        } => sweep(model, base, profile, path, frame, (*start, *end))?,
         SurfaceOp::Offset { faces, distance } => offset(model, base, faces, *distance)?,
         SurfaceOp::Blend {
             first,
@@ -574,12 +576,10 @@ fn loft_with_ends(
     start: kernel_api::LoftEnd,
     end: kernel_api::LoftEnd,
 ) -> Result<Shape, String> {
-    let ends = LoftEnds::new(
-        super::loft_pipe::kernel_end(start, "start")?,
-        super::loft_pipe::kernel_end(end, "end")?,
-    );
+    let start = super::loft_pipe::kernel_contact(model, base, start, "start")?;
+    let end = super::loft_pipe::kernel_contact(model, base, end, "end")?;
     let shapes = shapes_of(model, base, sections)?;
-    make_loft_surface_with_ends(model, &shapes, ends, tol())
+    make_loft_surface_with_contacts(model, &shapes, &start, &end, tol())
         .map(traced)
         .map_err(|e| format!("the loft failed: {e}"))
 }
@@ -700,14 +700,21 @@ fn fillet_between(
 /// says. An open path runs from the end nearer the profile, wherever the
 /// path was drawn from. A path the smooth sweep refuses (one that closes
 /// or turns a sharp corner) is swept as a pipe shell of the open profile,
-/// its corners mitred.
+/// its corners mitred, unless `start` or `end` sets a condition: the skin
+/// then leaves the profile, or arrives at its far copy, as the condition
+/// says, and the smooth sweep's refusal stands.
 fn sweep(
     model: &mut Model,
     base: Option<&Shape>,
     profile: &[CurveSource],
     path: &[CurveSource],
     frame: &PipeFrame,
+    (start, end): (kernel_api::LoftEnd, kernel_api::LoftEnd),
 ) -> Result<Shape, String> {
+    let start = super::loft_pipe::kernel_contact(model, base, start, "start")?;
+    let end = super::loft_pipe::kernel_contact(model, base, end, "end")?;
+    let free = ogeom::offset::LoftContact::End(ogeom::offset::LoftEnd::Free);
+    let conditioned = start != free || end != free;
     let profiles = shapes_of(model, base, profile)?;
     let path_edges = edges_of(model, base, path)?;
     let joined = welded(model, &path_edges).map_err(|e| {
@@ -739,6 +746,14 @@ fn sweep(
     };
     let mut sheets = Vec::new();
     for curve in profiles {
+        // End conditions shape the smooth sweep alone: its refusal stands.
+        if conditioned {
+            let built =
+                make_sweep_surface_with_contacts(model, &curve, &spine, &law, &start, &end, tol())
+                    .map_err(|e| format!("the sweep failed: {e}"))?;
+            sheets.push(traced(built));
+            continue;
+        }
         let built = match make_sweep_surface(model, &curve, &spine, &law, tol()) {
             Ok(built) => built,
             Err(smooth) => {

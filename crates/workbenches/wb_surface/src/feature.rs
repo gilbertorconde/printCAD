@@ -169,6 +169,13 @@ pub enum SurfaceFeature {
         /// swept along both, scaled to the width between them.
         #[serde(default)]
         second_rail: Vec<CurveRef>,
+        /// How the surface leaves the profile; a condition at either end
+        /// takes a sweep along the path alone, with no second rail.
+        #[serde(default)]
+        start: LoftEnd,
+        /// How the surface arrives at the profile's far copy, as `start`.
+        #[serde(default)]
+        end: LoftEnd,
     },
     Offset {
         faces: Vec<FacePick>,
@@ -533,6 +540,8 @@ impl SurfaceFeature {
                 profile: Vec::new(),
                 path: Vec::new(),
                 second_rail: Vec::new(),
+                start: LoftEnd::Free,
+                end: LoftEnd::Free,
             },
             "surface.offset" => SurfaceFeature::Offset {
                 faces: Vec::new(),
@@ -662,6 +671,7 @@ impl SurfaceFeature {
                 profile,
                 path,
                 second_rail,
+                ..
             } => profile
                 .iter()
                 .chain(path)
@@ -735,6 +745,7 @@ impl SurfaceFeature {
                 profile,
                 path,
                 second_rail,
+                ..
             } => {
                 profile.clear();
                 path.clear();
@@ -892,7 +903,8 @@ mod tests {
         let sweep = serde_json::json!({"Sweep": {"profile": [], "path": []}});
         assert!(matches!(
             SurfaceFeature::from_json(&sweep).unwrap(),
-            SurfaceFeature::Sweep { second_rail, .. } if second_rail.is_empty()
+            SurfaceFeature::Sweep { second_rail, start: LoftEnd::Free, end: LoftEnd::Free, .. }
+                if second_rail.is_empty()
         ));
         let network = serde_json::json!({"FitNetwork": {"patches": [[1, 2, 3, 4]]}});
         assert!(matches!(
@@ -919,6 +931,8 @@ mod tests {
             profile: vec![CurveRef::Sketch(a)],
             path: vec![CurveRef::Sketch(b)],
             second_rail: vec![CurveRef::Sketch(g)],
+            start: LoftEnd::Free,
+            end: LoftEnd::Free,
         };
         assert_eq!(sweep.dependencies(), vec![a, b, g]);
     }

@@ -1,13 +1,21 @@
 //! A loft's start and end conditions, held to the frustum the free loft
 //! between two circles is: a condition square to the first circle keeps the
 //! wall upright as it leaves it, where the frustum's leans in, and the
-//! conditions the kernel refuses come back as the loft's own error.
+//! conditions the kernel refuses come back as the loft's own error. A loft
+//! or a swept sheet tangent to a face carries the face on: its normal just
+//! past the section is the face's.
 
 use std::f64::consts::PI;
 
-use kernel_api::{BooleanOp, LoftEnd, LoftSection, Profile, SolidOp};
+use kernel_api::{
+    BooleanOp, CurveSource, EdgeProbe, FaceProbe, KernelQueries, LoftEnd, LoftSection,
+    PrimitiveKind, ProbeAnswer, Profile, ProfilePlane, ProfileSegment, ProfileWire, ShapeProbe,
+    SolidOp, SurfaceOp,
+};
 
-use super::common::{chain, circle_wire, plane_at_z, try_chain, volume, xy_plane};
+use super::common::{
+    chain, circle_wire, is_sound, plane_at_z, primitive, try_chain, volume, xy_plane,
+};
 
 /// Circles of radius 10 at z 0 and 5 at z 20, about the Z axis.
 fn circles() -> Vec<Profile> {
@@ -108,5 +116,189 @@ fn a_direction_in_the_sections_plane_is_refused_on_the_loft() {
         refused.message.contains("lies in the section's plane"),
         "{}",
         refused.message
+    );
+}
+
+/// The outward normal of the face of `blob` nearest `point`.
+fn normal_near(blob: &[u8], point: [f64; 3]) -> [f64; 3] {
+    let answer = kernel_ogeom::QUERIES
+        .probe(
+            blob,
+            &ShapeProbe::Face {
+                name: 0,
+                point,
+                normal: [0.0; 3],
+            },
+        )
+        .expect("the probe is answered");
+    let ProbeAnswer::Face { normal, .. } = answer else {
+        panic!("{answer:?}");
+    };
+    normal
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// A frustum from radius 15 at z 0 to 10 at z 10: its wall leans in at
+/// a slope of one half, its outward normal `(2, 0, 1) / sqrt 5` at y 0.
+fn frustum_base() -> SolidOp {
+    primitive(PrimitiveKind::Cone {
+        radius1: 15.0,
+        radius2: 10.0,
+        height: 10.0,
+        angle_deg: 360.0,
+    })
+}
+
+const WALL_NORMAL: [f64; 3] = [0.894_427_190_999_915_9, 0.0, 0.447_213_595_499_957_9];
+
+fn frustum_wall() -> FaceProbe {
+    FaceProbe {
+        point: [12.5, 0.0, 5.0],
+        normal: WALL_NORMAL,
+        name: 0,
+    }
+}
+
+/// A loft from the frustum's top circle to a circle of radius 5 at z 30,
+/// leaving the first as `start` says, fused onto the frustum.
+fn loft_off_the_frustum(first_radius: f64, start: LoftEnd) -> Vec<SolidOp> {
+    vec![
+        frustum_base(),
+        SolidOp::LoftWithEnds {
+            sections: vec![
+                LoftSection::Profile(Profile {
+                    plane: plane_at_z(10.0),
+                    wires: vec![circle_wire(0.0, 0.0, first_radius)],
+                }),
+                LoftSection::Profile(Profile {
+                    plane: plane_at_z(30.0),
+                    wires: vec![circle_wire(0.0, 0.0, 5.0)],
+                }),
+            ],
+            start,
+            end: LoftEnd::Free,
+            op: BooleanOp::Fuse,
+        },
+    ]
+}
+
+/// Tangent to the frustum's wall, the loft leans in as the wall does
+/// where it leaves the top circle (the free loft leans in half as much),
+/// and the fused solid is sound.
+#[test]
+fn a_loft_tangent_to_a_wall_carries_the_wall_on() {
+    let tangent = chain(&loft_off_the_frustum(
+        10.0,
+        LoftEnd::Tangent {
+            face: Some(frustum_wall()),
+            strength: 1.0,
+        },
+    ));
+    assert!(is_sound(&tangent.brep_blob));
+    // A fiftieth of a millimetre up the wall's line past the top circle.
+    let past = [
+        10.0 - 0.02 * WALL_NORMAL[2],
+        0.0,
+        10.0 + 0.02 * WALL_NORMAL[0],
+    ];
+    let normal = normal_near(&tangent.brep_blob, past);
+    assert!(
+        dot(normal, WALL_NORMAL) > 0.9999,
+        "the loft's normal {normal:?}, the wall's {WALL_NORMAL:?}"
+    );
+    let free = chain(&loft_off_the_frustum(10.0, LoftEnd::Free));
+    let free_normal = normal_near(&free.brep_blob, past);
+    assert!(
+        dot(free_normal, WALL_NORMAL) < 0.99,
+        "the free loft leans otherwise: {free_normal:?}"
+    );
+}
+
+/// A first circle inside the wall's top edge is off the face: the
+/// kernel's refusal is the loft's error, on its op.
+#[test]
+fn a_section_off_its_tangent_face_is_refused_on_the_loft() {
+    let refused = try_chain(&loft_off_the_frustum(
+        8.0,
+        LoftEnd::Tangent {
+            face: Some(frustum_wall()),
+            strength: 1.0,
+        },
+    ))
+    .expect_err("a section the wall does not border is refused");
+    assert_eq!(refused.op_index, 1);
+    assert!(
+        refused.message.contains("tangent to"),
+        "{}",
+        refused.message
+    );
+}
+
+/// A sheet leaning at 45 degrees from the X axis up to its top edge at
+/// x = z = 10, and that edge swept on along X by 20 starting tangent to
+/// the sheet: the swept sheet leaves the edge still leaning at 45 degrees,
+/// where the free sweep runs flat.
+#[test]
+fn a_sheet_swept_on_tangent_to_a_sheet_leaves_its_edge_along_it() {
+    let xz = |origin: [f64; 3]| ProfilePlane {
+        origin,
+        x_axis: [1.0, 0.0, 0.0],
+        y_axis: [0.0, 0.0, 1.0],
+        normal: [0.0, -1.0, 0.0],
+    };
+    let line = |start: [f64; 2], end: [f64; 2]| ProfileSegment::Line { start, end };
+    let leaning = SurfaceOp::Extrude {
+        curves: vec![CurveSource::Sketch {
+            plane: xy_plane(),
+            wire: ProfileWire::new(vec![line([0.0, 0.0], [0.0, 10.0])]),
+        }],
+        direction: [1.0, 0.0, 1.0],
+        length: 10.0 * 2f64.sqrt(),
+        symmetric: false,
+    };
+    let sweep = |start: LoftEnd| SurfaceOp::Sweep {
+        profile: vec![CurveSource::Edge(EdgeProbe {
+            point: [10.0, 5.0, 10.0],
+            direction: [0.0, 1.0, 0.0],
+            faces: [0, 0],
+        })],
+        path: vec![CurveSource::Sketch {
+            plane: xz([10.0, 0.0, 10.0]),
+            wire: ProfileWire::new(vec![line([0.0, 0.0], [20.0, 0.0])]),
+        }],
+        frame: Default::default(),
+        start,
+        end: LoftEnd::Free,
+    };
+    let lean = [-0.5f64.sqrt(), 0.0, 0.5f64.sqrt()];
+    let built = |start| {
+        chain(&[
+            SolidOp::Surface(leaning.clone()),
+            SolidOp::Surface(sweep(start)),
+        ])
+    };
+    let tangent = built(LoftEnd::Tangent {
+        face: Some(FaceProbe {
+            point: [5.0, 5.0, 5.0],
+            normal: lean,
+            name: 0,
+        }),
+        strength: 0.25,
+    });
+    // A hundredth of a millimetre on along the leaning sheet's slope.
+    let past = [10.007, 5.0, 10.007];
+    let normal = normal_near(&tangent.brep_blob, past);
+    assert!(
+        dot(normal, lean).abs() > 0.9999,
+        "the swept sheet's normal {normal:?}, the leaning sheet's {lean:?}"
+    );
+    let free = built(LoftEnd::Free);
+    let free_normal = normal_near(&free.brep_blob, past);
+    assert!(
+        dot(free_normal, lean).abs() < 0.8,
+        "the free sweep runs flat: {free_normal:?}"
     );
 }

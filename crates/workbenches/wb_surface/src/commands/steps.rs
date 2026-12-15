@@ -529,8 +529,9 @@ fn fields(tool: &str) -> &'static [(&'static str, ParamKind, &'static str)] {
             (
                 "start",
                 Any,
-                "How it leaves the first section: Free (the default), {Normal = {strength}} \
-                 or {Direction = {direction = {x, y, z}, strength}}",
+                "How it leaves the first section: Free (the default), {Normal = {strength}}, \
+                 {Direction = {direction = {x, y, z}, strength}} or {Tangent = {face = \
+                 {point, normal}, strength}}, a face as pc.doc.faces lists one",
             ),
             ("end", Any, "How it arrives at the last section, as `start`"),
         ],
@@ -550,6 +551,17 @@ fn fields(tool: &str) -> &'static [(&'static str, ParamKind, &'static str)] {
                 List,
                 "A second rail, each {Sketch = id}: the profile runs from the path to it and \
                  rides both",
+            ),
+            (
+                "start",
+                Any,
+                "How it leaves the profile, as surface.loft's `start`; its strength the share \
+                 of the path it takes to run into the plain sweep. Not with a second rail",
+            ),
+            (
+                "end",
+                Any,
+                "How it arrives at the profile's far copy, as `start`",
             ),
         ],
         "surface.offset" => &[

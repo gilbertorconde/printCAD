@@ -1283,6 +1283,100 @@ mod tests {
         assert_eq!(click(&mut wb, &mut doc, "Mode", 2).0, Split);
     }
 
+    /// A loft's start set tangent to a face takes no face until one is
+    /// picked; "Use selected face" then takes the picked face, as the
+    /// kernel's probe finds it, and the strength typed stays with it.
+    #[test]
+    fn a_lofts_start_takes_a_picked_face_to_be_tangent_to() {
+        use kernel_api::{FaceProbe, LoftEnd};
+        let Scene {
+            mut doc,
+            first,
+            second,
+            ..
+        } = scene();
+        let body = doc.get_feature_meta(first).and_then(|n| n.body);
+        let id = doc
+            .add_feature_in_body(
+                DesignFeature::Loft {
+                    keep_inside: false,
+                    sections: vec![
+                        crate::feature::LoftSection::Feature(first),
+                        crate::feature::LoftSection::Feature(second),
+                    ],
+                    ruled: false,
+                    closed: false,
+                    start: LoftEnd::Free,
+                    end: LoftEnd::Free,
+                    subtractive: false,
+                    refine: false,
+                    boolean_tolerance: None,
+                },
+                "Loft".to_string(),
+                body,
+            )
+            .unwrap();
+        let mut wb = DesignWorkbench::default();
+        let panel = panel();
+        open(&mut wb, &panel, &mut doc, id);
+        let wall = core_document::FaceRef {
+            point: [10.0, 2.0, 5.0],
+            normal: [1.0, 0.0, 0.0],
+            surface: None,
+            name: 3,
+        };
+        let edit = |wb: &mut DesignWorkbench,
+                    doc: &mut Document,
+                    picked: Option<core_document::FaceRef>,
+                    named: &str,
+                    event: fn(String) -> PanelEvent| {
+            let mut ctx = WorkbenchRuntimeContext::new(doc, [0.0; 3], [0.0; 3], (0, 0, 800, 600));
+            ctx.active_document_object = Some(id);
+            ctx.selected_face = picked;
+            let widgets = wb.task_widgets(&mut ctx, id);
+            let wid = widget_id(&widgets, named).unwrap_or_else(|| panic!("no {named}"));
+            wb.task_event(&mut ctx, id, &event(wid));
+            match DesignFeature::from_json(doc.get_feature_data(id).unwrap()).unwrap() {
+                DesignFeature::Loft { start, .. } => start,
+                _ => unreachable!(),
+            }
+        };
+        assert_eq!(
+            edit(&mut wb, &mut doc, None, "Start", |id| PanelEvent::Choice {
+                id,
+                index: 3
+            }),
+            LoftEnd::Tangent {
+                face: None,
+                strength: 1.0
+            }
+        );
+        let picked = edit(&mut wb, &mut doc, Some(wall), "Use selected face", |id| {
+            PanelEvent::Button { id }
+        });
+        let wall_probe = FaceProbe {
+            point: [10.0, 2.0, 5.0],
+            normal: [1.0, 0.0, 0.0],
+            name: 3,
+        };
+        assert_eq!(
+            picked,
+            LoftEnd::Tangent {
+                face: Some(wall_probe),
+                strength: 1.0
+            }
+        );
+        assert_eq!(
+            edit(&mut wb, &mut doc, None, "Start strength", |id| {
+                PanelEvent::Number { id, value: 0.5 }
+            }),
+            LoftEnd::Tangent {
+                face: Some(wall_probe),
+                strength: 0.5
+            }
+        );
+    }
+
     /// Selecting a feature opens nothing; asking to edit it does, and
     /// accepting leaves it selected, out of its task.
     #[test]

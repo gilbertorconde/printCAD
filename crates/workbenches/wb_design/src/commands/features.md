@@ -205,9 +205,11 @@ smoothly through them. `closed = true` loops back to the first.
 
 `start` and `end` say how the walls leave the first section and arrive at the
 last: `"Free"` (the default), `{Normal = {strength = s}}` square to the
-section, or `{Direction = {direction = {x, y, z}, strength = s}}` along a
-direction in the body's frame. A strength of 1 is a slope as long as the loft
-through its sections. A condition takes a smooth loft that does not close
+section, `{Direction = {direction = {x, y, z}, strength = s}}` along a
+direction in the body's frame, or `{Tangent = {face = {point = {x, y, z},
+normal = {x, y, z}}, strength = s}}` tangent to a face of the body's solid
+that the section lies on the edge of, carrying the face on. A strength of 1 is
+a slope as long as the loft through its sections. A condition takes a smooth loft that does not close
 (neither `ruled` nor `closed`); the kernel refuses a direction in the
 section's plane and a strength that is not positive, each as the loft's error.
 
