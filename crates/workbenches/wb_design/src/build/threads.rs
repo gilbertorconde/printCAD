@@ -57,8 +57,8 @@ fn thread_taper(feature: &DesignFeature) -> ThreadTaper {
     }
 }
 
-/// The radius rounding a thread's root into its flanks: its standard's,
-/// none for a thread of its own pitch and depth.
+/// The radius rounding a thread's root and crest into its flanks: its
+/// standard's, none for a thread of its own pitch and depth.
 fn thread_root_radius(feature: &DesignFeature, pitch: f64) -> f64 {
     match feature {
         DesignFeature::Thread {
@@ -169,10 +169,7 @@ pub(super) fn thread_ops(feature: &DesignFeature) -> Result<Vec<SolidOp>, String
             taper: thread_taper(feature),
             far_flank_deg: None,
             root_radius: thread_root_radius(feature, pitch),
-            // Every standard's crest is cut sharp: the Whitworth form's
-            // rounded crest takes its whole land, which the kernel's cut
-            // does not close.
-            crest_radius: 0.0,
+            crest_radius: thread_root_radius(feature, pitch),
         },
     }])
 }
