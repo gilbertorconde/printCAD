@@ -975,11 +975,14 @@ assert(#pc.doc.faces{body = body} == 6)
 
 Finds the small features of the solid where the feature stands, each time the
 body builds, and deletes their faces as `design.delete_faces` does. `rounds`,
-`chamfers` and `holes` (all on when left out) choose the kinds;
-`round_radius` (1 mm), `chamfer_width` (1 mm) and `hole_diameter` (3 mm) are
-the largest of each taken off. A round is a cylinder, torus or sphere face
-meeting two faces tangent; a chamfer a flat or conical face meeting two at a
-slant; `holes` takes bosses as well. A solid with none of them builds
+`chamfers` and `holes` (all on when left out) and `slots` (off when left out)
+choose the kinds; `round_radius` (1 mm), `chamfer_width` (1 mm),
+`hole_diameter` (3 mm) and `slot_width` (3 mm) are the largest of each taken
+off. A round is a cylinder, torus or sphere face meeting two faces tangent; a
+chamfer a flat or conical face meeting two at a slant; `holes` takes bosses as
+well; a slot is two parallel flat walls `slot_width` apart or less, with its
+floor and its flat or round ends: a keyway, a groove, a slot through a plate.
+A step, a dovetail and a T-slot are not slots. A solid with none of them builds
 unchanged; one whose openings the kernel cannot close fails on the feature
 with its reason.
 
@@ -1008,6 +1011,24 @@ pc.design.set{feature = defeature, round_radius = 0.5, hole_diameter = 3}
 assert(#pc.doc.rebuild() == 0, "nothing small enough is found")
 volume = pc.doc.measure{body = body}.volume
 assert(math.abs(volume - before) < 1e-6, volume)
+```
+
+### A groove across a block's top closed by its width
+
+```lua
+local s = pc.sketch.new{plane = "XY"}
+pc.sketch.rect{sketch = s, x = 0, y = 0, width = 20, height = 20}
+local pad = pc.design.pad{sketch = s, length = 10}
+local body = pc.doc.feature{id = pad}.body
+local top = pc.sketch.new{body = body, plane = "XY", offset = 10}
+pc.sketch.rect{sketch = top, x = 4, y = 0, width = 2, height = 20}
+pc.design.pocket{sketch = top, depth = 3}
+assert(#pc.doc.rebuild() == 0, "the groove cuts")
+pc.design.defeature{body = body, rounds = false, chamfers = false, holes = false,
+  slots = true, slot_width = 3}
+assert(#pc.doc.rebuild() == 0, "the defeature builds")
+local volume = pc.doc.measure{body = body}.volume
+assert(math.abs(volume - 4000) < 1e-3, volume)
 ```
 
 ## design.offset_faces

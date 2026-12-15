@@ -9,6 +9,7 @@ version first.
 ### Design
 - Faces of sweeps, lofts through faces, surfaces and rib webs now take their names from how they were built, so picks on them in older files may need picking again.
 - Fillet rounds an edge whose wall is lower than its radius by rolling over onto the face beyond, where it failed before.
+- Defeature takes off slots and keyways up to a width, closing each as Delete faces does.
 - Offset and Move faces carry a face past its neighbours: a boss's top pushed down past its base becomes a pocket or a hole through, and a pocket's floor pushed up past the top becomes a boss.
 - Loft takes a new start or end condition, Tangent to face: pick a face of the solid whose edge the section lies on, and the loft carries that face on smoothly.
 

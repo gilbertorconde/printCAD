@@ -4566,7 +4566,7 @@ assert(math.abs(volume - 1000) < 1e-3, volume)
 assert(#pc.doc.faces{body = body} == 6)
 ```
 
-`pc.design.defeature`: Find the small rounds, chamfers and holes and delete them.
+`pc.design.defeature`: Find the small rounds, chamfers, holes and slots and delete them.
 
 - `sketch` (id, optional): The sketch it uses
 - `body` (id, optional): The body it goes in; the sketch's body when left out
@@ -4579,7 +4579,7 @@ assert(#pc.doc.faces{body = body} == 6)
 Notes:
 
 - It makes the feature and builds nothing: a feature that cannot build is told by `pc.doc.rebuild()`, in the list it returns, and its body stays the solid before it. A misspelt field is refused here, naming the fields the feature has.
-- Finds the small features of the solid where the feature stands, each time the body builds, and deletes their faces as `design.delete_faces` does. `rounds`, `chamfers` and `holes` (all on when left out) choose the kinds; `round_radius` (1 mm), `chamfer_width` (1 mm) and `hole_diameter` (3 mm) are the largest of each taken off. A round is a cylinder, torus or sphere face meeting two faces tangent; a chamfer a flat or conical face meeting two at a slant; `holes` takes bosses as well. A solid with none of them builds unchanged; one whose openings the kernel cannot close fails on the feature with its reason.
+- Finds the small features of the solid where the feature stands, each time the body builds, and deletes their faces as `design.delete_faces` does. `rounds`, `chamfers` and `holes` (all on when left out) and `slots` (off when left out) choose the kinds; `round_radius` (1 mm), `chamfer_width` (1 mm), `hole_diameter` (3 mm) and `slot_width` (3 mm) are the largest of each taken off. A round is a cylinder, torus or sphere face meeting two faces tangent; a chamfer a flat or conical face meeting two at a slant; `holes` takes bosses as well; a slot is two parallel flat walls `slot_width` apart or less, with its floor and its flat or round ends: a keyway, a groove, a slot through a plate. A step, a dovetail and a T-slot are not slots. A solid with none of them builds unchanged; one whose openings the kernel cannot close fails on the feature with its reason.
 
 See also `pc.doc.rebuild`, `pc.design.set`, `pc.design.delete_faces`, `pc.design.recognize_holes`.
 

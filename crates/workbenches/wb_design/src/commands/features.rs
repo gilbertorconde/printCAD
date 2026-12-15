@@ -58,7 +58,7 @@ pub(super) const FEATURES: &[(&str, &str)] = &[
     ),
     (
         "design.defeature",
-        "Find the small rounds, chamfers and holes and delete them",
+        "Find the small rounds, chamfers, holes and slots and delete them",
     ),
     (
         "design.offset_faces",

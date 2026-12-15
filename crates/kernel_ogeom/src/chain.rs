@@ -1316,6 +1316,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 max_round_radius,
                 max_chamfer_width,
                 max_hole_diameter,
+                max_slot_width,
             } => {
                 let solid =
                     base.ok_or_else(|| err("defeaturing needs an existing solid".into()))?;
@@ -1326,6 +1327,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                         round_radius: *max_round_radius,
                         chamfer_width: *max_chamfer_width,
                         hole_diameter: *max_hole_diameter,
+                        slot_width: *max_slot_width,
                     },
                 )
                 .map_err(&err)?
