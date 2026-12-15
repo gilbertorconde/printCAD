@@ -313,6 +313,8 @@ pub(super) fn dressup_editor(
             chamfer_width,
             holes,
             hole_diameter,
+            slots,
+            slot_width,
         } => {
             changed |= f.check(rounds, "Rounds", "Fillets up to the radius below");
             if *rounds {
@@ -326,10 +328,15 @@ pub(super) fn dressup_editor(
             if *holes {
                 changed |= mm_drag(f, fx, hole_diameter, ("Hole diameter", "hole_diameter"));
             }
+            changed |= f.check(slots, "Slots and keyways", "Up to the width below");
+            if *slots {
+                changed |= mm_drag(f, fx, slot_width, ("Slot width", "slot_width"));
+            }
             taper_note(
                 f,
                 "The features are found on the solid each time it builds, so an edit before \
-                 this one that adds or resizes a fillet, a chamfer or a hole is picked up. \
+                 this one that adds or resizes a fillet, a chamfer, a hole or a slot is picked \
+                 up. \
                  The faces around each one grow to close it, as Delete faces does.",
             );
         }

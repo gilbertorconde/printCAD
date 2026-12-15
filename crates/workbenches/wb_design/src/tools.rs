@@ -613,6 +613,8 @@ impl DesignWorkbench {
                         chamfer_width: 1.0,
                         holes: true,
                         hole_diameter: 3.0,
+                        slots: false,
+                        slot_width: crate::feature::default_slot_width(),
                     },
                     "Defeature",
                 )

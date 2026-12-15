@@ -4799,6 +4799,7 @@ fn defeature_removes_only_the_kinds_and_sizes_it_is_given() {
             max_round_radius: round,
             max_chamfer_width: chamfer,
             max_hole_diameter: hole,
+            max_slot_width: None,
         });
         try_chain(&ops)
     };
@@ -4944,6 +4945,68 @@ fn removing_a_keyways_faces_closes_the_shaft() {
     ])
     .unwrap_or_else(|e| panic!("{}", e.message));
     assert!(is_sound(&closed.brep_blob));
+    let back = volume(&closed.brep_blob);
+    assert!((back - full).abs() < full * 1e-6, "{back} mm³, not {full}");
+}
+
+/// The block with two grooves across its top, 3 deep and open at both
+/// ends, 2 and 6 mm wide, and a shaft with a closed keyway 2 mm wide:
+/// Defeature takes off each slot up to its width, the 2 mm groove alone
+/// at 3 mm and both at 7, and closes the keyway, the shaft full again.
+#[test]
+fn defeature_takes_off_slots_up_to_their_width() {
+    let groove = |x0: f64, x1: f64| {
+        extrude_on(
+            plane_at_z(7.0),
+            vec![rect_wire(x0, 0.0, x1, 20.0)],
+            ExtrudeTermination::Blind { distance: 3.0 },
+            false,
+            BooleanOp::Cut,
+        )
+    };
+    let slotted = |width: f64| {
+        let built = try_chain(&[
+            block(),
+            groove(4.0, 6.0),
+            groove(10.0, 16.0),
+            SolidOp::Defeature {
+                max_round_radius: None,
+                max_chamfer_width: None,
+                max_hole_diameter: None,
+                max_slot_width: Some(width),
+            },
+        ])
+        .unwrap_or_else(|e| panic!("{width} mm: {}", e.message));
+        assert!(is_sound(&built.brep_blob), "{width} mm");
+        volume(&built.brep_blob)
+    };
+    near(
+        slotted(3.0),
+        4000.0 - 6.0 * 20.0 * 3.0,
+        "the narrow groove closed",
+    );
+    near(slotted(7.0), 4000.0, "both closed");
+
+    let shaft = blind_pad(vec![circle_wire(0.0, 0.0, 5.0)], 20.0, BooleanOp::NewSolid);
+    let keyway = extrude_on(
+        plane_at_z(5.0),
+        vec![rect_wire(4.0, -1.0, 6.0, 1.0)],
+        ExtrudeTermination::Blind { distance: 10.0 },
+        false,
+        BooleanOp::Cut,
+    );
+    let full = volume(&chain(std::slice::from_ref(&shaft)).brep_blob);
+    let closed = try_chain(&[
+        shaft,
+        keyway,
+        SolidOp::Defeature {
+            max_round_radius: None,
+            max_chamfer_width: None,
+            max_hole_diameter: None,
+            max_slot_width: Some(3.0),
+        },
+    ])
+    .unwrap_or_else(|e| panic!("{}", e.message));
     let back = volume(&closed.brep_blob);
     assert!((back - full).abs() < full * 1e-6, "{back} mm³, not {full}");
 }

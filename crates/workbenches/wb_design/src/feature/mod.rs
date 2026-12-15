@@ -907,9 +907,9 @@ pub enum DesignFeature {
     /// Delete faces of the solid and close the openings from their
     /// neighbours: a hole, a boss or a round taken away.
     DeleteFaces { faces: Vec<FacePick> },
-    /// Find the small rounds, chamfers, holes and bosses of the solid as
-    /// it stands when it builds, and delete them as Delete Faces does:
-    /// each kind that is on, up to its limit.
+    /// Find the small rounds, chamfers, holes, bosses and slots of the
+    /// solid as it stands when it builds, and delete them as Delete Faces
+    /// does: each kind that is on, up to its limit.
     Defeature {
         #[walk(setting)]
         rounds: bool,
@@ -926,6 +926,13 @@ pub enum DesignFeature {
         /// mm: the largest hole or boss diameter taken off.
         #[walk(length("hole_diameter", "Hole diameter"))]
         hole_diameter: f32,
+        #[serde(default)]
+        #[walk(setting)]
+        slots: bool,
+        /// mm: the widest slot or keyway taken off.
+        #[serde(default = "default_slot_width")]
+        #[walk(length("slot_width", "Slot width"))]
+        slot_width: f32,
     },
     /// Push or pull faces of the solid along their outward normals, the
     /// faces around them following: a wall thicker, a bore wider.
@@ -1335,6 +1342,11 @@ pub enum DesignFeature {
         #[walk(setting)]
         options: BorrowOptions,
     },
+}
+
+/// A new Defeature's widest slot, mm.
+pub(crate) fn default_slot_width() -> f32 {
+    3.0
 }
 
 fn default_true() -> bool {

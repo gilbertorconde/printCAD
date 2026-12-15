@@ -434,10 +434,12 @@ pub(super) fn plan_dressup(
             chamfer_width,
             holes,
             hole_diameter,
+            slots,
+            slot_width,
         } => {
-            if !(*rounds || *chamfers || *holes) {
+            if !(*rounds || *chamfers || *holes || *slots) {
                 return Err(fail(
-                    "turn on rounds, chamfers or holes to find something to remove".into(),
+                    "turn on rounds, chamfers, holes or slots to find something to remove".into(),
                 ));
             }
             let limit = |on: bool, size: f32, what: &str| -> Result<Option<f64>, BuildError> {
@@ -453,6 +455,7 @@ pub(super) fn plan_dressup(
                 max_round_radius: limit(*rounds, *round_radius, "round radius")?,
                 max_chamfer_width: limit(*chamfers, *chamfer_width, "chamfer width")?,
                 max_hole_diameter: limit(*holes, *hole_diameter, "hole diameter")?,
+                max_slot_width: limit(*slots, *slot_width, "slot width")?,
             };
             plan.ops.push(op);
         }
