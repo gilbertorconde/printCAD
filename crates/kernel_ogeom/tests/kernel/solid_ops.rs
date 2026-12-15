@@ -4833,3 +4833,81 @@ fn defeature_removes_only_the_kinds_and_sizes_it_is_given() {
         "{refused}"
     );
 }
+
+/// The block with a 5 × 5 square at its top's middle raised 3 mm (`op`
+/// fuse) or sunk 3 mm (cut).
+fn block_with_square(op: BooleanOp) -> Vec<SolidOp> {
+    let square = vec![rect_wire(7.5, 7.5, 12.5, 12.5)];
+    let at_top = extrude_on(
+        plane_at_z(10.0),
+        square,
+        ExtrudeTermination::Blind { distance: 3.0 },
+        op == BooleanOp::Cut,
+        op,
+    );
+    vec![block(), at_top]
+}
+
+/// `volume` within a thousandth of a cubic millimetre of `want`.
+fn near(volume: f64, want: f64, what: &str) {
+    assert!(
+        (volume - want).abs() < 1e-3,
+        "{what}: {volume} mm³, not {want}"
+    );
+}
+
+/// The volume of `ops` and then the faces at `point` offset by
+/// `distance`.
+fn offset_volume(mut ops: Vec<SolidOp>, point: [f64; 3], distance: f64) -> f64 {
+    ops.push(SolidOp::OffsetFaces {
+        faces: vec![point],
+        face_names: Vec::new(),
+        distance,
+    });
+    let built = try_chain(&ops).unwrap_or_else(|e| panic!("{distance} mm: {}", e.message));
+    assert!(is_sound(&built.brep_blob), "{distance} mm");
+    volume(&built.brep_blob)
+}
+
+/// A boss's top offset down past the face it stands on turns the boss
+/// into a pocket, and down past the block's bottom into a hole through;
+/// a pocket's floor offset up past the top turns it into a boss.
+#[test]
+fn a_face_offset_past_its_neighbours_turns_a_boss_into_a_pocket_and_back() {
+    let boss = block_with_square(BooleanOp::Fuse);
+    let pocket = block_with_square(BooleanOp::Cut);
+    near(volume(&chain(&boss).brep_blob), 4075.0, "the boss");
+    let boss_top = [10.0, 10.0, 13.0];
+    near(
+        offset_volume(boss.clone(), boss_top, -6.0),
+        3925.0,
+        "a pocket 3 deep",
+    );
+    near(
+        offset_volume(boss, boss_top, -14.0),
+        3750.0,
+        "a hole through",
+    );
+    let floor = [10.0, 10.0, 7.0];
+    near(offset_volume(pocket, floor, 6.0), 4075.0, "a boss 3 tall");
+}
+
+/// A boss's top moved down by a translation past the face it stands on
+/// sinks into a pocket, as an offset does.
+#[test]
+fn a_face_moved_past_its_neighbours_turns_a_boss_into_a_pocket() {
+    let mut ops = block_with_square(BooleanOp::Fuse);
+    ops.push(SolidOp::MoveFaces {
+        faces: vec![[10.0, 10.0, 13.0]],
+        face_names: Vec::new(),
+        transform: [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, -6.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ],
+    });
+    let built = try_chain(&ops).unwrap_or_else(|e| panic!("{}", e.message));
+    assert!(is_sound(&built.brep_blob));
+    near(volume(&built.brep_blob), 3925.0, "a pocket 3 deep");
+}
