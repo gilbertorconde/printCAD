@@ -101,7 +101,7 @@ fn join_label(join: &kernel_api::EdgeContinuity) -> String {
 /// What a walk of the task's panel left: the step as edited, or the
 /// analysis's display.
 enum Walked {
-    Step(FeatureId, SurfaceFeature),
+    Step(FeatureId, Box<SurfaceFeature>),
     Analysis(analysis::Display),
 }
 
@@ -455,7 +455,7 @@ impl SurfaceWorkbench {
                 &mut feature,
                 selection,
             );
-            return Some(Walked::Step(task.feature, feature));
+            return Some(Walked::Step(task.feature, Box::new(feature)));
         }
         let analysis = self.tab.analysis.as_ref()?;
         let range = analysis.range(ctx.document, ctx.kernel, &ctx.sketch_palette);
@@ -1684,6 +1684,64 @@ mod tests {
         };
         assert_eq!((flip_first, flip_second), (false, true));
         assert!(matches!(bench.task_widgets(&ctx)[..], [Widget::Stack(_)]));
+    }
+
+    /// A sweep's start set tangent to a face in its panel takes the face
+    /// picked, as the kernel's probe finds it, and its strength, and both
+    /// stay in the step written to the document.
+    #[test]
+    fn a_sweeps_start_takes_a_picked_face_to_be_tangent_to() {
+        use bench_api::PanelEvent as E;
+        use kernel_api::{FaceProbe, LoftEnd};
+        let mut document = Document::new("t");
+        let body = document.create_body(Some("Sheet".into()));
+        let id = document
+            .add_feature_in_body(
+                SurfaceFeature::for_tool("surface.sweep").unwrap(),
+                "Sweep".into(),
+                Some(body),
+            )
+            .unwrap();
+        let mut bench = SurfaceWorkbench::default();
+        let mut ctx = core_document::testing::ctx(&mut document);
+        ctx.selected_body_id = Some(body.0);
+        ctx.selected_face = Some(core_document::FaceRef {
+            point: [5.0, 5.0, 5.0],
+            normal: [-0.6, 0.0, 0.8],
+            surface: None,
+            name: 7,
+        });
+        bench.edit_feature(&mut ctx, id);
+        bench.task_event(
+            &mut ctx,
+            &E::Choice {
+                id: "Start".into(),
+                index: 3,
+            },
+        );
+        bench.task_event(
+            &mut ctx,
+            &E::Number {
+                id: "Start strength".into(),
+                value: 0.25,
+            },
+        );
+        let step = SurfaceWorkbench::step(&ctx, id);
+        let Some(SurfaceFeature::Sweep { start, end, .. }) = step else {
+            panic!("{step:?}")
+        };
+        assert_eq!(
+            start,
+            LoftEnd::Tangent {
+                face: Some(FaceProbe {
+                    point: [5.0, 5.0, 5.0],
+                    normal: [f64::from(-0.6f32), 0.0, f64::from(0.8f32)],
+                    name: 7,
+                }),
+                strength: 0.25,
+            }
+        );
+        assert_eq!(end, LoftEnd::Free);
     }
 
     #[test]

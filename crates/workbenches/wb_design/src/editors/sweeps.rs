@@ -244,7 +244,7 @@ pub(super) fn sweep_editor(
                              turn Ruled and Closed off, or set both ends free",
                         );
                     }
-                    loft_end_editor(f, "Start", start) | loft_end_editor(f, "End", end)
+                    loft_end_editor(f, ctx, "Start", start) | loft_end_editor(f, ctx, "End", end)
                 });
             }
             changed |= f.check(subtractive, "Subtractive", "");
@@ -737,17 +737,38 @@ fn loft_end_label(end: &LoftEnd) -> &'static str {
         LoftEnd::Free => "Free",
         LoftEnd::Normal { .. } => "Square to section",
         LoftEnd::Direction { .. } => "Along a direction",
+        LoftEnd::Tangent { .. } => "Tangent to face",
+    }
+}
+
+/// A picked face as the kernel's probe finds it.
+fn face_probe(pick: FacePick) -> kernel_api::FaceProbe {
+    kernel_api::FaceProbe {
+        point: pick.point.map(f64::from),
+        normal: pick.normal.map(f64::from),
+        name: pick.name,
     }
 }
 
 /// How a loft meets its first (`which` "Start") or last ("End") section:
-/// free, square to it, or along a direction, each with its strength.
-fn loft_end_editor(f: &mut Form, which: &str, end: &mut LoftEnd) -> bool {
+/// free, square to it, along a direction or tangent to a face of the
+/// solid, each with its strength.
+fn loft_end_editor(
+    f: &mut Form,
+    ctx: &WorkbenchRuntimeContext,
+    which: &str,
+    end: &mut LoftEnd,
+) -> bool {
+    let picked = super::picked_face(ctx).map(|face| face_probe(FacePick::of(face)));
     let kinds = [
         LoftEnd::Free,
         LoftEnd::Normal { strength: 1.0 },
         LoftEnd::Direction {
             direction: [0.0, 0.0, 1.0],
+            strength: 1.0,
+        },
+        LoftEnd::Tangent {
+            face: picked,
             strength: 1.0,
         },
     ];
@@ -756,7 +777,8 @@ fn loft_end_editor(f: &mut Form, which: &str, end: &mut LoftEnd) -> bool {
         .position(|k| std::mem::discriminant(end) == std::mem::discriminant(k));
     let hint = "Free lets the skin take its own slope; square to section leaves it at a \
                 right angle to the section's plane; along a direction leaves it along a \
-                direction in the body's frame";
+                direction in the body's frame; tangent to face carries on a face of the \
+                solid whose edge the section lies on";
     let mut changed = false;
     if let Some(i) = f.select_hinted(
         which,
@@ -790,6 +812,26 @@ fn loft_end_editor(f: &mut Form, which: &str, end: &mut LoftEnd) -> bool {
             for (value, axis) in direction.iter_mut().zip(["X", "Y", "Z"]) {
                 changed |= loft_end_number(f, &format!("{which} direction {axis}:"), value, "");
             }
+            changed |= loft_end_number(f, &format!("{which} strength:"), strength, strength_hint);
+        }
+        LoftEnd::Tangent { face, strength } => {
+            f.flow(&format!("{which} face"), true, |f| {
+                match face {
+                    Some(p) => mono_value(f, &coords(p.point.map(|c| c as f32)), true),
+                    None => mono_value(f, "(none)", false),
+                }
+                if use_button(
+                    f,
+                    "Use selected face",
+                    picked.is_some(),
+                    "Click the face of the solid the section lies on the edge of, then press \
+                     this",
+                ) && let Some(pick) = picked
+                {
+                    *face = Some(pick);
+                    changed = true;
+                }
+            });
             changed |= loft_end_number(f, &format!("{which} strength:"), strength, strength_hint);
         }
     }

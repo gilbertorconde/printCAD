@@ -5,8 +5,8 @@ use ogeom::algo::transformed;
 use ogeom::geom::Curve3d;
 use ogeom::math::{Axis, Direction, Point, Transform, Vector};
 use ogeom::offset::{
-    LoftEnds, PipeCorners, PipeLaw, make_loft, make_loft_skinned, make_loft_skinned_closed,
-    make_loft_solid, make_loft_solid_with_ends, make_pipe_sections, make_pipe_shell_with,
+    LoftContact, PipeCorners, PipeLaw, make_loft, make_loft_skinned, make_loft_skinned_closed,
+    make_loft_solid, make_loft_solid_with_contacts, make_pipe_sections, make_pipe_shell_with,
 };
 use ogeom::topo::{Model, NodeData, Shape};
 
@@ -78,12 +78,12 @@ pub fn loft_tool(
 }
 
 /// How a loft's walls run between its sections.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Skin {
     /// Smooth or ruled, open or closed back round to the first section.
     Plain { ruled: bool, closed: bool },
     /// Smooth and open, meeting its first and last sections as these say.
-    Ends(LoftEnds),
+    Ends(LoftContact, LoftContact),
 }
 
 /// A loft through sections that may be profiles, flat faces of `base` or
@@ -110,27 +110,32 @@ pub fn loft_with_ends_tool(
     end: LoftEnd,
 ) -> Result<Shape, String> {
     let built = through_sections(model, base, sections, false)?;
-    let mut start = kernel_end(start, "start")?;
-    let mut end = kernel_end(end, "end")?;
+    let mut start = kernel_contact(model, base, start, "start")?;
+    let mut end = kernel_contact(model, base, end, "end")?;
     // A first point goes last: the conditions go round with it, a
     // direction leaving the first section arriving at the last.
     if matches!(sections.first(), Some(LoftSection::Point(_))) {
         std::mem::swap(&mut start, &mut end);
         for condition in [&mut start, &mut end] {
-            if let ogeom::offset::LoftEnd::Direction(v) = condition {
+            if let LoftContact::End(ogeom::offset::LoftEnd::Direction(v)) = condition {
                 *v = -*v;
             }
         }
     }
-    loft_sections(model, built, Skin::Ends(LoftEnds::new(start, end)))
+    loft_sections(model, built, Skin::Ends(start, end))
 }
 
-/// The kernel's form of an end condition, `which` end it is for its
-/// refusals.
-pub(crate) fn kernel_end(end: LoftEnd, which: &str) -> Result<ogeom::offset::LoftEnd, String> {
+/// The kernel's form of an end condition, a tangent face found in `base`,
+/// `which` end it is for its refusals.
+pub(crate) fn kernel_contact(
+    model: &mut Model,
+    base: Option<&Shape>,
+    end: LoftEnd,
+    which: &str,
+) -> Result<LoftContact, String> {
     Ok(match end {
-        LoftEnd::Free => ogeom::offset::LoftEnd::Free,
-        LoftEnd::Normal { strength } => ogeom::offset::LoftEnd::Normal(strength),
+        LoftEnd::Free => LoftContact::End(ogeom::offset::LoftEnd::Free),
+        LoftEnd::Normal { strength } => LoftContact::End(ogeom::offset::LoftEnd::Normal(strength)),
         LoftEnd::Direction {
             direction,
             strength,
@@ -139,18 +144,33 @@ pub(crate) fn kernel_end(end: LoftEnd, which: &str) -> Result<ogeom::offset::Lof
             // that is not positive would turn the direction round.
             if strength.is_nan() || strength <= 0.0 {
                 return Err(format!(
-                    "the loft's {which} condition has strength {strength}; it must be positive"
+                    "the {which} condition has strength {strength}; it must be positive"
                 ));
             }
             let v = vector(direction);
             let length = v.magnitude();
             // A direction of no length goes as it is, for the kernel to
             // refuse by name.
-            ogeom::offset::LoftEnd::Direction(if length.is_finite() && length > 0.0 {
-                v * (strength / length)
-            } else {
-                v
-            })
+            LoftContact::End(ogeom::offset::LoftEnd::Direction(
+                if length.is_finite() && length > 0.0 {
+                    v * (strength / length)
+                } else {
+                    v
+                },
+            ))
+        }
+        LoftEnd::Tangent { face, strength } => {
+            let face =
+                face.ok_or_else(|| format!("pick the face the {which} is to be tangent to"))?;
+            let base = base.ok_or_else(|| {
+                format!("the {which} condition's tangent face needs a shape to take it from")
+            })?;
+            let face = crate::probe::face_for(model, base, &face, crate::probe::Reach::Pick)
+                .map_err(|e| format!("the {which} condition's tangent face: {e}"))?;
+            LoftContact::Tangent {
+                face,
+                magnitude: strength,
+            }
         }
     })
 }
@@ -284,11 +304,11 @@ fn loft_sections(model: &mut Model, built: Vec<Section>, skin: Skin) -> Result<S
     }
 
     let outers: Vec<Shape> = built.iter().map(|s| s.outer.clone()).collect();
-    let mut solid = loft_wires(model, &outers, skin)?;
+    let mut solid = loft_wires(model, &outers, &skin)?;
 
     for hole in 0..hole_count {
         let hole_wires: Vec<Shape> = built.iter().map(|s| s.holes[hole].clone()).collect();
-        let hole_solid = loft_wires(model, &hole_wires, skin)?;
+        let hole_solid = loft_wires(model, &hole_wires, &skin)?;
         solid = ogeom::boolean::cut(model, &solid, &hole_solid, tol())
             .map(traced)
             .map_err(|e| format!("subtracting a hole loft failed: {e}"))?;
@@ -296,11 +316,11 @@ fn loft_sections(model: &mut Model, built: Vec<Section>, skin: Skin) -> Result<S
     Ok(solid)
 }
 
-fn loft_wires(model: &mut Model, wires: &[Shape], skin: Skin) -> Result<Shape, String> {
+fn loft_wires(model: &mut Model, wires: &[Shape], skin: &Skin) -> Result<Shape, String> {
     let (ruled, closed) = match skin {
-        Skin::Plain { ruled, closed } => (ruled, closed),
-        Skin::Ends(ends) => {
-            return make_loft_solid_with_ends(model, wires, ends, tol())
+        Skin::Plain { ruled, closed } => (*ruled, *closed),
+        Skin::Ends(start, end) => {
+            return make_loft_solid_with_contacts(model, wires, start, end, tol())
                 .map(traced)
                 .map_err(|e| format!("loft failed: {e}"));
         }

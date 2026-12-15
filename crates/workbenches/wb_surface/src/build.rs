@@ -339,13 +339,23 @@ pub fn op_of(
             profile,
             path,
             second_rail,
+            start,
+            end,
         } => {
             if second_rail.is_empty() {
                 SurfaceOp::Sweep {
                     profile: curves(profile)?,
                     path: curves(path)?,
                     frame: Default::default(),
+                    start: *start,
+                    end: *end,
                 }
+            } else if !start.is_free() || !end.is_free() {
+                return Err(
+                    "start and end conditions shape a sweep along one path; clear the \
+                     second rail, or set both ends free"
+                        .into(),
+                );
             } else {
                 SurfaceOp::SweepTwoRails {
                     profile: curves(profile)?,

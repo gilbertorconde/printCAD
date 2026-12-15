@@ -207,9 +207,11 @@ at rebuild.
 
 `start` and `end` say how the surface leaves its first section and arrives at
 its last: `"Free"` (the default), `{Normal = {strength = s}}` square to the
-section's plane, or `{Direction = {direction = {x, y, z}, strength = s}}`
-along a direction in the body's frame. A strength of 1 is a slope as long as
-the loft through its sections. A condition takes a loft without guides that
+section's plane, `{Direction = {direction = {x, y, z}, strength = s}}`
+along a direction in the body's frame, or `{Tangent = {face = {point =
+{x, y, z}, normal = {x, y, z}}, strength = s}}` tangent to a face of the body
+the section lies on the edge of, carrying the face on across it. A strength of
+1 is a slope as long as the loft through its sections. A condition takes a loft without guides that
 does not close; the kernel refuses a direction in the section's plane, a
 strength that is not positive and a square condition on a section that is not
 flat, each as the step's error.
@@ -266,6 +268,12 @@ fail at rebuild ("the profile's ends must sit on the rails' starts").
 The path's and rails' curves may come from several sketches: where one
 sketch's curve ends within 0.001 mm of where another's begins, they are one
 chain. A path whose curves leave a gap fails at rebuild, naming the gap.
+
+`start` and `end` take the conditions `surface.loft` takes: the surface leaves
+the profile, or arrives at its far copy, along the condition's slope and runs
+into the plain sweep over a share of the path, the strength. A face of the
+body's sheet, tangent, sweeps the sheet on from its edge. Not with a second
+rail.
 
 See also: `surface.loft`
 

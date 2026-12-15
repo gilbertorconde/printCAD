@@ -328,18 +328,20 @@ pub fn editor(
             if plain || !start.is_free() || !end.is_free() {
                 form.hint(
                     "How the surface leaves its first section and arrives at its last: \
-                     free, square to the section's plane, or along a direction, a \
-                     strength of 1 a slope as long as the loft. Not with guides or \
-                     Closed.",
+                     free, square to the section's plane, along a direction, or tangent \
+                     to a face the section lies on the edge of, a strength of 1 a slope \
+                     as long as the loft. Not with guides or Closed.",
                 );
-                loft_end_rows(form, "Start", start);
-                loft_end_rows(form, "End", end);
+                loft_end_rows(form, "Start", start, &faces);
+                loft_end_rows(form, "End", end, &faces);
             }
         }
         SurfaceFeature::Sweep {
             profile,
             path,
             second_rail,
+            start,
+            end,
         } => {
             form.list("Profile", profile, &picked, curve);
             form.list("Path", path, &picked, curve);
@@ -348,6 +350,18 @@ pub fn editor(
                  rail's and rides both, scaled to the width between them.",
             );
             form.list("Second rail", second_rail, &picked, curve);
+            // End conditions shape a sweep along one path; set ones stay in
+            // view to be cleared.
+            if second_rail.is_empty() || !start.is_free() || !end.is_free() {
+                form.hint(
+                    "How the surface leaves the profile and arrives at its far copy: free, \
+                     square to the profile, along a direction, or tangent to a face the \
+                     profile lies on the edge of. The strength is the share of the path \
+                     the surface takes to run into the plain sweep. Not with a second rail.",
+                );
+                loft_end_rows(form, "Start", start, &faces);
+                loft_end_rows(form, "End", end, &faces);
+            }
         }
         SurfaceFeature::Offset { faces: f, distance } => {
             form.list("Faces", f, &faces, face_name);
@@ -532,24 +546,28 @@ fn continuity_row(form: &mut Form, continuity: &mut Continuity) {
     );
 }
 
-/// How a loft meets its first (`which` "Start") or last ("End") section,
-/// and the strength and direction the condition takes.
-fn loft_end_rows(form: &mut Form, which: &str, end: &mut LoftEnd) {
+/// How a loft or a sweep meets its first (`which` "Start") or last
+/// ("End") section, and the strength, direction or face the condition
+/// takes; a tangent face is offered from the faces picked, the first.
+fn loft_end_rows(form: &mut Form, which: &str, end: &mut LoftEnd, faces: &[FacePick]) {
     #[derive(Clone, Copy, PartialEq)]
     enum Kind {
         Free,
         Normal,
         Direction,
+        Tangent,
     }
     let mut kind = match end {
         LoftEnd::Free => Kind::Free,
         LoftEnd::Normal { .. } => Kind::Normal,
         LoftEnd::Direction { .. } => Kind::Direction,
+        LoftEnd::Tangent { .. } => Kind::Tangent,
     };
     let options = [
         (Kind::Free, "Free"),
         (Kind::Normal, "Square to the section"),
         (Kind::Direction, "Along a direction"),
+        (Kind::Tangent, "Tangent to a face"),
     ];
     if form.select(which, &mut kind, &options) {
         *end = match kind {
@@ -557,6 +575,10 @@ fn loft_end_rows(form: &mut Form, which: &str, end: &mut LoftEnd) {
             Kind::Normal => LoftEnd::Normal { strength: 1.0 },
             Kind::Direction => LoftEnd::Direction {
                 direction: [0.0, 0.0, 1.0],
+                strength: 1.0,
+            },
+            Kind::Tangent => LoftEnd::Tangent {
+                face: faces.first().map(probe_of),
                 strength: 1.0,
             },
         };
@@ -579,6 +601,36 @@ fn loft_end_rows(form: &mut Form, which: &str, end: &mut LoftEnd) {
             }
             form.number(&format!("{which} strength"), strength, Quantity::default());
         }
+        LoftEnd::Tangent { face, strength } => {
+            let mut slot = face.map(|p| pick_of(&p));
+            one(
+                form,
+                &format!("{which} face"),
+                &mut slot,
+                &first_of(faces),
+                face_name,
+            );
+            *face = slot.as_ref().map(probe_of);
+            form.number(&format!("{which} strength"), strength, Quantity::default());
+        }
+    }
+}
+
+/// A picked face as the kernel's probe finds it.
+fn probe_of(pick: &FacePick) -> kernel_api::FaceProbe {
+    kernel_api::FaceProbe {
+        point: pick.point.map(f64::from),
+        normal: pick.normal.map(f64::from),
+        name: pick.name,
+    }
+}
+
+/// A probe's face as the panel lists picks.
+fn pick_of(probe: &kernel_api::FaceProbe) -> FacePick {
+    FacePick {
+        point: probe.point.map(|c| c as f32),
+        normal: probe.normal.map(|c| c as f32),
+        name: probe.name,
     }
 }
 

@@ -3,8 +3,8 @@
 //! that wait on the kernel, which fail with a message saying so.
 
 use kernel_api::{
-    Continuity, CurveSource, ProfilePlane, ProfileSegment, ProfileWire, SolidBuildResult, SolidOp,
-    SurfaceOp, TessellationSettings,
+    Continuity, CurveSource, LoftEnd, ProfilePlane, ProfileSegment, ProfileWire, SolidBuildResult,
+    SolidOp, SurfaceOp, TessellationSettings,
 };
 use kernel_ogeom::OgeomKernel;
 use ogeom::topo::ShapeType;
@@ -324,6 +324,8 @@ fn a_straight_path_sweeps_exactly() {
         profile: vec![open_chain(0.0)],
         path: vec![path],
         frame: Default::default(),
+        start: LoftEnd::Free,
+        end: LoftEnd::Free,
     }])
     .unwrap();
     assert_eq!(census(&result), (2, 0));
@@ -871,6 +873,8 @@ fn an_open_profile_sweeps_along_a_curve() {
         profile: vec![profile],
         path: vec![path],
         frame: Default::default(),
+        start: LoftEnd::Free,
+        end: LoftEnd::Free,
     }])
     .unwrap();
     assert_eq!(census(&result), (2, 0));
@@ -1021,6 +1025,8 @@ fn a_sweep_follows_a_line_into_a_tangent_arc() {
         profile: vec![profile],
         path: vec![path],
         frame: Default::default(),
+        start: LoftEnd::Free,
+        end: LoftEnd::Free,
     }])
     .unwrap();
 }
@@ -1048,6 +1054,8 @@ fn a_sweep_mitres_round_sharp_corners_and_closed_paths() {
             profile: vec![profile.clone()],
             path: vec![sketch(xy(0.0), path)],
             frame: Default::default(),
+            start: LoftEnd::Free,
+            end: LoftEnd::Free,
         }])
         .unwrap();
         let measured = OgeomKernel::new()
@@ -1440,6 +1448,8 @@ fn a_sweep_follows_a_path_whose_end_edges_point_inward() {
                 edge([10.0, 0.0, 5.0], [0.0, 0.0, 1.0]),
             ],
             frame: Default::default(),
+            start: LoftEnd::Free,
+            end: LoftEnd::Free,
         }),
     ])
     .unwrap();
@@ -1581,6 +1591,8 @@ fn a_sweep_starts_at_the_end_of_the_path_its_profile_sits_by() {
                 profile: vec![profile(z)],
                 path: vec![path.clone()],
                 frame: Default::default(),
+                start: LoftEnd::Free,
+                end: LoftEnd::Free,
             }])
             .unwrap();
             let (lo, hi) = bounds(&result);
@@ -2157,6 +2169,8 @@ fn edge_and_line_sweep(miss: f64) -> Result<SolidBuildResult, kernel_api::ChainE
                 line_3d([10.0, miss, 0.0], [20.0, miss, 0.0]),
             ],
             frame: Default::default(),
+            start: LoftEnd::Free,
+            end: LoftEnd::Free,
         }),
     ])
 }

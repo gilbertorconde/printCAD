@@ -107,6 +107,15 @@ pub enum LoftEnd {
     /// way the skin leaves the first section or arrives at the last, with
     /// `strength` read as for `Normal`.
     Direction { direction: [f64; 3], strength: f64 },
+    /// Tangent to the face of the running shape `face` finds, which the
+    /// section lies on the edge of: the skin carries the face on across
+    /// the section, leaving it at the first section and running into it at
+    /// the last, with `strength` read as for `Normal`. `None` until a face
+    /// is picked, which the build refuses.
+    Tangent {
+        face: Option<FaceProbe>,
+        strength: f64,
+    },
 }
 
 impl LoftEnd {
@@ -1368,12 +1377,17 @@ pub enum SurfaceOp {
         #[serde(default)]
         closed: bool,
     },
-    /// A profile curve swept along a path.
+    /// A profile curve swept along a path, leaving the profile as `start`
+    /// says and arriving at its far copy as `end` says.
     Sweep {
         profile: Vec<CurveSource>,
         path: Vec<CurveSource>,
         #[serde(default)]
         frame: PipeFrame,
+        #[serde(default, skip_serializing_if = "LoftEnd::is_free")]
+        start: LoftEnd,
+        #[serde(default, skip_serializing_if = "LoftEnd::is_free")]
+        end: LoftEnd,
     },
     /// A smooth, open surface through section curves in order, meeting its
     /// first section as `start` says and its last as `end`.
