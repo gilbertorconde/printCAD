@@ -241,6 +241,59 @@ fn a_3mf_carries_each_body_s_colours() {
     assert!(right.iter().any(|c| near(*c, green)), "{right:?}");
 }
 
+/// A 3MF says which program wrote it and what it is called, as the model's
+/// metadata, read back as written; STL has nowhere for it and ignores it.
+#[test]
+fn a_3mf_carries_the_models_metadata() {
+    use kernel_ogeom::export::export_with_metadata;
+    let mesh = TriMesh {
+        positions: vec![
+            [0.0, 0.0, 0.0],
+            [10.0, 0.0, 0.0],
+            [0.0, 10.0, 0.0],
+            [0.0, 0.0, 10.0],
+        ],
+        indices: vec![0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3],
+        faces: vec![0, 0, 0, 0],
+        ..Default::default()
+    };
+    let bodies = [ExportBody {
+        name: "Bracket".into(),
+        brep: None,
+        transform: None,
+        mesh: &mesh,
+        finish: None,
+        scale: None,
+        rounds: None,
+        colors: None,
+    }];
+    let metadata = [("Application", "printCAD 1.2.3"), ("Title", "bracket")];
+    let write = |format| {
+        export_with_metadata(
+            &bodies,
+            &[],
+            &[],
+            &metadata,
+            format,
+            &TessellationSettings::default(),
+        )
+        .unwrap()
+    };
+    let back = ogeom::io::read_3mf(
+        &write(ExportFormat::ThreeMf).bytes,
+        ogeom::core::Tolerances::millimetres(),
+    )
+    .unwrap();
+    assert_eq!(
+        back.metadata,
+        vec![
+            ("Application".to_string(), "printCAD 1.2.3".to_string()),
+            ("Title".to_string(), "bracket".to_string()),
+        ]
+    );
+    assert_eq!(write(ExportFormat::Stl).written, 1);
+}
+
 #[test]
 fn the_format_follows_the_file_name() {
     let of = |name: &str| ExportFormat::of_path(std::path::Path::new(name));

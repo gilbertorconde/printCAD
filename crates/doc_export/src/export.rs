@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use kernel_api::{LinearDeflectionMode, TessellationSettings, TriMesh};
 use kernel_ogeom::export::{
-    ExportBody, ExportColors, ExportFormat, ExportNote, ExportPmi, export_with_annotations,
+    ExportBody, ExportColors, ExportFormat, ExportNote, ExportPmi, export_with_metadata,
 };
 
 /// The export dialog's options.
@@ -306,14 +306,35 @@ pub fn write_files(
                     })
                 })
                 .collect();
-            let result =
-                export_with_annotations(&borrowed, &notes, &semantic, draft.format, &draft.detail)
-                    .map_err(|e| e.to_string())
-                    .and_then(|exported| {
-                        app_platform::write(&path, &exported.bytes)
-                            .map(|()| exported)
-                            .map_err(|e| format!("could not write the file: {e}"))
-                    });
+            let application = match core_document::stamp::writer_version() {
+                "" => "printCAD".to_string(),
+                version => format!("printCAD {version}"),
+            };
+            // A file name may hold control characters, which XML cannot.
+            let title: Option<String> = path.file_stem().map(|s| {
+                s.to_string_lossy()
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .collect()
+            });
+            let mut metadata = vec![("Application", application.as_str())];
+            if let Some(title) = title.as_deref() {
+                metadata.push(("Title", title));
+            }
+            let result = export_with_metadata(
+                &borrowed,
+                &notes,
+                &semantic,
+                &metadata,
+                draft.format,
+                &draft.detail,
+            )
+            .map_err(|e| e.to_string())
+            .and_then(|exported| {
+                app_platform::write(&path, &exported.bytes)
+                    .map(|()| exported)
+                    .map_err(|e| format!("could not write the file: {e}"))
+            });
             (path, result)
         })
         .collect()

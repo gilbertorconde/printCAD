@@ -22,6 +22,9 @@ version first.
 - Loft and Sweep take Curvature from face too; a loft that follows guides takes it from a flat face, a cylinder or a cone, so a sleeve can flare on smoothly from a tube's rim.
 - Sweep takes start and end conditions: free, square to the profile, along a direction or tangent to a face, the strength setting how much of the path it takes to settle into the plain sweep.
 
+### Export
+- A 3MF file names the printCAD version that wrote it and takes the file's name as its title, which slicers show.
+
 ## 0.23.0
 
 ### Design
