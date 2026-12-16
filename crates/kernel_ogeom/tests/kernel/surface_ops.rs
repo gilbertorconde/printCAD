@@ -1483,6 +1483,83 @@ fn a_guided_loft_carries_a_planes_curvature_on() {
     assert!(join.curvature.expect("read") < 1e-6, "{join:?}");
 }
 
+/// A sleeve on up from the rim of a tube of radius 5, flaring to radius
+/// 7 at 10 mm between two guides that rise straight off the rim for 4 mm
+/// and then bend out: the join with the tube, by its angle and the jump
+/// in curvature across it, the sleeve leaving the rim as `start` says.
+fn sleeve_off_a_tube(start: impl Fn(Option<kernel_api::FaceProbe>) -> LoftEnd) -> (f64, f64) {
+    use kernel_api::KernelQueries;
+    let ring = |z: f64, r: f64| {
+        sketch(
+            xy(z),
+            vec![ProfileSegment::Circle {
+                center: [0.0, 0.0],
+                radius: r,
+            }],
+        )
+    };
+    // The arc of radius 11 about (16, 4) from (5, 4), where the line
+    // ends, to (7, 10); `side` -1 mirrors it across the axis.
+    let guide = |side: f64| {
+        let (cx, cz, r) = (16.0, 4.0, 11.0);
+        let from = std::f64::consts::PI;
+        let to = (10.0f64 - cz).atan2(7.0 - cx);
+        let half = 0.5 * (from + to);
+        let mid = [cx + r * half.cos(), cz + r * half.sin()];
+        sketch(
+            plane([0.0; 3], [side, 0.0, 0.0], [0.0, 0.0, 1.0]),
+            vec![
+                line([5.0, 0.0], [5.0, 4.0]),
+                arc([5.0, 4.0], mid, [7.0, 10.0]),
+            ],
+        )
+    };
+    let result = build(vec![
+        SurfaceOp::Extrude {
+            curves: vec![ring(-10.0, 5.0)],
+            direction: [0.0, 0.0, 1.0],
+            length: 10.0,
+            symmetric: false,
+        },
+        SurfaceOp::GuidedLoft {
+            sections: vec![ring(0.0, 5.0), ring(10.0, 7.0)],
+            guides: vec![guide(1.0), guide(-1.0)],
+            start: start(Some(kernel_api::FaceProbe {
+                point: [5.0, 0.0, -5.0],
+                normal: [1.0, 0.0, 0.0],
+                name: 0,
+            })),
+            end: Default::default(),
+        },
+        SurfaceOp::Sew { gap: 0.0 },
+    ])
+    .unwrap_or_else(|e| panic!("{}", e.message));
+    let joins = kernel_ogeom::QUERIES.continuity(&result.brep_blob).unwrap();
+    let join = joins
+        .iter()
+        .find(|j| j.point[2].abs() < 1e-6)
+        .unwrap_or_else(|| panic!("the sleeve meets the tube: {joins:?}"));
+    (join.angle_deg, join.curvature.expect("read"))
+}
+
+/// The sleeve carrying the tube on with its curvature meets it with no
+/// crease and no jump in curvature, between the guides as on them; merely
+/// tangent, it meets it with no crease but bends away.
+#[test]
+fn a_guided_sleeve_carries_a_tubes_curvature_on() {
+    let (angle, jump) = sleeve_off_a_tube(|face| LoftEnd::Curvature {
+        face,
+        strength: 1.0,
+    });
+    assert!(angle < 0.01 && jump < 1e-6, "{angle} degrees, {jump} jump");
+    let (angle, jump) = sleeve_off_a_tube(|face| LoftEnd::Tangent {
+        face,
+        strength: 1.0,
+    });
+    assert!(angle < 0.01, "{angle} degrees");
+    assert!(jump > 1e-3, "a tangent sleeve bends away: {jump}");
+}
+
 /// An arch swept between two rails that spread apart: it widens with
 /// them, and stands taller as it does.
 #[test]
