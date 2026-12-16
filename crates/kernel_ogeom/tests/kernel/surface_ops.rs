@@ -1437,6 +1437,52 @@ fn a_guided_loft_meets_its_first_section_as_its_condition_says() {
     guided(vec![arched(0.0), arched(10.0)]).expect_err("arched guides leave another way");
 }
 
+/// A flat sheet standing in y = 0 up to the X axis, and a guided loft on
+/// up from that edge between straight upright guides, curving on from the
+/// sheet: it builds, and meets the sheet with no crease and no jump in
+/// curvature.
+#[test]
+fn a_guided_loft_carries_a_planes_curvature_on() {
+    use kernel_api::KernelQueries;
+    let section = |z: f64| sketch(xy(z), vec![line([0.0, 0.0], [10.0, 0.0])]);
+    let upright = |x: f64| {
+        sketch(
+            plane([x, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]),
+            vec![line([0.0, 0.0], [10.0, 0.0])],
+        )
+    };
+    let result = build(vec![
+        SurfaceOp::Extrude {
+            curves: vec![section(-10.0)],
+            direction: [0.0, 0.0, 1.0],
+            length: 10.0,
+            symmetric: false,
+        },
+        SurfaceOp::GuidedLoft {
+            sections: vec![section(0.0), section(10.0)],
+            guides: vec![upright(0.0), upright(10.0)],
+            start: LoftEnd::Curvature {
+                face: Some(kernel_api::FaceProbe {
+                    point: [5.0, 0.0, -5.0],
+                    normal: [0.0, 1.0, 0.0],
+                    name: 0,
+                }),
+                strength: 1.0,
+            },
+            end: Default::default(),
+        },
+        SurfaceOp::Sew { gap: 0.0 },
+    ])
+    .unwrap_or_else(|e| panic!("{}", e.message));
+    let joins = kernel_ogeom::QUERIES.continuity(&result.brep_blob).unwrap();
+    let join = joins
+        .iter()
+        .find(|j| j.point[2].abs() < 1e-6)
+        .unwrap_or_else(|| panic!("the loft meets the sheet: {joins:?}"));
+    assert!(join.angle_deg < 0.01, "{join:?}");
+    assert!(join.curvature.expect("read") < 1e-6, "{join:?}");
+}
+
 /// An arch swept between two rails that spread apart: it widens with
 /// them, and stands taller as it does.
 #[test]

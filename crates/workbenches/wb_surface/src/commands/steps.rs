@@ -530,8 +530,9 @@ fn fields(tool: &str) -> &'static [(&'static str, ParamKind, &'static str)] {
                 "start",
                 Any,
                 "How it leaves the first section: Free (the default), {Normal = {strength}}, \
-                 {Direction = {direction = {x, y, z}, strength}} or {Tangent = {face = \
-                 {point, normal}, strength}}, a face as pc.doc.faces lists one",
+                 {Direction = {direction = {x, y, z}, strength}}, {Tangent = {face = \
+                 {point, normal}, strength}} or {Curvature = {face, strength}}, a face as \
+                 pc.doc.faces lists one",
             ),
             ("end", Any, "How it arrives at the last section, as `start`"),
         ],

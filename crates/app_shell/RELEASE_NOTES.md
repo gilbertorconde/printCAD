@@ -12,12 +12,14 @@ version first.
 - BSW, BSF and BSP threads round their crests as well as their roots, the Whitworth form's 0.137329 P, as the standards draw them; such a thread takes about twice as long to build.
 - Draft can work both ways from a parting line, as a moulded part needs: faces above the neutral plane lean one way and those below the other, a face the plane crosses split along it.
 - Defeature takes off slots and keyways up to a width, closing each as Delete faces does.
-- Offset and Move faces carry a face past its neighbours: a boss's top pushed down past its base becomes a pocket or a hole through, and a pocket's floor pushed up past the top becomes a boss, and a top pushed down past a chamfer or lip round it takes them with it.
+- Offset and Move faces carry a face past its neighbours: a boss's top pushed down past its base becomes a pocket or a hole through, and a pocket's floor pushed up past the top becomes a boss, and a top pushed down past a chamfer or lip round it takes them with it. A bore's wall offset wider passes the faces round it too.
 - Loft takes a new start or end condition, Tangent to face: pick a face of the solid whose edge the section lies on, and the loft carries that face on smoothly.
+- Loft also takes Curvature from face: the loft carries the face on and keeps bending as it does, with no jump in curvature at the join. It works off a flat face, or a cylinder, cone, sphere or torus met along a circle about its axis.
 
 ### Surface
 - Loft takes the Tangent to face condition too, to grow a surface smoothly on from a sheet's edge.
 - A loft that follows guides takes start and end conditions too, the guides setting the pace across each end.
+- Loft and Sweep take Curvature from face too; a loft that follows guides takes it from a flat face.
 - Sweep takes start and end conditions: free, square to the profile, along a direction or tangent to a face, the strength setting how much of the path it takes to settle into the plain sweep.
 
 ## 0.23.0

@@ -738,6 +738,7 @@ fn loft_end_label(end: &LoftEnd) -> &'static str {
         LoftEnd::Normal { .. } => "Square to section",
         LoftEnd::Direction { .. } => "Along a direction",
         LoftEnd::Tangent { .. } => "Tangent to face",
+        LoftEnd::Curvature { .. } => "Curvature from face",
     }
 }
 
@@ -771,6 +772,10 @@ fn loft_end_editor(
             face: picked,
             strength: 1.0,
         },
+        LoftEnd::Curvature {
+            face: picked,
+            strength: 1.0,
+        },
     ];
     let at = kinds
         .iter()
@@ -778,7 +783,8 @@ fn loft_end_editor(
     let hint = "Free lets the skin take its own slope; square to section leaves it at a \
                 right angle to the section's plane; along a direction leaves it along a \
                 direction in the body's frame; tangent to face carries on a face of the \
-                solid whose edge the section lies on";
+                solid whose edge the section lies on; curvature from face carries it on \
+                curving as the face does";
     let mut changed = false;
     if let Some(i) = f.select_hinted(
         which,
@@ -814,7 +820,7 @@ fn loft_end_editor(
             }
             changed |= loft_end_number(f, &format!("{which} strength:"), strength, strength_hint);
         }
-        LoftEnd::Tangent { face, strength } => {
+        LoftEnd::Tangent { face, strength } | LoftEnd::Curvature { face, strength } => {
             f.flow(&format!("{which} face"), true, |f| {
                 match face {
                     Some(p) => mono_value(f, &coords(p.point.map(|c| c as f32)), true),
