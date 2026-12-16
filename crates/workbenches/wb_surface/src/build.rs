@@ -289,6 +289,8 @@ pub fn op_of(
             guides,
             start,
             end,
+            first_guide,
+            last_guide,
         } => {
             let mut chains = Vec::with_capacity(sections.len());
             for section in sections {
@@ -300,6 +302,13 @@ pub fn op_of(
                     ));
                 }
                 chains.push(got.remove(0));
+            }
+            if guides.is_empty() && (!first_guide.is_free() || !last_guide.is_free()) {
+                return Err(
+                    "a condition along a guide needs guides; add them, or set the \
+                     guide conditions free"
+                        .into(),
+                );
             }
             // A condition at either end takes the smooth, open loft; both
             // free, the loft builds as it always has.
@@ -327,6 +336,8 @@ pub fn op_of(
                     guides: curves(guides)?,
                     start: *start,
                     end: *end,
+                    first_guide: *first_guide,
+                    last_guide: *last_guide,
                 }
             }
         }

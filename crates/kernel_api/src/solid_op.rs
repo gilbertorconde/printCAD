@@ -133,6 +133,30 @@ impl LoftEnd {
     }
 }
 
+/// How a guided loft meets a face along its first or last guide, the one
+/// through every section's first or last point; the face's boundary
+/// holds the guide.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub enum GuideCondition {
+    /// No condition: the skin takes its own slope across the guide.
+    #[default]
+    Free,
+    /// Tangent to the face of the running shape `face` finds, all along
+    /// the guide: on a plane, a cylinder, a cone or a sphere. `None` until
+    /// a face is picked, which the build refuses.
+    Tangent { face: Option<FaceProbe> },
+    /// Tangent to the face as `Tangent` is, and curving across the guide
+    /// as it does (curvature continuous): on a plane, or a cylinder or a
+    /// cone the sections cross along its axis or its rulings.
+    Curvature { face: Option<FaceProbe> },
+}
+
+impl GuideCondition {
+    pub fn is_free(&self) -> bool {
+        *self == GuideCondition::Free
+    }
+}
+
 /// A closed loop of profile segments. Consecutive segments share endpoints;
 /// a single `Circle` segment is a wire by itself.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -1424,6 +1448,14 @@ pub enum SurfaceOp {
         start: LoftEnd,
         #[serde(default, skip_serializing_if = "LoftEnd::is_free")]
         end: LoftEnd,
+        /// How it meets a face along its first guide, through every
+        /// section's first point; not with a condition at either end.
+        #[serde(default, skip_serializing_if = "GuideCondition::is_free")]
+        first_guide: GuideCondition,
+        /// As `first_guide`, along the last guide, through every section's
+        /// last point.
+        #[serde(default, skip_serializing_if = "GuideCondition::is_free")]
+        last_guide: GuideCondition,
     },
     /// A profile running from the first rail's start to the second's,
     /// swept along both: at each point along them it is turned and scaled

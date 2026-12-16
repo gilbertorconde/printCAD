@@ -220,6 +220,16 @@ section, and a guide leaving off the condition is refused. The kernel refuses a 
 strength that is not positive and a square condition on a section that is not
 flat, each as the step's error.
 
+With guides, `first_guide` and `last_guide` hold the surface to a face along
+its first guide (through every section's first point) or its last:
+`"Free"` (the default), `{Tangent = {face = {point = {x, y, z}, normal =
+{x, y, z}}}}` tangent to a face whose edge holds the guide (a plane, cylinder,
+cone or sphere), or `{Curvature = {face = ...}}`, which also curves on as the
+face does (a plane, or a cylinder or cone the sections cross along its axis or
+rulings). Sections must be open, and both `start` and `end` free. The kernel
+refuses a section that crosses into the face, or one that curves off the face
+where it leaves it under `Curvature`, as the step's error.
+
 See also: `surface.ruled`
 
 ### A bulge through three circles

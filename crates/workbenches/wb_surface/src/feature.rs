@@ -4,7 +4,7 @@
 //! settings.
 
 use core_document::{BodyId, FeatureId, WorkbenchFeature, WorkbenchId};
-use kernel_api::{Continuity, LoftEnd, TopoName};
+use kernel_api::{Continuity, GuideCondition, LoftEnd, TopoName};
 use serde::{Deserialize, Serialize};
 
 /// The kind every surface feature carries.
@@ -161,6 +161,13 @@ pub enum SurfaceFeature {
         /// How the surface arrives at the last section, as `start`.
         #[serde(default)]
         end: LoftEnd,
+        /// How a guided surface meets a face along its first guide, the one
+        /// through every section's first point; not with either end set.
+        #[serde(default)]
+        first_guide: GuideCondition,
+        /// As `first_guide`, along the last guide.
+        #[serde(default)]
+        last_guide: GuideCondition,
     },
     Sweep {
         profile: Vec<CurveRef>,
@@ -535,6 +542,8 @@ impl SurfaceFeature {
                 guides: Vec::new(),
                 start: LoftEnd::Free,
                 end: LoftEnd::Free,
+                first_guide: GuideCondition::Free,
+                last_guide: GuideCondition::Free,
             },
             "surface.sweep" => SurfaceFeature::Sweep {
                 profile: Vec::new(),
@@ -925,6 +934,8 @@ mod tests {
             guides: vec![CurveRef::Sketch(g)],
             start: LoftEnd::Free,
             end: LoftEnd::Free,
+            first_guide: GuideCondition::Free,
+            last_guide: GuideCondition::Free,
         };
         assert_eq!(loft.dependencies(), vec![a, b, g]);
         let sweep = SurfaceFeature::Sweep {
@@ -951,6 +962,8 @@ mod tests {
             guides: Vec::new(),
             start: LoftEnd::Free,
             end: LoftEnd::Free,
+            first_guide: GuideCondition::Free,
+            last_guide: GuideCondition::Free,
         };
         assert_eq!(loft.dependencies(), vec![a, b]);
     }
