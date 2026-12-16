@@ -197,12 +197,26 @@ pub fn export_with_annotations(
     format: ExportFormat,
     detail: &TessellationSettings,
 ) -> KernelResult<Exported> {
+    export_with_metadata(bodies, notes, semantic, &[], format, detail)
+}
+
+/// As [`export_with_annotations`], with `metadata` written as the model's
+/// own where the format carries it (3MF: each name one of the core
+/// specification's, such as `Title` or `Application`, given once).
+pub fn export_with_metadata(
+    bodies: &[ExportBody<'_>],
+    notes: &[ExportNote],
+    semantic: &[ExportPmi],
+    metadata: &[(&str, &str)],
+    format: ExportFormat,
+    detail: &TessellationSettings,
+) -> KernelResult<Exported> {
     match format {
         ExportFormat::Step => export_exact(bodies, notes, semantic, Exact::Step),
         ExportFormat::StepNurbs => export_exact(bodies, notes, semantic, Exact::StepNurbs),
         ExportFormat::Iges => export_exact(bodies, notes, semantic, Exact::Iges),
         ExportFormat::IgesFaces => export_exact(bodies, notes, semantic, Exact::IgesFaces),
-        ExportFormat::Stl | ExportFormat::ThreeMf => export_mesh(bodies, format, detail),
+        ExportFormat::Stl | ExportFormat::ThreeMf => export_mesh(bodies, metadata, format, detail),
     }
 }
 
@@ -468,6 +482,7 @@ fn scaled_mesh(mesh: &mut TriMesh, scale: [f64; 3]) {
 
 fn export_mesh(
     bodies: &[ExportBody<'_>],
+    metadata: &[(&str, &str)],
     format: ExportFormat,
     detail: &TessellationSettings,
 ) -> KernelResult<Exported> {
@@ -563,7 +578,7 @@ fn export_mesh(
                     }
                 })
                 .collect();
-            ogeom::io::threemf::write_3mf(&objects)
+            ogeom::io::threemf::write_3mf_with_metadata(&objects, metadata)
                 .map_err(|e| KernelError::Other(anyhow::anyhow!("3MF writing failed: {e}")))?
         }
     };
