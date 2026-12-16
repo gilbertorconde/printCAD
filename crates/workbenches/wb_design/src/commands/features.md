@@ -208,7 +208,10 @@ last: `"Free"` (the default), `{Normal = {strength = s}}` square to the
 section, `{Direction = {direction = {x, y, z}, strength = s}}` along a
 direction in the body's frame, or `{Tangent = {face = {point = {x, y, z},
 normal = {x, y, z}}, strength = s}}` tangent to a face of the body's solid
-that the section lies on the edge of, carrying the face on. A strength of 1 is
+that the section lies on the edge of, carrying the face on, or
+`{Curvature = {face = ..., strength = s}}`, which also curves on as the face
+does (on a plane, or a cylinder, cone, sphere or torus met along a circle about
+its axis). A strength of 1 is
 a slope as long as the loft through its sections. A condition takes a smooth loft that does not close
 (neither `ruled` nor `closed`); the kernel refuses a direction in the
 section's plane and a strength that is not positive, each as the loft's error.

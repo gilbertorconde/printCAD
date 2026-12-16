@@ -116,6 +116,15 @@ pub enum LoftEnd {
         face: Option<FaceProbe>,
         strength: f64,
     },
+    /// Tangent to the face as `Tangent` is, and curving across the section
+    /// as the face does there (curvature continuous). The kernel builds it
+    /// on a plane, and for a loft without guides also on a cylinder or
+    /// cone met along a circle about its axis, a sphere, or a torus met
+    /// along a circle about its axis; it refuses other faces by name.
+    Curvature {
+        face: Option<FaceProbe>,
+        strength: f64,
+    },
 }
 
 impl LoftEnd {

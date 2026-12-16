@@ -548,7 +548,7 @@ fn continuity_row(form: &mut Form, continuity: &mut Continuity) {
 
 /// How a loft or a sweep meets its first (`which` "Start") or last
 /// ("End") section, and the strength, direction or face the condition
-/// takes; a tangent face is offered from the faces picked, the first.
+/// takes; a tangent or curvature face is offered from the faces picked, the first.
 fn loft_end_rows(form: &mut Form, which: &str, end: &mut LoftEnd, faces: &[FacePick]) {
     #[derive(Clone, Copy, PartialEq)]
     enum Kind {
@@ -556,18 +556,21 @@ fn loft_end_rows(form: &mut Form, which: &str, end: &mut LoftEnd, faces: &[FaceP
         Normal,
         Direction,
         Tangent,
+        Curvature,
     }
     let mut kind = match end {
         LoftEnd::Free => Kind::Free,
         LoftEnd::Normal { .. } => Kind::Normal,
         LoftEnd::Direction { .. } => Kind::Direction,
         LoftEnd::Tangent { .. } => Kind::Tangent,
+        LoftEnd::Curvature { .. } => Kind::Curvature,
     };
     let options = [
         (Kind::Free, "Free"),
         (Kind::Normal, "Square to the section"),
         (Kind::Direction, "Along a direction"),
         (Kind::Tangent, "Tangent to a face"),
+        (Kind::Curvature, "Curvature from a face"),
     ];
     if form.select(which, &mut kind, &options) {
         *end = match kind {
@@ -578,6 +581,10 @@ fn loft_end_rows(form: &mut Form, which: &str, end: &mut LoftEnd, faces: &[FaceP
                 strength: 1.0,
             },
             Kind::Tangent => LoftEnd::Tangent {
+                face: faces.first().map(probe_of),
+                strength: 1.0,
+            },
+            Kind::Curvature => LoftEnd::Curvature {
                 face: faces.first().map(probe_of),
                 strength: 1.0,
             },
@@ -601,7 +608,7 @@ fn loft_end_rows(form: &mut Form, which: &str, end: &mut LoftEnd, faces: &[FaceP
             }
             form.number(&format!("{which} strength"), strength, Quantity::default());
         }
-        LoftEnd::Tangent { face, strength } => {
+        LoftEnd::Tangent { face, strength } | LoftEnd::Curvature { face, strength } => {
             let mut slot = face.map(|p| pick_of(&p));
             one(
                 form,

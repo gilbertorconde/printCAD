@@ -159,20 +159,29 @@ pub(crate) fn kernel_contact(
                 },
             ))
         }
-        LoftEnd::Tangent { face, strength } => {
-            let face =
-                face.ok_or_else(|| format!("pick the face the {which} is to be tangent to"))?;
-            let base = base.ok_or_else(|| {
-                format!("the {which} condition's tangent face needs a shape to take it from")
-            })?;
-            let face = crate::probe::face_for(model, base, &face, crate::probe::Reach::Pick)
-                .map_err(|e| format!("the {which} condition's tangent face: {e}"))?;
-            LoftContact::Tangent {
-                face,
-                magnitude: strength,
-            }
-        }
+        LoftEnd::Tangent { face, strength } => LoftContact::Tangent {
+            face: contact_face(model, base, face, which)?,
+            magnitude: strength,
+        },
+        LoftEnd::Curvature { face, strength } => LoftContact::Curvature {
+            face: contact_face(model, base, face, which)?,
+            magnitude: strength,
+        },
     })
+}
+
+/// The face of `base` a tangent or curvature condition carries on.
+fn contact_face(
+    model: &mut Model,
+    base: Option<&Shape>,
+    face: Option<kernel_api::FaceProbe>,
+    which: &str,
+) -> Result<Shape, String> {
+    let face = face.ok_or_else(|| format!("pick the face the {which} is to carry on"))?;
+    let base =
+        base.ok_or_else(|| format!("the {which} condition's face needs a shape to take it from"))?;
+    crate::probe::face_for(model, base, &face, crate::probe::Reach::Pick)
+        .map_err(|e| format!("the {which} condition's face: {e}"))
 }
 
 /// The sections of a loft through profiles, flat faces of `base` and

@@ -217,6 +217,37 @@ fn a_loft_tangent_to_a_wall_carries_the_wall_on() {
     );
 }
 
+/// The join between the frustum's wall and a loft off its top circle:
+/// its angle and the jump in curvature across it.
+fn join_off_the_frustum(start: LoftEnd) -> (f64, f64) {
+    let built = chain(&loft_off_the_frustum(10.0, start));
+    assert!(is_sound(&built.brep_blob));
+    let joins = kernel_ogeom::QUERIES.continuity(&built.brep_blob).unwrap();
+    let join = joins
+        .iter()
+        .find(|j| (j.point[2] - 10.0).abs() < 1e-6)
+        .unwrap_or_else(|| panic!("the loft meets the wall: {joins:?}"));
+    (join.angle_deg, join.curvature.expect("read"))
+}
+
+/// Carrying the frustum's wall on with its curvature, the loft meets the
+/// wall with no crease and no jump in curvature across the circle; merely
+/// tangent, it meets it with no crease but bends away.
+#[test]
+fn a_loft_with_curvature_from_a_wall_bends_on_as_the_wall_does() {
+    let (angle, jump) = join_off_the_frustum(LoftEnd::Curvature {
+        face: Some(frustum_wall()),
+        strength: 1.0,
+    });
+    assert!(angle < 0.01 && jump < 1e-6, "{angle} degrees, {jump} jump");
+    let (angle, jump) = join_off_the_frustum(LoftEnd::Tangent {
+        face: Some(frustum_wall()),
+        strength: 1.0,
+    });
+    assert!(angle < 0.01, "{angle} degrees");
+    assert!(jump > 1e-3, "a tangent loft bends away: {jump}");
+}
+
 /// A first circle inside the wall's top edge is off the face: the
 /// kernel's refusal is the loft's error, on its op.
 #[test]
