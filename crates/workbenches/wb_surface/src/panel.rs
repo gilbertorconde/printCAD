@@ -19,7 +19,7 @@ use bench_api::{
     Quantity, Select, Stack, Swatch, Swatches, Tone, Widget,
 };
 use core_document::Document;
-use kernel_api::{Continuity, LoftEnd};
+use kernel_api::{Continuity, GuideCondition, LoftEnd};
 
 use crate::feature::{Axis, CurveRef, Direction, EdgePick, FacePick, PlaneRef, SurfaceFeature};
 
@@ -312,6 +312,8 @@ pub fn editor(
             guides,
             start,
             end,
+            first_guide,
+            last_guide,
         } => {
             form.hint("One curve per section, in the order the surface passes them.");
             form.list("Sections", sections, &picked, curve);
@@ -334,6 +336,18 @@ pub fn editor(
                 );
                 loft_end_rows(form, "Start", start, &faces);
                 loft_end_rows(form, "End", end, &faces);
+            }
+            // Conditions along the side guides shape a guided loft; set
+            // ones stay in view to be cleared.
+            if !guides.is_empty() || !first_guide.is_free() || !last_guide.is_free() {
+                form.hint(
+                    "How the surface meets a face along its first guide (through every \
+                     section's first point) and its last: tangent to the face, or curving \
+                     on as it does, the face's edge holding the guide. Sections open, and \
+                     both ends free.",
+                );
+                guide_condition_rows(form, "First guide", first_guide, &faces);
+                guide_condition_rows(form, "Last guide", last_guide, &faces);
             }
         }
         SurfaceFeature::Sweep {
@@ -620,6 +634,51 @@ fn loft_end_rows(form: &mut Form, which: &str, end: &mut LoftEnd, faces: &[FaceP
             *face = slot.as_ref().map(probe_of);
             form.number(&format!("{which} strength"), strength, Quantity::default());
         }
+    }
+}
+
+/// The condition a guided loft holds along a side guide (`which`, "First
+/// guide" or "Last guide"), and its face, offered from the faces picked.
+fn guide_condition_rows(
+    form: &mut Form,
+    which: &str,
+    condition: &mut GuideCondition,
+    faces: &[FacePick],
+) {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Kind {
+        Free,
+        Tangent,
+        Curvature,
+    }
+    let mut kind = match condition {
+        GuideCondition::Free => Kind::Free,
+        GuideCondition::Tangent { .. } => Kind::Tangent,
+        GuideCondition::Curvature { .. } => Kind::Curvature,
+    };
+    let options = [
+        (Kind::Free, "Free"),
+        (Kind::Tangent, "Tangent to a face"),
+        (Kind::Curvature, "Curvature from a face"),
+    ];
+    if form.select(which, &mut kind, &options) {
+        let face = faces.first().map(probe_of);
+        *condition = match kind {
+            Kind::Free => GuideCondition::Free,
+            Kind::Tangent => GuideCondition::Tangent { face },
+            Kind::Curvature => GuideCondition::Curvature { face },
+        };
+    }
+    if let GuideCondition::Tangent { face } | GuideCondition::Curvature { face } = condition {
+        let mut slot = face.map(|p| pick_of(&p));
+        one(
+            form,
+            &format!("{which} face"),
+            &mut slot,
+            &first_of(faces),
+            face_name,
+        );
+        *face = slot.as_ref().map(probe_of);
     }
 }
 

@@ -321,6 +321,50 @@ fn a_held_edge_whose_name_is_lost_is_warned_of_on_its_step() {
     }
 }
 
+/// A loft following guides held tangent to a face along its first guide:
+/// the plan carries the condition, with its face, to the guided loft.
+#[test]
+fn a_guided_loft_takes_a_condition_along_its_first_guide() {
+    let mut host = benches();
+    run(
+        &mut host,
+        r#"
+        local function edge(z)
+          local s = pc.sketch.new{plane = "XY", offset = z}
+          pc.sketch.line{sketch = s, x1 = 0, y1 = 0, x2 = 10, y2 = 0}
+          return s
+        end
+        local function guide(x)
+          local s = pc.sketch.new{plane = "YZ", offset = x}
+          pc.sketch.line{sketch = s, x1 = 0, y1 = 0, x2 = 0, y2 = 10}
+          return {Sketch = s}
+        end
+        pc.surface.loft{sketches = {edge(0), edge(10)}, guides = {guide(0), guide(10)},
+          first_guide = {Tangent = {face = {point = {-5, 0, 5}, normal = {0, 1, 0}}}}}
+        "#,
+    );
+    let body = host
+        .document
+        .feature_tree()
+        .all_nodes()
+        .find(|(_, n)| n.workbench_id.as_str() == "wb.surface")
+        .and_then(|(_, n)| n.body)
+        .expect("a surface body");
+    let plan = wb_surface::build::body_plan(&host.document, body).unwrap();
+    assert!(
+        plan.ops.iter().any(|op| matches!(
+            op,
+            kernel_api::SolidOp::Surface(kernel_api::SurfaceOp::GuidedLoft {
+                first_guide: kernel_api::GuideCondition::Tangent { face: Some(face) },
+                last_guide: kernel_api::GuideCondition::Free,
+                ..
+            }) if face.point == [-5.0, 0.0, 5.0]
+        )),
+        "{:?}",
+        plan.ops
+    );
+}
+
 /// A loft between two lines that follows two upright guides and leaves
 /// its first line straight up, as its start condition says: the plan
 /// carries the condition to the guided loft, and it builds, one face.

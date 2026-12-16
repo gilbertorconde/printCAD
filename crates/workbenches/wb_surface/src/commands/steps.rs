@@ -535,6 +535,14 @@ fn fields(tool: &str) -> &'static [(&'static str, ParamKind, &'static str)] {
                  pc.doc.faces lists one",
             ),
             ("end", Any, "How it arrives at the last section, as `start`"),
+            (
+                "first_guide",
+                Any,
+                "With guides: how it meets a face along the first guide, through every \
+                 section's first point: Free (the default), {Tangent = {face}} or \
+                 {Curvature = {face}}, a face as pc.doc.faces lists one",
+            ),
+            ("last_guide", Any, "As `first_guide`, along the last guide"),
         ],
         "surface.sweep" => &[
             (

@@ -19,7 +19,7 @@ use ogeom::algo::{
 use ogeom::geom::{PlaneSurface, SurfaceGeometry};
 use ogeom::math::{Axis, Direction, Point, Transform, Vector};
 use ogeom::offset::{
-    FillBoundary, PipeCorners, PipeLaw, make_filling_n, make_guided_loft_surface_with_contacts,
+    FillBoundary, PipeCorners, PipeLaw, make_filling_n, make_guided_loft_surface_with_rails,
     make_loft_surface, make_loft_surface_with_contacts, make_pipe_shell_with, make_ruled,
     make_sweep_surface, make_sweep_surface_with_contacts, make_sweep_two_rails, make_thick_sheet,
     offset_sheet,
@@ -140,7 +140,16 @@ pub fn apply(model: &mut Model, base: Option<&Shape>, op: &SurfaceOp) -> Result<
             guides,
             start,
             end,
-        } => guided_loft(model, base, sections, guides, (*start, *end))?,
+            first_guide,
+            last_guide,
+        } => guided_loft(
+            model,
+            base,
+            sections,
+            guides,
+            (*start, *end),
+            [*first_guide, *last_guide],
+        )?,
         SurfaceOp::SweepTwoRails {
             profile,
             first_rail,
@@ -598,14 +607,48 @@ fn guided_loft(
     sections: &[CurveSource],
     guides: &[CurveSource],
     (start, end): (kernel_api::LoftEnd, kernel_api::LoftEnd),
+    rails: [kernel_api::GuideCondition; 2],
 ) -> Result<Shape, String> {
     let start = super::loft_pipe::kernel_contact(model, base, start, "start")?;
     let end = super::loft_pipe::kernel_contact(model, base, end, "end")?;
+    let first = rail_contact(model, base, rails[0], "first guide")?;
+    let last = rail_contact(model, base, rails[1], "last guide")?;
     let sections = shapes_of(model, base, sections)?;
     let guides = shapes_of(model, base, guides)?;
-    make_guided_loft_surface_with_contacts(model, &sections, &guides, &start, &end, tol())
-        .map(traced)
-        .map_err(|e| format!("the guided loft failed: {e}"))
+    make_guided_loft_surface_with_rails(
+        model,
+        &sections,
+        &guides,
+        &start,
+        &end,
+        [&first, &last],
+        tol(),
+    )
+    .map(traced)
+    .map_err(|e| format!("the guided loft failed: {e}"))
+}
+
+/// The kernel's condition along a guided loft's side guide.
+fn rail_contact(
+    model: &mut Model,
+    base: Option<&Shape>,
+    condition: kernel_api::GuideCondition,
+    which: &str,
+) -> Result<ogeom::offset::RailContact, String> {
+    use kernel_api::GuideCondition;
+    use ogeom::offset::RailContact;
+    let face = |model: &mut Model, face: Option<FaceProbe>| -> Result<Shape, String> {
+        let face = face.ok_or_else(|| format!("pick the face the {which} is to carry on"))?;
+        let base =
+            base.ok_or_else(|| format!("the {which}'s face needs a shape to take it from"))?;
+        crate::probe::face_for(model, base, &face, crate::probe::Reach::Pick)
+            .map_err(|e| format!("the {which}'s face: {e}"))
+    };
+    Ok(match condition {
+        GuideCondition::Free => RailContact::Free,
+        GuideCondition::Tangent { face: f } => RailContact::Tangent(face(model, f)?),
+        GuideCondition::Curvature { face: f } => RailContact::Curvature(face(model, f)?),
+    })
 }
 
 /// The curves as one chain, end to end: a path, a rail or a profile.

@@ -6135,6 +6135,8 @@ assert(math.abs(area - 10 * math.sqrt(34)) < 1e-3, area)
 - `guides` (list, optional): Curves the surface follows between the sections, each {Sketch = id} or {Edge = {point, direction}}, crossing every section once
 - `start` (any, optional): How it leaves the first section: Free (the default), {Normal = {strength}}, {Direction = {direction = {x, y, z}, strength}}, {Tangent = {face = {point, normal}, strength}} or {Curvature = {face, strength}}, a face as pc.doc.faces lists one
 - `end` (any, optional): How it arrives at the last section, as `start`
+- `first_guide` (any, optional): With guides: how it meets a face along the first guide, through every section's first point: Free (the default), {Tangent = {face}} or {Curvature = {face}}, a face as pc.doc.faces lists one
+- `last_guide` (any, optional): As `first_guide`, along the last guide
 - Returns The new feature's id
 
 Notes:
@@ -6144,6 +6146,7 @@ Notes:
 - Two sections or more, a sketch each, passed through in order; `closed = true` runs on from the last back to the first. Sections may differ: a square to a circle gives a face per side.
 - `guides` shape the surface between the sections: each crosses every section once, all in the same order, and the sections' ends or middles alike. A guided loft is one face through sections of one curve each; it does not close ("a loft that follows guides does not close"), and a guide missing a section fails at rebuild.
 - `start` and `end` say how the surface leaves its first section and arrives at its last: `"Free"` (the default), `{Normal = {strength = s}}` square to the section's plane, `{Direction = {direction = {x, y, z}, strength = s}}` along a direction in the body's frame, or `{Tangent = {face = {point = {x, y, z}, normal = {x, y, z}}, strength = s}}` tangent to a face of the body the section lies on the edge of, carrying the face on across it, or `{Curvature = {face = ..., strength = s}}`, which also curves on as the face does (on a plane, or a cylinder or cone met along a circle about its axis; without guides also on a sphere or torus). A strength of 1 is a slope as long as the loft through its sections. A condition takes a loft that does not close; with guides its strength is 1, the guides setting the pace across the section, and a guide leaving off the condition is refused. The kernel refuses a direction in the section's plane, a strength that is not positive and a square condition on a section that is not flat, each as the step's error.
+- With guides, `first_guide` and `last_guide` hold the surface to a face along its first guide (through every section's first point) or its last: `"Free"` (the default), `{Tangent = {face = {point = {x, y, z}, normal = {x, y, z}}}}` tangent to a face whose edge holds the guide (a plane, cylinder, cone or sphere), or `{Curvature = {face = ...}}`, which also curves on as the face does (a plane, or a cylinder or cone the sections cross along its axis or rulings). Sections must be open, and both `start` and `end` free. The kernel refuses a section that crosses into the face, or one that curves off the face where it leaves it under `Curvature`, as the step's error.
 
 See also `pc.sketch.new`, `pc.surface.ruled`.
 

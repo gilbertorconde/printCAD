@@ -445,6 +445,8 @@ fn surface_steps_that_cannot_build_say_why() {
                 guides: vec![stray],
                 start: Default::default(),
                 end: Default::default(),
+                first_guide: Default::default(),
+                last_guide: Default::default(),
             }],
             0,
             "guided loft",
@@ -1389,6 +1391,8 @@ fn a_loft_follows_its_guides() {
         guides: vec![guide(0.0), guide(10.0)],
         start: Default::default(),
         end: Default::default(),
+        first_guide: Default::default(),
+        last_guide: Default::default(),
     }])
     .unwrap();
     assert_eq!(census(&result), (1, 0), "one face");
@@ -1430,6 +1434,8 @@ fn a_guided_loft_meets_its_first_section_as_its_condition_says() {
             guides,
             start: up,
             end: Default::default(),
+            first_guide: Default::default(),
+            last_guide: Default::default(),
         }])
     };
     let straight = guided(vec![upright(0.0), upright(10.0)]).expect("straight guides build");
@@ -1470,6 +1476,8 @@ fn a_guided_loft_carries_a_planes_curvature_on() {
                 strength: 1.0,
             },
             end: Default::default(),
+            first_guide: Default::default(),
+            last_guide: Default::default(),
         },
         SurfaceOp::Sew { gap: 0.0 },
     ])
@@ -1530,6 +1538,8 @@ fn sleeve_off_a_tube(start: impl Fn(Option<kernel_api::FaceProbe>) -> LoftEnd) -
                 name: 0,
             })),
             end: Default::default(),
+            first_guide: Default::default(),
+            last_guide: Default::default(),
         },
         SurfaceOp::Sew { gap: 0.0 },
     ])
@@ -1558,6 +1568,144 @@ fn a_guided_sleeve_carries_a_tubes_curvature_on() {
     });
     assert!(angle < 0.01, "{angle} degrees");
     assert!(jump > 1e-3, "a tangent sleeve bends away: {jump}");
+}
+
+/// A flat sheet standing in y = 0 over x in [-10, 0] and z in [0, 10], and
+/// a guided loft leaving its edge on the Z axis along +X, between level
+/// quartic sections at heights `z0` and `z1`, its first guide along that
+/// edge and its last bulging out, the loft meeting the sheet as
+/// `first_guide` says: how far the loft's normal leans off the sheet's,
+/// in degrees, a fiftieth of a millimetre past the guide at mid height.
+fn loft_off_a_sheets_edge(
+    first_guide: kernel_api::GuideCondition,
+    (z0, z1): (f64, f64),
+) -> Result<f64, String> {
+    use kernel_api::{KernelQueries, ProbeAnswer, ShapeProbe};
+    let s = std::f64::consts::FRAC_1_SQRT_2;
+    // A quartic leaving the edge along +X level, its first three control
+    // points in line, and reaching (10, 10).
+    let section = |z: f64| {
+        sketch(
+            xy(z),
+            vec![ProfileSegment::Nurbs {
+                degree: 4,
+                knots: vec![0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+                control_points: vec![
+                    [0.0, 0.0],
+                    [3.0, 0.0],
+                    [6.0, 0.0],
+                    [10.0, 7.0],
+                    [10.0, 10.0],
+                ],
+                weights: Vec::new(),
+                periodic: false,
+            }],
+        )
+    };
+    let result = build(vec![
+        SurfaceOp::Extrude {
+            curves: vec![sketch(
+                plane([0.0; 3], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+                vec![line([0.0, 0.0], [10.0, 0.0])],
+            )],
+            direction: [0.0, 0.0, 1.0],
+            length: 10.0,
+            symmetric: false,
+        },
+        SurfaceOp::GuidedLoft {
+            sections: vec![section(z0), section(z1)],
+            guides: vec![
+                sketch(
+                    plane([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]),
+                    vec![line([z0, 0.0], [z1, 0.0])],
+                ),
+                sketch(
+                    plane([10.0, 10.0, 0.0], [s, s, 0.0], [0.0, 0.0, 1.0]),
+                    vec![arc([0.0, z0], [2.0, 0.5 * (z0 + z1)], [0.0, z1])],
+                ),
+            ],
+            start: Default::default(),
+            end: Default::default(),
+            first_guide,
+            last_guide: Default::default(),
+        },
+    ])
+    .map_err(|e| e.message)?;
+    let answer = kernel_ogeom::QUERIES
+        .probe(
+            &result.brep_blob,
+            &ShapeProbe::Face {
+                name: 0,
+                point: [0.02, 0.0, 0.5 * (z0 + z1)],
+                normal: [0.0; 3],
+            },
+        )
+        .expect("the probe is answered");
+    let ProbeAnswer::Face { normal, .. } = answer else {
+        panic!("{answer:?}");
+    };
+    Ok(normal[1].abs().clamp(0.0, 1.0).acos().to_degrees())
+}
+
+/// The sheet's face, as a pick finds it.
+fn the_sheet() -> Option<kernel_api::FaceProbe> {
+    Some(kernel_api::FaceProbe {
+        point: [-5.0, 0.0, 5.0],
+        normal: [0.0, 1.0, 0.0],
+        name: 0,
+    })
+}
+
+/// Held tangent to the sheet along its first guide, the loft leaves the
+/// sheet's plane hardly leaning just past the guide; holding its curvature
+/// too, it leans far less again; free, the bulging last guide turns it.
+#[test]
+fn a_guided_loft_held_to_a_sheet_along_its_guide_carries_the_sheet_on() {
+    use kernel_api::GuideCondition;
+    let lean = |condition| loft_off_a_sheets_edge(condition, (2.0, 8.0)).unwrap();
+    let free = lean(GuideCondition::Free);
+    let tangent = lean(GuideCondition::Tangent { face: the_sheet() });
+    let curvature = lean(GuideCondition::Curvature { face: the_sheet() });
+    assert!(free > 3.0, "free leans {free} degrees");
+    assert!(tangent < 0.05, "tangent leans {tangent} degrees");
+    assert!(curvature < 0.005, "curvature leans {curvature} degrees");
+}
+
+/// A guide along the whole of the sheet's edge, corner to corner.
+#[test]
+#[ignore = "kernel: a rail along a face's whole edge is refused as not bordering it (ogeom-rs#1856)"]
+fn a_guided_loft_held_to_a_sheet_along_its_whole_edge_builds() {
+    let tangent = loft_off_a_sheets_edge(
+        kernel_api::GuideCondition::Tangent { face: the_sheet() },
+        (0.0, 10.0),
+    )
+    .unwrap();
+    assert!(tangent < 0.05, "tangent leans {tangent} degrees");
+}
+
+/// A guided loft between quarter arcs of radii 10 and 14 along two
+/// straight guides builds one face.
+#[test]
+#[ignore = "kernel: a guided loft through sections of different control point counts panics (ogeom-rs#1855)"]
+fn a_guided_loft_through_arcs_of_different_radii_builds() {
+    let s = std::f64::consts::FRAC_1_SQRT_2;
+    let quarter = |z: f64, r: f64| sketch(xy(z), vec![arc([0.0, 0.0], [r * s, r - r * s], [r, r])]);
+    let result = build(vec![SurfaceOp::GuidedLoft {
+        sections: vec![quarter(0.0, 10.0), quarter(10.0, 14.0)],
+        guides: vec![
+            sketch(
+                plane([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]),
+                vec![line([0.0, 0.0], [10.0, 0.0])],
+            ),
+            line_3d([10.0, 10.0, 0.0], [14.0, 14.0, 10.0]),
+        ],
+        start: Default::default(),
+        end: Default::default(),
+        first_guide: Default::default(),
+        last_guide: Default::default(),
+    }])
+    .unwrap_or_else(|e| panic!("{}", e.message));
+    assert_eq!(census(&result), (1, 0));
 }
 
 /// An arch swept between two rails that spread apart: it widens with
