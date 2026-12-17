@@ -243,6 +243,90 @@ fn a_3mf_carries_each_body_s_colours() {
     assert!(right.iter().any(|c| near(*c, green)), "{right:?}");
 }
 
+/// STEP and IGES carry each body's colour and a face's own over it, read
+/// back as written: one body alone, and two copies of one shape in
+/// different colours, which do not share a part.
+#[test]
+fn step_and_iges_carry_each_bodys_colours() {
+    use kernel_ogeom::export::ExportColors;
+    let source = import(&fixture("box_native.step"));
+    let b = &source.bodies[0];
+    let (red, green, blue) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+    let body = |name: &str, transform, colors| ExportBody {
+        name: name.into(),
+        brep: Some(&b.brep_blob),
+        transform,
+        mesh: &b.mesh,
+        finish: None,
+        scale: None,
+        rounds: None,
+        colors: Some(colors),
+    };
+    let spotted = ExportColors {
+        body: red,
+        faces: vec![(0, green)],
+        material: None,
+    };
+    let plain = ExportColors {
+        body: blue,
+        faces: Vec::new(),
+        material: None,
+    };
+    let moved = [
+        [1.0, 0.0, 0.0, 50.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+    let near = |a: [f32; 3], b: [f32; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 0.01);
+    let count = |colours: &[[f32; 3]], c| colours.iter().filter(|x| near(**x, c)).count();
+    let dir = std::env::temp_dir().join(format!("printcad-colours-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for format in [
+        ExportFormat::Step,
+        ExportFormat::StepNurbs,
+        ExportFormat::Iges,
+        ExportFormat::IgesFaces,
+    ] {
+        let alone = [body("Spotted", None, spotted.clone())];
+        let pair = [
+            body("Spotted", None, spotted.clone()),
+            body("Plain", Some(moved), plain.clone()),
+        ];
+        for (bodies, label) in [(&alone[..], "alone"), (&pair[..], "pair")] {
+            let out = export(bodies, format, &TessellationSettings::default()).expect("exports");
+            let path = dir.join(format!("{label}.{}", format.extension()));
+            std::fs::write(&path, &out.bytes).unwrap();
+            let back = import(&path);
+            // Faces alone say nothing of which body they were: what reads
+            // back is counted over every face.
+            let colours: Vec<[f32; 3]> = back
+                .bodies
+                .iter()
+                .flat_map(|b| b.face_colors.iter().copied())
+                .collect();
+            let faces = colours.len();
+            let blues = if bodies.len() == 2 { faces / 2 } else { 0 };
+            assert!(faces >= 6, "{format:?} {label}: {colours:?}");
+            assert_eq!(count(&colours, green), 1, "{format:?} {label}: {colours:?}");
+            assert_eq!(
+                count(&colours, blue),
+                blues,
+                "{format:?} {label}: {colours:?}"
+            );
+            assert_eq!(
+                count(&colours, red),
+                faces - blues - 1,
+                "{format:?} {label}: {colours:?}"
+            );
+            if format != ExportFormat::IgesFaces {
+                assert_eq!(back.bodies.len(), bodies.len(), "{format:?} {label}");
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A 3MF names the material each body is made of: a body of one colour as
 /// its object's base material, a body whose faces show their own colours
 /// on every volume its colours are written in, the triangles of each
