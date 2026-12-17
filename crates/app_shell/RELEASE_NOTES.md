@@ -20,6 +20,7 @@ version first.
 - Loft takes the Tangent to face condition too, to grow a surface smoothly on from a sheet's edge.
 - A loft that follows guides takes start and end conditions too, the guides setting the pace across each end.
 - A loft that follows guides can be held to a face along its first or last guide, tangent to it or curving on as it does, so a surface grows smoothly from the edge of a sheet it runs beside.
+- A guided loft can follow a sheet's whole edge, corner to corner, and can now pass through arcs of different radii.
 - Loft and Sweep take Curvature from face too; a loft that follows guides takes it from a flat face, a cylinder or a cone, so a sleeve can flare on smoothly from a tube's rim.
 - Sweep takes start and end conditions: free, square to the profile, along a direction or tangent to a face, the strength setting how much of the path it takes to settle into the plain sweep.
 

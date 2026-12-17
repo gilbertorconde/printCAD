@@ -1673,7 +1673,6 @@ fn a_guided_loft_held_to_a_sheet_along_its_guide_carries_the_sheet_on() {
 
 /// A guide along the whole of the sheet's edge, corner to corner.
 #[test]
-#[ignore = "kernel: a rail along a face's whole edge is refused as not bordering it (ogeom-rs#1856)"]
 fn a_guided_loft_held_to_a_sheet_along_its_whole_edge_builds() {
     let tangent = loft_off_a_sheets_edge(
         kernel_api::GuideCondition::Tangent { face: the_sheet() },
@@ -1686,7 +1685,6 @@ fn a_guided_loft_held_to_a_sheet_along_its_whole_edge_builds() {
 /// A guided loft between quarter arcs of radii 10 and 14 along two
 /// straight guides builds one face.
 #[test]
-#[ignore = "kernel: a guided loft through sections of different control point counts panics (ogeom-rs#1855)"]
 fn a_guided_loft_through_arcs_of_different_radii_builds() {
     let s = std::f64::consts::FRAC_1_SQRT_2;
     let quarter = |z: f64, r: f64| sketch(xy(z), vec![arc([0.0, 0.0], [r * s, r - r * s], [r, r])]);
