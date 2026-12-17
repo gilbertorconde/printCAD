@@ -23,6 +23,9 @@ version first.
 - Loft and Sweep take Curvature from face too; a loft that follows guides takes it from a flat face, a cylinder or a cone, so a sleeve can flare on smoothly from a tube's rim.
 - Sweep takes start and end conditions: free, square to the profile, along a direction or tangent to a face, the strength setting how much of the path it takes to settle into the plain sweep.
 
+### Import
+- An IGES file's face and body colours come in, as a STEP file's do.
+
 ### Export
 - A 3MF file names the printCAD version that wrote it and takes the file's name as its title, which slicers show.
 - A 3MF file names each body's material, so a slicer can tell which filament a part is for. A body whose faces have their own colours is written as one part per colour, each of that material.
