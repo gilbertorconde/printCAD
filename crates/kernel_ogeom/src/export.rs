@@ -249,6 +249,9 @@ fn export_exact(
     // Each distinct shape once, as a part in its own frame; each body an
     // instance of its part where the body sits.
     let mut shapes: Vec<(&[u8], String, Vec<Shape>)> = Vec::new();
+    // The colours each part shows in: bodies share a part only when they
+    // show the same.
+    let mut part_colors: Vec<Option<&ExportColors>> = Vec::new();
     let mut placed: Vec<(usize, String, Option<Matrix>)> = Vec::new();
     // Each body's part, by the body's index.
     let mut part_of: Vec<Option<usize>> = Vec::with_capacity(bodies.len());
@@ -267,10 +270,11 @@ fn export_exact(
             .any(|p| p.body == index && !p.annotations.is_empty());
         let shared = (!annotated)
             .then(|| {
-                shapes
-                    .iter()
-                    .enumerate()
-                    .position(|(i, (b, _, _))| *b == blob && !annotated_parts.contains(&i))
+                shapes.iter().enumerate().position(|(i, (b, _, _))| {
+                    *b == blob
+                        && !annotated_parts.contains(&i)
+                        && part_colors[i] == body.colors.as_ref()
+                })
             })
             .flatten();
         let part = match shared {
@@ -306,6 +310,7 @@ fn export_exact(
                     });
                 }
                 shapes.push((blob, body.name.clone(), own));
+                part_colors.push(body.colors.as_ref());
                 shapes.len() - 1
             }
         };
@@ -372,6 +377,11 @@ fn export_exact(
             document
                 .add_instance(root, products[part], at, Some(name))
                 .map_err(fail)?;
+        }
+    }
+    for (shapes, colors) in parts.iter().zip(&part_colors) {
+        if let Some(colors) = colors {
+            colour_part(&mut document, shapes, colors);
         }
     }
     if iges {
@@ -448,6 +458,37 @@ fn export_exact(
         annotations_left_out: left_out,
         warnings: Vec::new(),
     })
+}
+
+/// Colour a part's shapes as its body shows: the body's colour on each
+/// shape, and a face's own on the face at its index among the faces of
+/// the shapes, in exploration order (the order `TriMesh::faces` counts).
+fn colour_part(document: &mut ogeom::doc::Document, shapes: &[Shape], colors: &ExportColors) {
+    let colour = |[r, g, b]: [f32; 3]| ogeom::doc::Colour {
+        r: f64::from(r),
+        g: f64::from(g),
+        b: f64::from(b),
+        a: 1.0,
+    };
+    let mut faces = Vec::new();
+    for shape in shapes {
+        document.set_colour(shape, colour(colors.body));
+        if !colors.faces.is_empty() {
+            faces.extend(
+                ogeom::topo::explore(
+                    document.model(),
+                    shape,
+                    ogeom::topo::Filter::OfType(ogeom::topo::ShapeType::Face),
+                )
+                .unwrap_or_default(),
+            );
+        }
+    }
+    for (index, c) in &colors.faces {
+        if let Some(face) = faces.get(*index as usize) {
+            document.set_colour(face, colour(*c));
+        }
+    }
 }
 
 /// The face of `shapes` nearest `probe`, when it lies within a pick's

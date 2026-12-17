@@ -27,6 +27,7 @@ version first.
 - An IGES file's face and body colours come in, as a STEP file's do.
 
 ### Export
+- STEP and IGES files carry each body's colour and its faces' own colours, so the file opens in the colours it was drawn in.
 - A 3MF file names the printCAD version that wrote it and takes the file's name as its title, which slicers show.
 - A 3MF file names each body's material, so a slicer can tell which filament a part is for. A body whose faces have their own colours is written as one part per colour, each of that material.
 
