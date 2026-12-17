@@ -62,6 +62,57 @@ fn a_box_measures_its_volume_area_and_centre() {
     }
 }
 
+/// An IGES file's colours come in as a STEP file's do: the box written
+/// as IGES grey with one face red imports with that face red and every
+/// other face grey.
+#[test]
+fn an_iges_files_face_colours_come_in() {
+    use ogeom::doc::{Colour, ProductKind};
+    use ogeom::topo::{Filter, ShapeType, explore};
+    let step_text = std::fs::read_to_string(fixture("box_native.step")).expect("fixture");
+    let tol = ogeom::core::Tolerances::millimetres();
+    let mut read = ogeom::io::step::read_step(&step_text, tol).expect("fixture reads");
+    let document = &mut read.document;
+    let part = document
+        .roots()
+        .into_iter()
+        .flat_map(|root| document.occurrences_of(root).unwrap_or_default())
+        .map(|o| o.part)
+        .next()
+        .expect("the box is a part");
+    let Some(ProductKind::Part { shape }) = document.get(part).map(|p| p.kind.clone()) else {
+        panic!("the box's product holds its shape");
+    };
+    let faces = explore(document.model(), &shape, Filter::OfType(ShapeType::Face)).unwrap();
+    let (grey, red) = ([0.5, 0.5, 0.5], [1.0, 0.0, 0.0]);
+    let colour = |[r, g, b]: [f64; 3]| Colour { r, g, b, a: 1.0 };
+    document.set_colour(&shape, colour(grey));
+    document.set_colour(&faces[0], colour(red));
+    let iges_text = ogeom::io::write_iges(document, tol).expect("the box writes as IGES");
+    let dir = std::env::temp_dir().join(format!("printcad_iges_colours_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("staging folder");
+    let path = dir.join("model.igs");
+    std::fs::write(&path, iges_text).expect("staged");
+    let imported = OgeomKernel::new()
+        .import_step(&path, &TessellationSettings::default())
+        .expect("the IGES file imports");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let colours = &imported.bodies[0].face_colors;
+    assert_eq!(colours.len(), faces.len(), "{colours:?}");
+    let near = |a: [f32; 3], b: [f64; 3]| (0..3).all(|k| (f64::from(a[k]) - b[k]).abs() < 0.01);
+    assert_eq!(
+        colours.iter().filter(|c| near(**c, red)).count(),
+        1,
+        "{colours:?}"
+    );
+    assert_eq!(
+        colours.iter().filter(|c| near(**c, grey)).count(),
+        faces.len() - 1,
+        "{colours:?}"
+    );
+}
+
 /// An IGES file imports through the same path as STEP: the bundled box,
 /// written out as IGES by the kernel, comes back as one body of the same
 /// size, checked like any other. A deck placing that file 50 up through
