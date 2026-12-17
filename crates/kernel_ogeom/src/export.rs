@@ -129,11 +129,13 @@ pub struct ExportBody<'a> {
 
 /// The colours a body shows in, sRGB from 0 to 1: its own, and single
 /// faces' over it, each by its index among the shape's faces (the index
-/// `TriMesh::faces` gives a triangle's face).
+/// `TriMesh::faces` gives a triangle's face); with them the name of the
+/// material it is made of, which 3MF writes as its base material's name.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ExportColors {
     pub body: [f32; 3],
     pub faces: Vec<(u32, [f32; 3])>,
+    pub material: Option<String>,
 }
 
 /// A note written with a body to STEP: its text, the point its leader
@@ -502,7 +504,7 @@ fn export_mesh(
         {
             if !tri.triangles.is_empty() {
                 let colours = body.colors.as_ref().map(|c| colours_of(c, &faces));
-                meshes.push((body.name.clone(), tri, colours));
+                meshes.push((body.name.clone(), tri, colours, material_of(body)));
             }
             continue;
         }
@@ -540,7 +542,7 @@ fn export_mesh(
         if !mesh.indices.is_empty() {
             let (tri, faces) = welded(&mesh)?;
             let colours = body.colors.as_ref().map(|c| colours_of(c, &faces));
-            meshes.push((body.name.clone(), tri, colours));
+            meshes.push((body.name.clone(), tri, colours, material_of(body)));
         }
     }
     if meshes.is_empty() {
@@ -548,11 +550,12 @@ fn export_mesh(
             "no body has triangles to write".into(),
         ));
     }
-    let triangles = meshes.iter().map(|(_, t, _)| t.triangles.len()).sum();
+    let triangles = meshes.iter().map(|(_, t, _, _)| t.triangles.len()).sum();
+    let written = meshes.len();
     let bytes = match format {
         ExportFormat::Stl => {
             let mut soup = Triangulation::new();
-            for (_, mesh, _) in &meshes {
+            for (_, mesh, _, _) in &meshes {
                 let base = soup.positions.len() as u32;
                 soup.positions.extend_from_slice(&mesh.positions);
                 soup.normals.extend_from_slice(&mesh.normals);
@@ -563,17 +566,32 @@ fn export_mesh(
                 .map_err(|e| KernelError::Other(anyhow::anyhow!("STL writing failed: {e}")))?
         }
         _ => {
-            let objects: Vec<ogeom::io::threemf::Object<'_>> = meshes
-                .iter()
-                .map(|(name, mesh, colours)| {
-                    let (colour, colours) = match colours {
-                        Some((body, faces)) => (Some(*body), faces.clone()),
+            let laid: Vec<_> = meshes
+                .into_iter()
+                .map(|(name, mut mesh, colours, material)| {
+                    let (colour, mut colours) = match colours {
+                        Some((body, faces)) => (Some(body), faces),
                         None => (None, None),
                     };
+                    let volumes = match (&material, &mut colours) {
+                        (Some(material), Some(colours)) => {
+                            volumes_by_colour(&mut mesh, colours, &name, material)
+                        }
+                        _ => Vec::new(),
+                    };
+                    let material = material.filter(|_| volumes.is_empty());
+                    (name, mesh, colour, colours, material, volumes)
+                })
+                .collect();
+            let objects: Vec<ogeom::io::threemf::Object<'_>> = laid
+                .iter()
+                .map(|(name, mesh, colour, colours, material, volumes)| {
                     ogeom::io::threemf::Object {
                         name: Some(name.clone()),
-                        colour,
-                        colours,
+                        colour: *colour,
+                        colours: colours.clone(),
+                        material: material.clone(),
+                        volumes: volumes.clone(),
                         ..ogeom::io::threemf::Object::new(mesh)
                     }
                 })
@@ -584,7 +602,7 @@ fn export_mesh(
     };
     Ok(Exported {
         bytes,
-        written: meshes.len(),
+        written,
         skipped: Vec::new(),
         annotations_left_out: Vec::new(),
         warnings: Vec::new(),
@@ -723,6 +741,72 @@ fn colours_of(
                 .collect()
         });
     (body, per_triangle)
+}
+
+/// The name of the material `body` is made of, as a 3MF base material
+/// can hold it: without the characters XML cannot carry and trimmed. A
+/// name that is empty then, or reads as a colour code (which the file
+/// would take for an unnamed base material), is left out.
+fn material_of(body: &ExportBody<'_>) -> Option<String> {
+    let name: String = body
+        .colors
+        .as_ref()?
+        .material
+        .as_deref()?
+        .chars()
+        .filter(|c| !c.is_control() && !matches!(c, '\u{fffe}' | '\u{ffff}'))
+        .collect();
+    let name = name.trim();
+    let colour_code = name.strip_prefix('#').is_some_and(|hex| {
+        matches!(hex.len(), 3 | 4 | 6 | 8) && hex.chars().all(|c| c.is_ascii_hexdigit())
+    });
+    (!name.is_empty() && !colour_code && name != "ogeom:uncoloured").then(|| name.to_string())
+}
+
+/// A body whose faces show colours of their own, laid out for a 3MF that
+/// names its material: its triangles grouped by colour, in the order the
+/// colours first appear, each group one volume of the material (a base
+/// material holds one colour, so the object itself names none).
+fn volumes_by_colour(
+    mesh: &mut Triangulation,
+    colours: &mut Vec<[f64; 4]>,
+    name: &str,
+    material: &str,
+) -> Vec<ogeom::io::threemf::ThreeMfVolume> {
+    let key = |c: &[f64; 4]| c.map(f64::to_bits);
+    let mut first_seen: HashMap<[u64; 4], usize> = HashMap::new();
+    for c in colours.iter() {
+        let next = first_seen.len();
+        first_seen.entry(key(c)).or_insert(next);
+    }
+    let mut order: Vec<usize> = (0..colours.len()).collect();
+    order.sort_by_key(|&t| first_seen[&key(&colours[t])]);
+    let permute = |len: usize| order.len() == len;
+    mesh.triangles = order.iter().map(|&t| mesh.triangles[t]).collect();
+    if permute(mesh.corner_parameters.len()) {
+        mesh.corner_parameters = order.iter().map(|&t| mesh.corner_parameters[t]).collect();
+    }
+    if permute(mesh.corner_normals.len()) {
+        mesh.corner_normals = order.iter().map(|&t| mesh.corner_normals[t]).collect();
+    }
+    *colours = order.iter().map(|&t| colours[t]).collect();
+    let mut volumes = Vec::with_capacity(first_seen.len());
+    let mut start = 0;
+    while start < colours.len() {
+        let end = start
+            + colours[start..]
+                .iter()
+                .take_while(|c| key(c) == key(&colours[start]))
+                .count();
+        volumes.push(ogeom::io::threemf::ThreeMfVolume {
+            name: Some(name.to_string()),
+            role: ogeom::io::threemf::ObjectRole::Model,
+            triangles: start..end,
+            material: Some(material.to_string()),
+        });
+        start = end;
+    }
+    volumes
 }
 
 /// A STEP file of one part, `part`, carrying `items` as construction

@@ -220,8 +220,11 @@ file per body and answers each file's path in `files`, and
 
 A 3MF names each body's object after it and carries the colour the body
 shows in; a face given a colour of its own, or imported with one, keeps
-it, so the slicer shows the bodies as the view draws them. STL carries
-no colour.
+it, so the slicer shows the bodies as the view draws them. A body given
+a material names it too, as the name of its colour's material in the
+file; a body whose faces show colours of their own is written as one
+part per colour, each naming the material. STL carries no colour or
+material.
 
 ## Overhangs
 

@@ -96,7 +96,13 @@ pub fn body_colors(
         }
     }
     faces.sort_by_key(|(i, _)| *i);
-    ExportColors { body: own, faces }
+    ExportColors {
+        body: own,
+        faces,
+        material: entry
+            .and_then(|b| b.material.as_ref())
+            .map(|m| m.name.clone()),
+    }
 }
 
 /// The notes a body's export carries, in the body's frame: those shown

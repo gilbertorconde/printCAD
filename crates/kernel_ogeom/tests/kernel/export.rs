@@ -202,6 +202,7 @@ fn a_3mf_carries_each_body_s_colours() {
             ExportColors {
                 body: red,
                 faces: Vec::new(),
+                material: None,
             },
         ),
         body(
@@ -210,6 +211,7 @@ fn a_3mf_carries_each_body_s_colours() {
             ExportColors {
                 body: blue,
                 faces: vec![(1, green)],
+                material: None,
             },
         ),
     ];
@@ -239,6 +241,96 @@ fn a_3mf_carries_each_body_s_colours() {
     let right = colours("Right");
     assert!(right.iter().any(|c| near(*c, blue)), "{right:?}");
     assert!(right.iter().any(|c| near(*c, green)), "{right:?}");
+}
+
+/// A 3MF names the material each body is made of: a body of one colour as
+/// its object's base material, a body whose faces show their own colours
+/// on every volume its colours are written in, the triangles of each
+/// volume all of one colour. STL has nowhere for it.
+#[test]
+fn a_3mf_names_each_bodys_material() {
+    use kernel_ogeom::export::ExportColors;
+    let tetra = |x: f32| TriMesh {
+        positions: vec![
+            [x, 0.0, 0.0],
+            [x + 10.0, 0.0, 0.0],
+            [x, 10.0, 0.0],
+            [x, 0.0, 10.0],
+        ],
+        indices: vec![0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3],
+        faces: vec![0, 1, 0, 1],
+        ..Default::default()
+    };
+    let (plain, spotted, unnamed) = (tetra(0.0), tetra(50.0), tetra(100.0));
+    let (red, blue, green) = ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]);
+    let body = |name: &str, mesh, colors| ExportBody {
+        name: name.into(),
+        brep: None,
+        transform: None,
+        mesh,
+        finish: None,
+        scale: None,
+        rounds: None,
+        colors: Some(colors),
+    };
+    let bodies = [
+        body(
+            "Plain",
+            &plain,
+            ExportColors {
+                body: red,
+                faces: Vec::new(),
+                material: Some("PETG black".into()),
+            },
+        ),
+        body(
+            "Spotted",
+            &spotted,
+            ExportColors {
+                body: blue,
+                faces: vec![(1, green)],
+                material: Some("TPU\u{7}".into()),
+            },
+        ),
+        body(
+            "Unnamed",
+            &unnamed,
+            ExportColors {
+                body: red,
+                faces: Vec::new(),
+                material: Some("#ff0000".into()),
+            },
+        ),
+    ];
+    let out = export(
+        &bodies,
+        ExportFormat::ThreeMf,
+        &TessellationSettings::default(),
+    )
+    .unwrap();
+    let back = ogeom::io::read_3mf(&out.bytes, ogeom::core::Tolerances::millimetres()).unwrap();
+    let object = |name: &str| {
+        back.objects
+            .iter()
+            .find(|o| o.name.as_deref() == Some(name))
+            .unwrap_or_else(|| panic!("no object {name}"))
+    };
+    assert_eq!(object("Plain").material.as_deref(), Some("PETG black"));
+    assert_eq!(object("Unnamed").material, None);
+    let spotted = object("Spotted");
+    assert_eq!(spotted.volumes.len(), 2, "{:?}", spotted.volumes);
+    assert!(
+        spotted
+            .volumes
+            .iter()
+            .all(|v| v.material.as_deref() == Some("TPU")),
+        "{:?}",
+        spotted.volumes
+    );
+    let triangles: usize = spotted.volumes.iter().map(|v| v.triangles.len()).sum();
+    assert_eq!(triangles, 4);
+    let stl = export(&bodies, ExportFormat::Stl, &TessellationSettings::default()).unwrap();
+    assert_eq!(stl.written, 3);
 }
 
 /// A 3MF says which program wrote it and what it is called, as the model's

@@ -25,6 +25,7 @@ version first.
 
 ### Export
 - A 3MF file names the printCAD version that wrote it and takes the file's name as its title, which slicers show.
+- A 3MF file names each body's material, so a slicer can tell which filament a part is for. A body whose faces have their own colours is written as one part per colour, each of that material.
 
 ## 0.23.0
 
