@@ -4,36 +4,35 @@ Each release is a `## <version>` heading, its topics `### <topic>`, and one
 bullet per change. The start page's What's new shows these, the running
 version first.
 
-## Unreleased
+## 0.24.0
 
 ### Sketcher
 - Import an SVG drawing as editable curves in a new sketch or the one you're editing. Closed outlines can be padded or pocketed, with nested loops as holes.
 
 ### Design
-- Faces of sweeps, lofts through faces, surfaces and rib webs now take their names from how they were built, so picks on them in older files may need picking again.
-- Fillet rounds an edge whose wall is lower than its radius by rolling over onto the face beyond, where it failed before.
-- BSW, BSF and BSP threads round their crests as well as their roots, the Whitworth form's 0.137329 P, as the standards draw them; such a thread takes about twice as long to build.
-- Draft can work both ways from a parting line, as a moulded part needs: faces above the neutral plane lean one way and those below the other, a face the plane crosses split along it.
-- Defeature takes off slots and keyways up to a width, closing each as Delete faces does.
-- Offset and Move faces carry a face past its neighbours: a boss's top pushed down past its base becomes a pocket or a hole through, and a pocket's floor pushed up past the top becomes a boss, and a top pushed down past a chamfer or lip round it takes them with it. A bore's wall offset wider passes the faces round it too.
-- Loft takes a new start or end condition, Tangent to face: pick a face of the solid whose edge the section lies on, and the loft carries that face on smoothly.
-- Loft also takes Curvature from face: the loft carries the face on and keeps bending as it does, with no jump in curvature at the join. It works off a flat face, or a cylinder, cone, sphere or torus met along a circle about its axis.
+- Loft can meet its first and last sections squarely, follow a direction, or continue a picked face's slope or curvature.
+- Fillets can roll over a low step onto the face beyond. A round that would lose contact with its supporting face is refused.
+- Where inside and outside rounds meet, Fillet can keep short contacts and sharp seams and finish both rounds on a flat face.
+- Defeature removes rounds, chamfers, holes, bosses, slots and keyways up to the sizes you set. A file with a Defeature step needs this version or later to rebuild it.
+- Draft can pull both ways from a parting line, splitting faces where they cross the neutral plane.
+- Offset and Move faces can carry a face past a chamfer, widen a bore past its counterbore, or turn a boss into a pocket and back.
+- Cosmetic threads follow tapered faces. BSW, BSF and BSP threads have rounded roots and crests.
+- Faces on sweeps, lofts, sheets, rib webs and raised or recessed lettering take their names from the curves and faces that made them. You may need to pick some of them again in older files.
 
 ### Surface
-- Loft takes the Tangent to face condition too, to grow a surface smoothly on from a sheet's edge.
-- A loft that follows guides takes start and end conditions too, the guides setting the pace across each end.
-- A loft that follows guides can be held to a face along its first or last guide, tangent to it or curving on as it does, so a surface grows smoothly from the edge of a sheet it runs beside.
-- A guided loft can follow a sheet's whole edge, corner to corner, and can now pass through arcs of different radii.
-- Loft and Sweep take Curvature from face too; a loft that follows guides takes it from a flat face, a cylinder or a cone, so a sleeve can flare on smoothly from a tube's rim.
-- Sweep takes start and end conditions: free, square to the profile, along a direction or tangent to a face, the strength setting how much of the path it takes to settle into the plain sweep.
+- Loft and Sweep can start or end square to a section, along a direction, or matching a face's slope or curvature.
+- A guided loft can follow a face along its first or last guide, even from corner to corner. It can also pass through arcs of different radii.
 
 ### Import
-- An IGES file's face and body colours come in, as a STEP file's do.
+- Repair shape collapses short edges and reports any that remain. Meshing warns about triangles facing away from their surface.
+- IGES imports keep body and face colours.
 
 ### Export
-- STEP and IGES files carry each body's colour and its faces' own colours, so the file opens in the colours it was drawn in.
-- A 3MF file names the printCAD version that wrote it and takes the file's name as its title, which slicers show.
-- A 3MF file names each body's material, so a slicer can tell which filament a part is for. A body whose faces have their own colours is written as one part per colour, each of that material.
+- STEP and IGES exports keep body and face colours. IGES can write solids as trimmed faces for readers that need them.
+- 3MF exports name the application, version, drawing and material. A body with several face colours is written as one volume per colour, each with the body's material.
+
+### Kernel
+- Built on ogeom 0.27.0.
 
 ## 0.23.0
 
