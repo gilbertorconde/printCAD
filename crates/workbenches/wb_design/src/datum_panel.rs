@@ -693,7 +693,7 @@ pub fn attachment_editor(
 
     let mut problem = None;
     if picks_changed {
-        if let Err(e) = settle(ctx, body, datum) {
+        if let Err(e) = settle(ctx, Some(body), datum) {
             problem = Some(e);
         }
         changed = true;

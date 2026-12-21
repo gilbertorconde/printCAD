@@ -2206,6 +2206,65 @@ Notes:
 
 See also `pc.sketch.new`, `pc.sketch.repair`.
 
+`pc.sketch.import_svg`: Make sketch geometry of an SVG drawing: paths, lines, polylines, polygons, rectangles, circles and ellipses as sketch lines, arcs, circles, ellipses and B-splines, hidden or dashed ones as construction, ends that meet sharing one point; in the sketch given or being edited, else in a new one.
+
+- `body` (id, optional): The body it belongs to; the selected body, else a new one
+- `plane` (string, optional): XY (the default), XZ or YZ
+- `offset` (number, optional): How far along the plane's normal it sits
+- `name` (string, optional): Its name in the tree
+- `attachment` (any, optional): Attached as a datum plane is, the attachment as a datum keeps it (doc.feature on a datum shows it): {Face = {face = {point = {x, y, z}, normal = {x, y, z}}}}, {ThreePoints = {points = {{At = {point = {x, y, z}}}, ...}}} and the like, faces and edges on the body's own solid; the sketch follows what it stands on. design.datum makes the same from plainer arguments, and `on` takes that datum
+- `attachment_offset` (any, optional): The attachment's offset, as a datum's
+- `on` (id, optional): A datum plane, or a coordinate system whose XY, XZ or YZ plane (see plane) it takes
+- `normal` (list, optional): A plane of its own instead: its normal as {x, y, z}
+- `origin` (list, optional): With normal: where the plane's origin sits, {x, y, z}
+- `x_axis` (list, optional): With normal: the sketch's X direction, {x, y, z}
+- `path` (string): The SVG file
+- `sketch` (id, optional): The sketch it goes in
+- `scale` (number, optional): Millimetres per user unit; from width, height and viewBox, else 25.4/96
+- `width` (number, optional): Scale the drawing to this width in millimetres, instead of scale
+- `center` (boolean, optional): Put the bounds' middle on the origin
+- `x` (number, optional): Then shift along sketch X, mm; 0
+- `y` (number, optional): Then shift along sketch Y, mm; 0
+- Returns {sketch, scale, size = {width, height}, lines, arcs, circles, ellipses, splines, construction, skipped = {text, images, other, uses, degenerate}}
+
+Notes:
+
+- Paths, lines, polylines, polygons, rectangles, circles and ellipses become native sketch curves. Cubic and quadratic Béziers become exact B-splines, one per segment, not sampled polylines. Ends that meet share a point, including the existing sketch's endpoints; interior spline controls stay independent.
+- Without `scale`, the root's absolute `width`, `height` and `viewBox` set the millimetres per user unit, respecting `preserveAspectRatio`. With no usable page size, or without a `viewBox`, one user unit is one CSS pixel, 25.4/96 mm. `scale` overrides this; `width` instead sets the drawing's bounds to that many millimetres wide. Give only one of them. Both must be positive and finite.
+- SVG's downward Y axis is flipped. The root's user-space origin stays the sketch origin: the `viewBox` minimum and its page alignment are not subtracted. An ordinary top-left-origin drawing therefore lies below sketch X. `center` moves the bounds' middle onto the origin; `x` and `y` shift it afterwards. A file written by `sketch.export_svg` comes back where it was.
+- With `sketch`, curves go into that sketch. Otherwise, with no new-sketch placing arguments, they go into the sketch being edited, if there is one. Otherwise a new sketch is placed as `sketch.new`, in the body given or selected, else a new body, named after the file unless `name` says otherwise. `sketch` cannot be combined with any new-sketch placing argument, including `name`.
+- Hidden elements and dashed strokes become construction. Shapes come in as outlines, not paint: regions decide what is solid, with nested loops making holes, equivalent to even-odd fill. An open stroked path stays an open centre line and is left out of the profile; convert a stroke to paths in a vector editor first when its thickness should make material.
+- Text is left out: convert lettering to paths first, or use `sketch.text`. Raster images, unsupported elements, unresolved or cyclic `use` references and degenerate curves are counted in `skipped` and named in the log. CSS stylesheets, paint, clipping, masks, filters and animation are not read. Local `use` references are supported; references to other files are not. Compressed `.svgz` files must be saved as plain SVG first.
+- Malformed path data keeps its segments before the fault and logs a warning. Unreadable files, invalid XML, a non-SVG root and drawings with no usable curves are refused. A failure stores nothing. Import is one undo step, and the source file is not kept as a document asset.
+- The answer names the `sketch`, the final `scale` along X, the bounds' `size` in millimetres, counts of `lines`, `arcs`, `circles`, `ellipses`, `splines` and `construction`, and `skipped` counts for `text`, `images`, `other`, `uses` and `degenerate`.
+
+See also `pc.sketch.import_dxf`, `pc.sketch.text`, `pc.sketch.join`, `pc.sketch.repair`.
+
+Example: Pad a ring and cut a matching recess in a plate.
+
+```lua
+local path = pc.file.temp_path{name = "ring.svg", text = [[
+<svg xmlns="http://www.w3.org/2000/svg" width="30mm" height="30mm" viewBox="0 0 30 30">
+  <path d="M25,15 A10,10 0 1 0 5,15 A10,10 0 1 0 25,15 Z M20,15 A5,5 0 1 0 10,15 A5,5 0 1 0 20,15 Z"/>
+</svg>]]}
+local imported = pc.sketch.import_svg{path = path}
+assert(imported.arcs == 4, "two closed loops of two arcs each")
+local pad = pc.design.pad{sketch = imported.sketch, length = 2}
+assert(#pc.doc.rebuild() == 0, "the imported ring pads")
+local volume = pc.doc.measure{body = pc.doc.feature{id = pad}.body}.volume
+-- Volume in mm³, allowing 0.001 mm³ for the solid measurement.
+assert(math.abs(volume - 2 * math.pi * 75) < 1e-3, volume)
+
+local plate = pc.sketch.new{plane = "XY"}
+pc.sketch.rect{sketch = plate, x = 0, y = -30, width = 30, height = 30}
+local block = pc.design.pad{sketch = plate, length = 4}
+local body = pc.doc.feature{id = block}.body
+local top = pc.sketch.import_svg{path = path, body = body, offset = 4}
+pc.design.pocket{sketch = top.sketch, depth = 2}
+assert(#pc.doc.rebuild() == 0, "the same outline cuts a recess")
+assert(math.abs(pc.doc.measure{body = body}.volume - (3600 - volume)) < 1e-3)
+```
+
 `pc.sketch.image`: Lay a picture (PNG or JPEG) on a sketch's plane to draw over: in the sketch given or being edited, else in a new one.
 
 - `body` (id, optional): The body it belongs to; the selected body, else a new one
@@ -2468,6 +2527,8 @@ assert(math.abs(radius(back) - 25.4) < 1e-9, "declared in inches")
 Notes:
 
 - At true scale, one unit a millimetre, every curve a polyline within 0.01 mm of it; construction and projected guides dashed. Points are left out; the traceability line is written under the drawing.
+
+See also `pc.sketch.import_svg`.
 
 `pc.sketch.export_csv`: Elements and dimensions as CSV.
 

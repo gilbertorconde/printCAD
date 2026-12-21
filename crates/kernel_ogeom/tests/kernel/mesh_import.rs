@@ -3,7 +3,7 @@
 
 use kernel_api::TessellationSettings;
 use kernel_ogeom::OgeomKernel;
-use ogeom::math::{Point, Vector};
+use ogeom::math::{GeneralTransform, Matrix3, Point, Vector};
 use ogeom::topo::Triangulation;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -122,13 +122,20 @@ fn a_3mf_imports_one_body_per_build_item_with_its_name() {
     let mesh = cube(false);
     let bytes = ogeom::io::write_3mf(&[ogeom::io::threemf::Object {
         name: Some("Block".into()),
+        placements: vec![
+            GeneralTransform::IDENTITY,
+            GeneralTransform::new(Matrix3::IDENTITY, Vector::new(24.0, -5.0, 3.0)),
+        ],
         ..ogeom::io::threemf::Object::new(&mesh)
     }])
     .unwrap();
     let model = import(&staged("cube.3mf", &bytes));
-    assert_eq!(model.bodies.len(), 1);
-    assert_eq!(model.bodies[0].name.as_deref(), Some("Block"));
-    assert_is_the_cube(&model.bodies[0]);
+    assert_eq!(model.bodies.len(), 2);
+    for (body, origin) in model.bodies.iter().zip([[0.0; 3], [24.0, -5.0, 3.0]]) {
+        assert_eq!(body.name.as_deref(), Some("Block"));
+        assert_is_the_cube(body);
+        assert_eq!(body.bounds_mm.unwrap().0, origin, "placed exactly once");
+    }
 }
 
 #[test]

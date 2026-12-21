@@ -131,6 +131,37 @@ impl Spline {
         self.basis.eval(&self.control, u)
     }
 
+    /// Signed area between a quadratic or cubic Bézier and the chord
+    /// closing it. Integrate (x dy - y dx)/2 in a frame starting at t0,
+    /// with the piece written as b*t + c*t² + d*t³ over [0, 1].
+    fn bezier_area(&self, t0: f64, t1: f64) -> Option<f64> {
+        let degree = self.basis.degree();
+        if self.rational || self.basis.is_periodic() || self.control.len() != degree + 1 {
+            return None;
+        }
+        let (lo, hi) = self.basis.domain();
+        let knots = self.basis.knots();
+        if knots[0] != lo || knots[knots.len() - 1] != hi {
+            return None;
+        }
+        let p = |i: usize| DVec2::from_array(self.control[i]);
+        let (b, c, d) = match degree {
+            2 => (2.0 * (p(1) - p(0)), p(2) - 2.0 * p(1) + p(0), DVec2::ZERO),
+            3 => (
+                3.0 * (p(1) - p(0)),
+                3.0 * (p(2) - 2.0 * p(1) + p(0)),
+                p(3) - p(0) + 3.0 * (p(1) - p(2)),
+            ),
+            _ => return None,
+        };
+        let u = (t0 - lo) / (hi - lo);
+        let h = (t1 - t0) / (hi - lo);
+        let b = (b + u * (2.0 * c + 3.0 * u * d)) * h;
+        let c = (c + 3.0 * u * d) * h * h;
+        let d = d * h * h * h;
+        Some(b.perp_dot(c) / 6.0 + b.perp_dot(d) / 4.0 + c.perp_dot(d) / 10.0)
+    }
+
     /// How many knot spans meet `[t0, t1]`; a periodic spline's uniform
     /// knots run on for a second turn.
     fn spans_over(&self, t0: f64, t1: f64) -> usize {
@@ -876,12 +907,20 @@ impl Arrangement {
                 }
             }
             let mut polygon = Vec::new();
+            let mut correction = 0.0;
             for &e in &edges {
                 let mut points = self.half_samples(e);
+                let piece = &self.pieces[e / 2];
+                if let Carrier::Spline(spline) = &self.curves[piece.curve].carrier
+                    && let Some(area) = spline.bezier_area(piece.t0, piece.t1)
+                {
+                    let signed = if e % 2 == 0 { area } else { -area };
+                    correction += signed - kernel_api::polygon::signed_area(&points);
+                }
                 points.pop();
                 polygon.extend(points);
             }
-            let area = kernel_api::polygon::signed_area(&polygon);
+            let area = kernel_api::polygon::signed_area(&polygon) + correction;
             self.cycles.push(Cycle {
                 edges,
                 area,

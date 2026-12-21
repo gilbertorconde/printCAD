@@ -792,8 +792,12 @@ impl SketchWorkbench {
                 } else if let (Some(i), Some(on)) = (panel::indexed(what, "mode:"), body)
                     && let Some(Some(attachment)) = self.tab.panel.modes.get(i).cloned()
                 {
-                    match crate::commands::settle_attached(ctx, on, attachment, Default::default())
-                    {
+                    match crate::commands::settle_attached(
+                        ctx,
+                        Some(on),
+                        attachment,
+                        Default::default(),
+                    ) {
                         Ok(attached) => {
                             self.tab.pending_creation = None;
                             self.create_sketch_on_plane(

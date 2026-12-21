@@ -100,7 +100,10 @@ The invariants in `CLAUDE.md` still bind here; this skill never weakens one. Ske
   in `scan_guides` and drawn dashed while editing; `sketch.fit_scan`
   fits each chain with `KernelQueries::fit_chain_2d`, the kernel's
   `fit_segments_2d`, and adds the pieces through the DXF path,
-  `dxf::add_drawing`, so ends join; `drawing.rs` writes the
+  `dxf::add_drawing`, so ends join; `svg_import.rs` reads SVG paths as
+  editable curves, Béziers as clamped B-splines (`sketch.import_svg`);
+  `imported.rs` shares endpoint merging with DXF, seeding it with the
+  sketch's existing curve ends for SVG; `drawing.rs` writes the
   sketch at true scale as layered R2000 DXF (`sheet`, through
   `KernelQueries::write_dxf_drawing`: elements, construction, picture
   edges thinned to 0.01 mm and text on layers of their own, mm or inch),

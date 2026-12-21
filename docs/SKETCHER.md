@@ -560,8 +560,6 @@ formula), and Apply. Two options go with it:
 - **Centre on the line** moves the picture so the line's middle is the
   sketch's origin.
 
-File › Import also reads a DXF drawing into a new sketch.
-
 ### A picture's scale
 
 A picture placed without a width takes the size its file states (a
@@ -759,6 +757,26 @@ relations the geometry nearly keeps but no constraint states yet
 (horizontal, vertical, parallel, perpendicular, equal, concentric), each
 with how far it is off: evidence to weigh, never applied on its own.
 `pc.sketch.design_values{sketch = s, elements = {…}}` holds sizes.
+
+## Importing drawings (DXF and SVG)
+
+Choose **File › Import** or drop the drawing on the window. DXF makes a
+new sketch. SVG adds editable curves to the sketch you're editing, or
+makes a sketch named after the file. Ends that meet share a point, so you
+can pad or pocket a closed outline. Nested loops make holes by default.
+
+SVG paths keep their arcs and turn Bézier segments into B-splines. Hidden
+or dashed outlines come in as construction geometry. Paint and stroke
+width don't set the shape. Convert text to paths first, and outline any
+stroke whose width matters. Pictures in the drawing are left out.
+
+The page dimensions and `viewBox` set the scale. Without a page size and
+a `viewBox`, one user unit is one pixel at 96 pixels per inch. The SVG
+origin stays at the sketch origin and Y flips, so a drawing made below
+the top of the page appears below the X axis. To fit and centre it, use
+`pc.sketch.import_svg{path = path, width = 50, center = true}` for a
+50 mm wide drawing, or set `scale` in mm per unit instead of `width`.
+An SVG written by **Save as SVG…** comes back where it was, as polylines.
 
 ## Saving as DXF, SVG or CSV
 

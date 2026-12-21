@@ -26,6 +26,9 @@ serde_json.workspace = true
 settings = { path = "../../settings" }
 kernel_api.workspace = true
 image = { workspace = true, features = ["png", "jpeg"] }
+roxmltree = "0.21"
+svgtypes = "0.16"
+kurbo = "0.13"
 
 [dev-dependencies]
 core_document = { path = "../../core_document", features = ["test-support"] }

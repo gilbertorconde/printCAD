@@ -2,102 +2,15 @@
 //! as the sketch's own, a spline as lines through points on it, visible
 //! curves as geometry and hidden ones as construction.
 //!
-//! Ends that meet share one point, within [`MERGE_MM`], across curves as
+//! Ends that meet share one point, within [`crate::imported::MERGE_MM`], across curves as
 //! much as within one: that shared topology is what makes a drawn outline
 //! a closed profile.
-
-use std::collections::HashMap;
 
 use kernel_api::{Drawing2d, DrawingShape};
 use uuid::Uuid;
 
-use crate::sketch::{
-    Arc, Circle, ConstraintKind, Ellipse, GeometryElement, Line, Point, Sketch, Vec2D,
-};
-
-/// Ends closer than this, in millimetres, are one point: the sketch's
-/// join ([`crate::curves::END_SLACK`]), so the regions close what the
-/// drawing closes.
-pub(crate) const MERGE_MM: f64 = crate::curves::END_SLACK;
-
-/// What a drawing added to a sketch.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Added {
-    pub lines: usize,
-    pub arcs: usize,
-    pub circles: usize,
-    pub ellipses: usize,
-    /// Splines brought in as lines through points on them.
-    pub splines: usize,
-    /// Of all those, the ones made construction.
-    pub construction: usize,
-}
-
-impl Added {
-    /// Every sketch curve made.
-    pub(crate) fn curves(&self) -> usize {
-        self.lines + self.arcs + self.circles + self.ellipses
-    }
-}
-
-/// A point made, and where, exactly.
-type Placed = (Uuid, [f64; 2]);
-
-/// Points of a sketch found by where they are, on a grid of cells
-/// [`MERGE_MM`] wide.
-#[derive(Default)]
-struct Points {
-    cells: HashMap<(i64, i64), Vec<Placed>>,
-    made: Vec<Uuid>,
-}
-
-impl Points {
-    fn cell(p: [f64; 2]) -> (i64, i64) {
-        (
-            (p[0] / MERGE_MM).floor() as i64,
-            (p[1] / MERGE_MM).floor() as i64,
-        )
-    }
-
-    /// The point at `p`: one already made within reach, else a new one.
-    fn at(&mut self, sketch: &mut Sketch, p: [f64; 2]) -> Uuid {
-        let (cx, cy) = Self::cell(p);
-        for dx in -1..=1 {
-            for dy in -1..=1 {
-                if let Some(found) = self.cells.get(&(cx + dx, cy + dy)).and_then(|points| {
-                    points
-                        .iter()
-                        .find(|(_, q)| (q[0] - p[0]).hypot(q[1] - p[1]) <= MERGE_MM)
-                }) {
-                    return found.0;
-                }
-            }
-        }
-        let id = sketch.add_geometry(GeometryElement::Point(Point::new(Vec2D::new(p[0], p[1]))));
-        self.cells.entry((cx, cy)).or_default().push((id, p));
-        self.made.push(id);
-        id
-    }
-
-    /// Take away the points made that no curve uses: the ends of what drew
-    /// nothing (an arc whose ends merged, a segment of no length), unless
-    /// a later curve met them.
-    fn drop_unused(self, sketch: &mut Sketch) {
-        let used: std::collections::HashSet<Uuid> = sketch
-            .geometry
-            .iter()
-            .flat_map(Sketch::curve_point_ids)
-            .collect();
-        let unused: Vec<Uuid> = self
-            .made
-            .into_iter()
-            .filter(|id| !used.contains(id))
-            .collect();
-        if !unused.is_empty() {
-            sketch.remove_geometry_cascade(&unused);
-        }
-    }
-}
+use crate::imported::{Added, Points};
+use crate::sketch::{Arc, Circle, ConstraintKind, Ellipse, GeometryElement, Line, Sketch, Vec2D};
 
 /// Add `drawing`'s curves to `sketch`, scaled by `scale` (millimetres per
 /// drawing unit). Segments and arcs too short to have two ends are left
@@ -280,6 +193,7 @@ fn segment(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::imported::MERGE_MM;
     use crate::profile;
     use kernel_api::DrawingCurve;
 

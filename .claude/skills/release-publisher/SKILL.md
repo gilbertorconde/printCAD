@@ -1,6 +1,6 @@
 ---
 name: release-publisher
-description: "Prepare a printCAD release: bump the app's version, write its release-notes section, run the gates, and hand the exact proposal to the owner, who tags and pushes. Use when asked to cut, prepare or check a release. Not for a red CI run (use ci-iterate) and not for kernel or sixdof releases, which live in their own repositories."
+description: "Prepare, cut or check a printCAD release. Validate the version and notes, then carry an explicitly approved release through PR, merge, tag, publication and verification. Not for red CI (use ci-iterate) or kernel or sixdof releases, which live in their own repositories."
 ---
 
 # Release publisher
@@ -11,9 +11,10 @@ A release is three things that must agree: the app's version in
 `.github/workflows/release.yml`, which checks the first two, builds
 Linux, Windows and macOS through `scripts/package-release.sh`, and
 publishes them as a GitHub release whose text is the notes section.
-Prepare the proposal, show it, and wait for explicit approval of that
-exact proposal before you commit a version change. The owner tags and
-pushes; never tag, push or publish yourself.
+Preparation and publication are different requests. A request to check or
+prepare stops at the proposal. A request to cut or publish includes taking
+the approved release through publication and verification. Follow
+`git-publishing-rules` and the approval scope below.
 
 ## 1. Scope and evidence
 
@@ -35,6 +36,9 @@ pushes; never tag, push or publish yourself.
   -p app_shell` refreshes `Cargo.lock`. Patch for fixes, minor for new
   features or anything a user has to relearn; under `0.x` a breaking
   change is a minor bump.
+- Generate this version's designs and check the release corpus with
+  `PRINTCAD_WRITE_CORPUS=1 cargo test -p app_shell every_corpus`. Keep the
+  saved measures of earlier releases unchanged.
 - Check the tag does not already exist (`git tag -l`, `gh release
   view`); a collision is a blocker, never an overwrite.
 
@@ -77,28 +81,41 @@ crates/app_shell/RELEASE_NOTES.md` finds the section. When
 the workspace and run the script for `linux` to see the archive is
 whole.
 
-Present the exact version change, the notes section, the gate results
-and the commands the owner will run:
-
-```bash
-git tag vX.Y.Z && git push origin master vX.Y.Z
-```
-
-Then stop and wait.
+Present the exact version, notes, gate results and proposed actions. For
+an end-to-end release, show the branch push, PR title and body, merge into
+`master`, tag name, tag push and resulting workflow. Ask the user to approve
+that full sequence once. A local commit approval alone does not authorize
+remote writes. If the release commit already exists, propose only the
+remaining actions. A changed version, content or destination needs fresh
+approval.
 
 ## 5. After approval
 
-- Commit the bump and the notes as one commit (`release: X.Y.Z`), no
-  co-author lines, and say it is ready to push.
-- Once the owner has tagged, follow the run: `gh run list
-  --workflow=release.yml`, `gh run view <id>`. A run that stopped
-  part-way is finished by dispatching the workflow with the tag, which
-  the owner does; it uploads over an existing release rather than
-  making a second one.
-- Verify through the hosting API: `gh release view vX.Y.Z` shows the
-  three archives and the notes. The app's update check reads this
-  release, so every user sees it: a bad release is superseded by a
-  patch, never deleted or moved.
+1. Commit the version, lockfile, notes and new corpus as `release: X.Y.Z`
+   without co-author lines. Stop here for local-only approval.
+2. With end-to-end approval, push the release branch and open or reuse its
+   PR against `master`. Respect branch protection. Verify required checks,
+   reviews and unresolved objections on the current PR head. Merge only
+   that head, using its SHA. If blocked, name what is missing; never bypass
+   a review or push directly to `master`.
+3. Fetch `origin/master` and the tags. Verify the PR's merged commit is on
+   `origin/master`, contains the approved changes, version and notes, and
+   the tag is still unused locally and remotely. Tag that exact commit,
+   not the branch tip before the merge or an unrelated later commit:
 
-Verdict: `RELEASED`, `READY` (awaiting the owner's tag), `PARTIAL` (some
-remote state exists but a step failed; name it), or `BLOCKED`.
+   ```bash
+   git tag -a vX.Y.Z <merged-sha> -m "printCAD X.Y.Z"
+   git push origin refs/tags/vX.Y.Z
+   ```
+
+4. Follow `release.yml` for that tag and SHA with `gh run list` and
+   `gh run view`. Verify `gh release view vX.Y.Z` shows a public release
+   with the approved notes and Linux, Windows and macOS archives. Confirm
+   the remote tag resolves to the merged commit before reporting success.
+5. If interrupted, inspect the PR, remote tag, run and assets before
+   retrying. A manual dispatch can overwrite assets: ask before doing it.
+   Never move or delete a published tag. Supersede a bad release with a
+   patch.
+
+Verdict: `RELEASED` (verified), `READY` (prepared or awaiting approval),
+`PARTIAL` (some remote state exists; name what remains), or `BLOCKED`.

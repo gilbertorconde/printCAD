@@ -383,16 +383,15 @@ pub fn edge_anchor(edge: &EdgeRef, follows: bool) -> EdgeAnchor {
 /// datum at the centre of mass cannot be made.
 pub fn settle(
     ctx: &WorkbenchRuntimeContext,
-    body: BodyId,
+    body: Option<BodyId>,
     datum: &mut DatumFeature,
 ) -> Result<(), String> {
     let probes = datum.probes();
     if !probes.is_empty() {
-        let solid = ctx
-            .kernel
-            .zip(ctx.document.derived().imported_brep_blob(body))
-            .filter(|_| !ctx.document.is_mesh_body(body));
-        match solid {
+        let blob = body
+            .filter(|&body| !ctx.document.is_mesh_body(body))
+            .and_then(|body| ctx.document.derived().imported_brep_blob(body));
+        match ctx.kernel.zip(blob) {
             Some((kernel, blob)) => {
                 let answers: Vec<Result<kernel_api::ProbeAnswer, String>> = probes
                     .iter()

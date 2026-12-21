@@ -408,7 +408,7 @@ impl DesignWorkbench {
             attachment,
             offset: AttachmentOffset::default(),
         };
-        if let Err(problem) = datum_refs::settle(ctx, body, &mut datum) {
+        if let Err(problem) = datum_refs::settle(ctx, Some(body), &mut datum) {
             ctx.log_warn(format!("The datum stays where it was picked: {problem}"));
         }
         let name = Self::next_feature_name(ctx, shape.label());

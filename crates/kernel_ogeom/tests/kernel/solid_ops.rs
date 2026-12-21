@@ -1259,18 +1259,7 @@ fn refining_joins_the_edges_a_merged_seam_leaves_split() {
 /// in pieces.
 #[test]
 fn rounding_the_refined_step_makes_one_cylinder_per_edge() {
-    let mut ops = three_step_pads();
-    ops.push(SolidOp::Fillet {
-        radius: 1.0,
-        edges: EdgeSelection::All,
-        follow_tangent: false,
-        corner: Default::default(),
-        distances: None,
-        auto: false,
-        variable: None,
-        overflow: Default::default(),
-    });
-    let cylinders = chain(&ops)
+    let cylinders = rounded_step(kernel_api::FilletCorner::Setback)
         .mesh
         .face_surfaces
         .iter()
@@ -1287,18 +1276,7 @@ fn rounding_the_refined_step_makes_one_cylinder_per_edge() {
 #[test]
 fn rolling_ball_corners_on_the_step_are_analytic() {
     use kernel_api::{FaceSurface, FilletCorner};
-    let mut ops = three_step_pads();
-    ops.push(SolidOp::Fillet {
-        radius: 1.0,
-        edges: EdgeSelection::All,
-        follow_tangent: false,
-        corner: FilletCorner::RollingBall,
-        distances: None,
-        auto: false,
-        variable: None,
-        overflow: Default::default(),
-    });
-    let built = chain(&ops);
+    let built = rounded_step(FilletCorner::RollingBall);
     let surfaces = &built.mesh.face_surfaces;
     assert!(
         !surfaces.iter().any(|s| matches!(s, FaceSurface::Other)),
@@ -1310,6 +1288,43 @@ fn rolling_ball_corners_on_the_step_are_analytic() {
         .count();
     assert_eq!(cylinders, 24);
     assert!(super::common::is_sound(&built.brep_blob));
+}
+
+/// The contact planes move with a translated instance, including at
+/// the inside corners where convex and concave rounds meet.
+fn rounded_step(corner: kernel_api::FilletCorner) -> kernel_api::SolidBuildResult {
+    let mut ops = three_step_pads();
+    ops.push(SolidOp::Fillet {
+        radius: 1.0,
+        edges: EdgeSelection::All,
+        follow_tangent: false,
+        corner,
+        distances: None,
+        auto: false,
+        variable: None,
+        overflow: Default::default(),
+    });
+    let original = chain(&ops);
+    ops.insert(
+        ops.len() - 1,
+        SolidOp::TransformCopies {
+            transforms: vec![translate(50.0, -30.0, 12.0)],
+            originals: vec![],
+        },
+    );
+    let moved = chain(&ops);
+    assert!(is_sound(&moved.brep_blob), "{corner:?}");
+    let (low, high) = moved.bounds_mm.unwrap();
+    assert_close(low[0], 35.0, 1e-3, "translated left wall");
+    assert_close(high[2], 33.0, 1e-3, "translated top");
+    let expected = volume(&original.brep_blob);
+    let actual = volume(&moved.brep_blob);
+    // Allow one part per million for integration of the corner patches.
+    assert!(
+        (actual - expected).abs() < expected * 1e-6,
+        "{corner:?}: {actual} vs {expected}"
+    );
+    original
 }
 
 /// A cube rounded on every edge with rolling-ball corners is the cube
