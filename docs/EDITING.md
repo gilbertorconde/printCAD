@@ -51,8 +51,8 @@ How documents, bodies, sketches and features behave in the app.
 
 File › Import, or a file dropped on the window, brings a file into the
 open document. STEP and IGES come in as solids, mesh files as mesh
-bodies, a `.prtcad` as linked parts ([Assembly](ASSEMBLY.md)), a DXF
-drawing or a picture as a sketch ([Sketcher](SKETCHER.md)).
+bodies, a `.prtcad` as linked parts ([Assembly](ASSEMBLY.md)), a DXF or
+SVG drawing or a picture as a sketch ([Sketcher](SKETCHER.md)).
 
 A mesh keeps the colours its file gives it: a PLY's vertex or face
 colours (text or binary), an OBJ's materials and textures (the `.mtl`

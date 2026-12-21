@@ -1,4 +1,4 @@
-//! DXF in, and DXF, SVG and CSV out.
+//! DXF and SVG in, and DXF, SVG and CSV out.
 
 use core_document::{
     Args, CommandArgs, CommandError, CommandResult, CommandSpec, CommandTable, FeatureId,
@@ -11,7 +11,7 @@ use crate::drawing::{self, LAYER_CONSTRUCTION, LAYER_EDGES, LAYER_ELEMENTS, Line
 use crate::feature::SketchFeature;
 use crate::sketch::Sketch;
 
-use super::{add_sketch, load, pictures, placing, sketch};
+use super::{add_sketch, load, pictures, placing, save, sketch};
 
 /// These commands, each spec beside what runs it.
 pub(super) fn table(t: &mut CommandTable<SketchWorkbench>) {
@@ -31,6 +31,40 @@ pub(super) fn table(t: &mut CommandTable<SketchWorkbench>) {
         .returns("the sketch's id")
         .agent_always_asks(),
         |args, ctx| import_dxf(&Args(args), ctx),
+    );
+    t.add(
+        placing(CommandSpec::new(
+            "sketch.import_svg",
+            "Make sketch geometry of an SVG drawing: paths, lines, polylines, polygons, \
+             rectangles, circles and ellipses as sketch lines, arcs, circles, ellipses and \
+             B-splines, hidden or dashed ones as construction, ends that meet sharing one \
+             point; in the sketch given or being edited, else in a new one",
+        ))
+        .param("path", ParamKind::String, "The SVG file")
+        .optional("sketch", ParamKind::Id, "The sketch it goes in")
+        .optional(
+            "scale",
+            ParamKind::Number,
+            "Millimetres per user unit; from width, height and viewBox, else 25.4/96",
+        )
+        .optional(
+            "width",
+            ParamKind::Number,
+            "Scale the drawing to this width in millimetres, instead of scale",
+        )
+        .optional(
+            "center",
+            ParamKind::Bool,
+            "Put the bounds' middle on the origin",
+        )
+        .optional("x", ParamKind::Number, "Then shift along sketch X, mm; 0")
+        .optional("y", ParamKind::Number, "Then shift along sketch Y, mm; 0")
+        .returns(
+            "{sketch, scale, size = {width, height}, lines, arcs, circles, ellipses, \
+             splines, construction, skipped = {text, images, other, uses, degenerate}}",
+        )
+        .agent_always_asks(),
+        |args, ctx| import_svg(&Args(args), ctx),
     );
     t.add_on(
         sketch(CommandSpec::new(
@@ -126,6 +160,168 @@ fn import_dxf(a: &Args, ctx: &mut WorkbenchRuntimeContext) -> CommandResult {
         parts.join(", ")
     ));
     Ok(json!(id.0.to_string()))
+}
+
+/// Import native sketch curves, storing only after parsing and placement succeed.
+fn import_svg(a: &Args, ctx: &mut WorkbenchRuntimeContext) -> CommandResult {
+    let path = std::path::Path::new(a.string("path")?);
+    let given_scale = a.opt_number("scale")?;
+    let width = a.opt_number("width")?;
+    for (name, value) in [("scale", given_scale), ("width", width)] {
+        if value.is_some_and(|v| !(v > 0.0 && v.is_finite())) {
+            return Err(CommandError::bad(name, "must be more than zero"));
+        }
+    }
+    if given_scale.is_some() && width.is_some() {
+        return Err(CommandError::bad("width", "give scale or width, not both"));
+    }
+    let placing = [
+        "body",
+        "plane",
+        "offset",
+        "name",
+        "attachment",
+        "attachment_offset",
+        "on",
+        "normal",
+        "origin",
+        "x_axis",
+    ]
+    .iter()
+    .any(|name| a.has(name));
+    let target = match a.opt_id("sketch")? {
+        Some(_) if placing => {
+            return Err(CommandError::bad(
+                "sketch",
+                "a new sketch's placement cannot go with an existing sketch",
+            ));
+        }
+        Some(id) => Some(FeatureId(id)),
+        None if placing => None,
+        None => ctx.active_document_object.filter(|id| {
+            ctx.document
+                .get_feature_meta(*id)
+                .is_some_and(|node| node.workbench_id.as_str() == crate::KIND)
+        }),
+    };
+    let center = a.opt_bool("center")?.unwrap_or(false);
+    let offset = [
+        a.opt_number("x")?.unwrap_or(0.0),
+        a.opt_number("y")?.unwrap_or(0.0),
+    ];
+    let bytes = std::fs::read(path)
+        .map_err(|e| CommandError::bad("path", format!("could not be read: {e}")))?;
+    if bytes.starts_with(&[0x1f, 0x8b]) {
+        return Err(CommandError::failed(
+            "the file is compressed (.svgz); save it as plain SVG",
+        ));
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    let mut drawing = crate::svg_import::read(text, given_scale).map_err(CommandError::failed)?;
+    for warning in &drawing.warnings {
+        ctx.log_warn(warning);
+    }
+    if drawing.curves.is_empty() {
+        return Err(svg_no_curves(&drawing.skipped));
+    }
+    let size = drawing
+        .place(width, center, offset)
+        .map_err(CommandError::failed)?;
+    let mut feature = match target {
+        Some(id) => load(ctx, id)?,
+        None => {
+            let name = match a.opt_string("name")? {
+                Some(name) => name.to_string(),
+                None => path
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| SketchWorkbench::next_sketch_name(ctx.document)),
+            };
+            SketchFeature::new(Sketch::new(name), crate::sketch::SketchPlane::xy())
+        }
+    };
+    let added = crate::svg_import::add_to_sketch(&mut feature.sketch, &drawing);
+    drawing.skipped.degenerate += drawing.curves.len() - added.curves();
+    if added.curves() == 0 {
+        return Err(svg_no_curves(&drawing.skipped));
+    }
+    let answer = |id: FeatureId| {
+        json!({
+            "sketch": id.0.to_string(),
+            "scale": drawing.scale,
+            "size": {"width": size[0], "height": size[1]},
+            "lines": added.lines,
+            "arcs": added.arcs,
+            "circles": added.circles,
+            "ellipses": added.ellipses,
+            "splines": added.beziers,
+            "construction": added.construction,
+            "skipped": drawing.skipped,
+        })
+    };
+    let result = match target {
+        Some(id) => save(ctx, id, feature, answer(id))?,
+        None => {
+            crate::solver::solve(&mut feature.sketch);
+            let id = add_sketch(a, ctx, feature.sketch, None)?;
+            answer(id)
+        }
+    };
+    let mut parts: Vec<String> = [
+        (added.lines, "lines"),
+        (added.arcs, "arcs"),
+        (added.circles, "circles"),
+        (added.ellipses, "ellipses"),
+        (added.beziers, "splines"),
+    ]
+    .into_iter()
+    .filter(|(n, _)| *n > 0)
+    .map(|(n, what)| format!("{n} {what}"))
+    .collect();
+    if added.construction > 0 {
+        parts.push(format!("{} of them construction", added.construction));
+    }
+    let skipped = svg_skipped(&drawing.skipped);
+    let omitted = if skipped.is_empty() {
+        String::new()
+    } else {
+        format!("; left out {}", skipped.join(", "))
+    };
+    ctx.log_info(format!(
+        "Imported {} at {} mm a unit: {}{omitted}",
+        path.display(),
+        drawing.scale,
+        parts.join(", "),
+    ));
+    Ok(result)
+}
+
+fn svg_skipped(skipped: &crate::svg_import::Skipped) -> Vec<String> {
+    [
+        (skipped.text, "text elements (convert text to paths first)"),
+        (
+            skipped.images,
+            "images (use sketch.image for raster pictures)",
+        ),
+        (skipped.other, "unsupported elements"),
+        (skipped.uses, "unresolved use references"),
+        (skipped.degenerate, "degenerate curves"),
+    ]
+    .into_iter()
+    .filter(|(n, _)| *n > 0)
+    .map(|(n, what)| format!("{n} {what}"))
+    .collect()
+}
+
+fn svg_no_curves(skipped: &crate::svg_import::Skipped) -> CommandError {
+    let skipped = svg_skipped(skipped);
+    let mut message = "the drawing has no curves to bring in".to_string();
+    if !skipped.is_empty() {
+        message.push_str("; left out ");
+        message.push_str(&skipped.join(", "));
+    }
+    CommandError::failed(message)
 }
 
 fn export_csv(

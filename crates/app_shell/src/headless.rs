@@ -762,6 +762,42 @@ mod tests {
         dir
     }
 
+    #[test]
+    fn a_script_imports_an_svg_through_its_registered_file_handler() {
+        let mut registry = registry();
+        let (_, import) = registry
+            .file_import_for(Path::new("logo.SVG"))
+            .expect("SVG has a registered importer");
+        assert_eq!(import.label, "SVG drawing");
+        assert_eq!(import.command, "sketch.import_svg");
+        let dir = scratch("svg-file-import");
+        let path = dir.join("logo.SVG");
+        std::fs::write(
+            &path,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect width="20" height="10"/></svg>"#,
+        )
+        .unwrap();
+        let script = format!(
+            r#"
+            pc.file.import{{path = [[{}]]}}
+            local bodies = pc.doc.bodies()
+            assert(#bodies == 1)
+            assert(#bodies[1].features == 1)
+            local s = bodies[1].features[1]
+            local feature = pc.doc.feature{{id = s}}
+            assert(feature.kind == "Sketch" and feature.name == "logo")
+            local regions = pc.sketch.regions{{sketch = s}}
+            assert(#regions == 1)
+            assert(math.abs(regions[1].area - 200) < 1e-9, "a 20 by 10 mm rectangle")
+            "#,
+            path.display(),
+        );
+        let result = run_in_empty_document(&mut registry, &script, "svg-file-import");
+        std::fs::remove_dir_all(&dir).unwrap();
+        let document = result.unwrap();
+        assert_eq!(document.feature_tree().all_nodes().count(), 1);
+    }
+
     /// Runs the script file as `printcad --script` does, saving where
     /// `save` says; whether its checks held.
     fn run_file(script: PathBuf, save: Option<PathBuf>, args: Vec<String>) -> bool {

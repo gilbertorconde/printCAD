@@ -6,6 +6,9 @@ version first.
 
 ## Unreleased
 
+### Sketcher
+- Import an SVG drawing as editable curves in a new sketch or the one you're editing. Closed outlines can be padded or pocketed, with nested loops as holes.
+
 ### Design
 - Faces of sweeps, lofts through faces, surfaces and rib webs now take their names from how they were built, so picks on them in older files may need picking again.
 - Fillet rounds an edge whose wall is lower than its radius by rolling over onto the face beyond, where it failed before.

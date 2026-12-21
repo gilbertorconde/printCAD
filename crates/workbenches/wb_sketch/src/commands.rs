@@ -47,6 +47,7 @@ pub(crate) use placement::{carbon_copy, merge, mirror_sketch};
 const ORDER: &[&str] = &[
     "sketch.new",
     "sketch.import_dxf",
+    "sketch.import_svg",
     "sketch.image",
     "sketch.set_image",
     "sketch.point",
@@ -138,6 +139,7 @@ fn table() -> &'static CommandTable<SketchWorkbench> {
 pub fn register(context: &mut WorkbenchContext) {
     table().register(context);
     context.register_import(FileImport::new("DXF drawing", ["dxf"], "sketch.import_dxf"));
+    context.register_import(FileImport::new("SVG drawing", ["svg"], "sketch.import_svg"));
     context.register_import(FileImport::new(
         "Reference image (sketch)",
         ["png", "jpg", "jpeg"],
@@ -345,22 +347,17 @@ fn add_sketch(
             *o += n * offset;
         }
     }
-    let body = match a.opt_id("body")?.or(datum_body.map(|b| b.0)) {
-        Some(id) => {
-            let body = BodyId(id);
-            if ctx.document.body(body).is_none() {
-                return Err(CommandError::bad(
-                    "body",
-                    core_document::command::NOT_A_BODY,
-                ));
-            }
-            body
-        }
-        None => match ctx.selected_body_id {
-            Some(id) => BodyId(id),
-            None => ctx.document.create_body(None),
-        },
-    };
+    let body = a
+        .opt_id("body")?
+        .map(BodyId)
+        .or(datum_body)
+        .or(ctx.selected_body_id.map(BodyId));
+    if body.is_some_and(|id| ctx.document.body(id).is_none()) {
+        return Err(CommandError::bad(
+            "body",
+            core_document::command::NOT_A_BODY,
+        ));
+    }
     // Attached by a mode: the plane is where the attachment puts it on
     // the body, and follows it.
     let attached = match args_value(a, "attachment") {
@@ -390,6 +387,7 @@ fn add_sketch(
         feature.generator = Some(made_by);
         crate::generator::regenerate(&mut feature).map_err(CommandError::failed)?;
     }
+    let body = body.unwrap_or_else(|| ctx.document.create_body(None));
     ctx.document
         .add_feature_in_body(feature, name, Some(body))
         .map_err(|e| CommandError::failed(e.to_string()))
@@ -421,11 +419,11 @@ fn args_value<'a>(a: &'a Args, name: &str) -> Option<&'a Value> {
     a.0.get(name).filter(|v| !v.is_null())
 }
 
-/// An attachment on `body`, filled in from its solid where there is one,
-/// as a sketch keeps it.
+/// An attachment on an existing or new body, filled in from its solid
+/// where there is one, as a sketch keeps it.
 pub(crate) fn settle_attached(
     ctx: &WorkbenchRuntimeContext,
-    body: BodyId,
+    body: Option<BodyId>,
     attachment: core_document::DatumAttachment,
     offset: core_document::AttachmentOffset,
 ) -> Result<crate::feature::AttachedSupport, String> {

@@ -30,6 +30,282 @@ fn sketch_of(doc: &Document, id: &Value) -> Sketch {
     feature_of(doc, id).sketch
 }
 
+fn svg_fixture(bytes: &[u8]) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("printcad-svg-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("badge.svg");
+    std::fs::write(&path, bytes).unwrap();
+    path
+}
+
+#[test]
+fn importing_svg_makes_a_named_sketch_and_reports_its_geometry() {
+    let path = svg_fixture(
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="30mm" viewBox="0 0 40 30">
+          <rect width="20" height="10"/>
+          <circle cx="30" cy="5" r="2"/>
+          <ellipse cx="30" cy="15" rx="3" ry="2"/>
+          <path d="M0 20 C0 25 10 25 10 20 M20 20 A5 5 0 0 1 30 20"/>
+          <line x1="0" y1="30" x2="10" y2="30" visibility="hidden"/>
+        </svg>"#,
+    );
+    let mut doc = Document::new("t");
+    let answer = ok(&mut doc, "sketch.import_svg", json!({"path": path}));
+    std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    let id = feature_id(&answer["sketch"]);
+    assert_eq!(doc.get_feature_meta(id).unwrap().name, "badge");
+    assert_eq!(doc.bodies().len(), 1);
+    assert_eq!(
+        doc.get_feature_meta(id).unwrap().body,
+        Some(doc.bodies()[0].id)
+    );
+    assert_eq!(doc.feature_tree().all_nodes().count(), 1);
+    let sketch = sketch_of(&doc, &answer["sketch"]);
+    let mut counts = [0; 5];
+    for element in &sketch.geometry {
+        let kind = match element {
+            GeometryElement::Line(_) => 0,
+            GeometryElement::Arc(_) => 1,
+            GeometryElement::Circle(_) => 2,
+            GeometryElement::Ellipse(_) => 3,
+            GeometryElement::BSpline(_) => 4,
+            GeometryElement::Point(_) => continue,
+            other => panic!("unexpected imported geometry: {other:?}"),
+        };
+        counts[kind] += 1;
+    }
+    assert_eq!(counts, [5, 1, 1, 1, 1]);
+    for (field, count) in ["lines", "arcs", "circles", "ellipses", "splines"]
+        .into_iter()
+        .zip(counts)
+    {
+        assert_eq!(answer[field], json!(count), "{field}");
+    }
+    assert_eq!(sketch.construction.len(), 1);
+    assert_eq!(answer["construction"], 1);
+    assert_eq!(answer["scale"], 1.0);
+    // Exact curve bounds are reported within 1e-9 mm.
+    for (axis, expected) in [("width", 33.0), ("height", 30.0)] {
+        let actual = answer["size"][axis].as_f64().unwrap();
+        assert!((actual - expected).abs() < 1e-9, "{axis}: {actual}");
+    }
+    assert_eq!(
+        answer["skipped"],
+        json!({"text": 0, "images": 0, "other": 0, "uses": 0, "degenerate": 0})
+    );
+}
+
+#[test]
+fn importing_svg_into_a_sketch_reuses_its_existing_endpoint() {
+    let path = svg_fixture(
+        br#"<svg width="10mm" height="10mm" viewBox="0 0 10 10"><line x1="5" y1="0" x2="5" y2="-5"/></svg>"#,
+    );
+    let mut doc = Document::new("t");
+    let s = ok(&mut doc, "sketch.new", json!({}));
+    ok(
+        &mut doc,
+        "sketch.line",
+        json!({"sketch": s, "x1": 0, "y1": 0, "x2": 5, "y2": 0}),
+    );
+    let before = sketch_of(&doc, &s);
+    let existing = before
+        .geometry
+        .iter()
+        .find_map(|g| match g {
+            GeometryElement::Line(line) => Some(line.clone()),
+            _ => None,
+        })
+        .unwrap();
+    let answer = ok(
+        &mut doc,
+        "sketch.import_svg",
+        json!({"path": path, "sketch": s}),
+    );
+    std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    assert_eq!(answer["sketch"], s);
+    assert_eq!(answer["lines"], 1);
+    let sketch = sketch_of(&doc, &s);
+    let imported = sketch
+        .geometry
+        .iter()
+        .find_map(|g| match g {
+            GeometryElement::Line(line) if line.id != existing.id => Some(line),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(imported.start, existing.end);
+    assert_eq!(sketch.point_position(imported.start), Some(vec(5.0, 0.0)));
+    assert_eq!(sketch.point_position(imported.end), Some(vec(5.0, 5.0)));
+    assert_eq!(
+        sketch
+            .geometry
+            .iter()
+            .filter(|g| matches!(g, GeometryElement::Point(_)))
+            .count(),
+        3
+    );
+    assert_eq!(doc.feature_tree().all_nodes().count(), 1);
+    assert_eq!(doc.bodies().len(), 1);
+}
+
+#[test]
+fn importing_svg_targets_the_edited_sketch_unless_placement_is_given() {
+    let path = svg_fixture(br#"<svg><line x2="10"/></svg>"#);
+    let mut doc = Document::new("t");
+    let s = ok(&mut doc, "sketch.new", json!({}));
+    let mut registered = WorkbenchContext::default();
+    register(&mut registered);
+    let spec = registered
+        .commands()
+        .iter()
+        .find(|c| c.id == "sketch.import_svg")
+        .unwrap();
+    let mut bench = SketchWorkbench::default();
+    for (placing, expected_features) in [(false, 1), (true, 2)] {
+        let mut args = object(json!({"path": path}));
+        if placing {
+            args.insert("plane".into(), json!("XZ"));
+        }
+        spec.check(&args).unwrap();
+        let answer = {
+            let mut ctx = core_document::testing::ctx(&mut doc);
+            ctx.active_document_object = Some(feature_id(&s));
+            run_on(&mut bench, "sketch.import_svg", &args, &mut ctx).unwrap()
+        };
+        if placing {
+            assert_ne!(answer["sketch"], s);
+        } else {
+            assert_eq!(answer["sketch"], s);
+        }
+        assert_eq!(answer["lines"], 1);
+        assert_eq!(doc.feature_tree().all_nodes().count(), expected_features);
+    }
+    std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    assert_eq!(
+        sketch_of(&doc, &s)
+            .geometry
+            .iter()
+            .filter(|g| matches!(g, GeometryElement::Line(_)))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn refused_svg_imports_leave_the_document_unchanged() {
+    let svg = br#"<svg><line x2="10"/></svg>"#.as_slice();
+    let cases = [
+        (svg, json!({"scale": 0}), "must be more than zero"),
+        (svg, json!({"width": -1}), "must be more than zero"),
+        (svg, json!({"attachment": {"unknown": 1}}), "attachment"),
+        (
+            svg,
+            json!({"scale": 1, "width": 10}),
+            "give scale or width, not both",
+        ),
+        (
+            svg,
+            json!({"sketch": Uuid::new_v4(), "plane": "XY"}),
+            "a new sketch's placement cannot go with an existing sketch",
+        ),
+        (b"hello".as_slice(), json!({}), "the file is not an SVG"),
+        (b"<html/>".as_slice(), json!({}), "its root is html"),
+        ([0x1f, 0x8b, 0x08, 0].as_slice(), json!({}), ".svgz"),
+        (
+            b"<svg><text>A</text><text>B</text><text>C</text></svg>".as_slice(),
+            json!({}),
+            "3 text elements",
+        ),
+    ];
+    for (bytes, mut args, expected) in cases {
+        let path = svg_fixture(bytes);
+        args["path"] = json!(path);
+        let mut doc = Document::new("t");
+        let before = serde_json::to_value(&doc).unwrap();
+        let seq = doc.mutation_seq();
+        let error = call(&mut doc, "sketch.import_svg", args)
+            .unwrap_err()
+            .to_string();
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+        assert!(error.contains(expected), "expected {expected:?}: {error}");
+        assert_eq!(doc.mutation_seq(), seq, "{error}");
+        assert_eq!(serde_json::to_value(&doc).unwrap(), before, "{error}");
+        assert!(doc.bodies().is_empty(), "{error}");
+        assert_eq!(doc.feature_tree().all_nodes().count(), 0, "{error}");
+    }
+}
+
+#[test]
+fn an_exported_svg_returns_to_the_same_corners_and_construction() {
+    let path = svg_fixture(b"");
+    let mut doc = Document::new("t");
+    let s = ok(&mut doc, "sketch.new", json!({}));
+    ok(
+        &mut doc,
+        "sketch.rect",
+        json!({"sketch": s, "x": 0, "y": 0, "width": 40, "height": 30}),
+    );
+    let guide = ok(
+        &mut doc,
+        "sketch.line",
+        json!({"sketch": s, "x1": 50, "y1": 2, "x2": 60, "y2": 7}),
+    );
+    ok(
+        &mut doc,
+        "sketch.construction",
+        json!({"sketch": s, "items": [guide]}),
+    );
+    ok(
+        &mut doc,
+        "sketch.export_svg",
+        json!({"sketch": s, "path": path}),
+    );
+    let answer = ok(&mut doc, "sketch.import_svg", json!({"path": path}));
+    std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    assert_eq!(answer["lines"], 5);
+    assert_eq!(answer["construction"], 1);
+    assert_eq!(answer["skipped"]["text"], 1);
+    let sketch = sketch_of(&doc, &answer["sketch"]);
+    let mut drawn = Vec::new();
+    let mut guides = Vec::new();
+    for element in &sketch.geometry {
+        if let GeometryElement::Line(line) = element {
+            let ends = [
+                sketch.point_position(line.start).unwrap(),
+                sketch.point_position(line.end).unwrap(),
+            ];
+            if sketch.is_construction(line.id) {
+                guides.push(ends);
+            } else {
+                drawn.push(ends);
+            }
+        }
+    }
+    assert_eq!(drawn.len(), 4);
+    assert_eq!(guides.len(), 1);
+    // The drawing contract allows 1e-4 mm for exported coordinates.
+    let near = |a: Vec2D, b: [f64; 2]| (a.x - b[0]).abs() <= 1e-4 && (a.y - b[1]).abs() <= 1e-4;
+    let same_edge = |actual: &[Vec2D; 2], expected: [[f64; 2]; 2]| {
+        (near(actual[0], expected[0]) && near(actual[1], expected[1]))
+            || (near(actual[1], expected[0]) && near(actual[0], expected[1]))
+    };
+    for edge in [
+        [[0.0, 0.0], [40.0, 0.0]],
+        [[40.0, 0.0], [40.0, 30.0]],
+        [[40.0, 30.0], [0.0, 30.0]],
+        [[0.0, 30.0], [0.0, 0.0]],
+    ] {
+        assert!(
+            drawn.iter().any(|line| same_edge(line, edge)),
+            "missing edge {edge:?}: {drawn:?}"
+        );
+    }
+    assert!(same_edge(&guides[0], [[50.0, 2.0], [60.0, 7.0]]));
+    let wires = crate::profile::extract_wires(&sketch).unwrap();
+    assert_eq!(wires.len(), 1);
+    assert_eq!(wires[0].segments.len(), 4);
+}
+
 /// A small picture written as a PNG file, and its bytes.
 fn reference_png() -> (std::path::PathBuf, Vec<u8>) {
     let mut png = std::io::Cursor::new(Vec::new());

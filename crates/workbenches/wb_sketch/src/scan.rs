@@ -5,7 +5,8 @@
 use core_document::{BodyId, Document};
 use kernel_api::{ChainFit, Drawing2d, DrawingCurve, KernelQueries};
 
-use crate::dxf::{Added, add_drawing};
+use crate::dxf::add_drawing;
+use crate::imported::Added;
 use crate::sketch::{Sketch, SketchPlane};
 
 /// Chains shorter than this, in mm, are noise and left out.

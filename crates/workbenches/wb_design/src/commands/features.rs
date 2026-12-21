@@ -283,7 +283,7 @@ pub(super) fn datum(a: &Args, ctx: &mut WorkbenchRuntimeContext) -> CommandResul
         attachment,
         offset,
     };
-    crate::datum_refs::settle(ctx, body, &mut datum).map_err(CommandError::failed)?;
+    crate::datum_refs::settle(ctx, Some(body), &mut datum).map_err(CommandError::failed)?;
     let id = ctx
         .document
         .add_feature_in_body(datum, name, Some(body))

@@ -1139,6 +1139,7 @@ mod tests {
             "doc.replace_shape",
             "sketch.image",
             "sketch.import_dxf",
+            "sketch.import_svg",
             "doc.picture",
             "tab.new",
             "tab.next",
