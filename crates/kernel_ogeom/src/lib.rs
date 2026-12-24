@@ -38,6 +38,7 @@ mod tess;
 mod unchanged;
 mod wire_offset;
 
+pub use ogeom::VERSION;
 pub use progress::CONTEXT_PREFIX;
 // The host installs a progress watch around each job; re-exported here so
 // app code never depends on `ogeom` directly.
@@ -140,17 +141,19 @@ impl OgeomKernel {
     /// The first solid of the file at `path`, meshed: a STEP or IGES
     /// file's first body as read, a `.brep` file's shape, or a mesh file's
     /// triangles converted to a solid. What the file held beyond it is
-    /// said in `summary`.
+    /// said in `summary`. `brep_writer` identifies the kernel that wrote
+    /// this specific shape, not the one that saved the document.
     pub fn read_solid(
         &mut self,
         path: &Path,
+        brep_writer: Option<&str>,
         detail: &TessellationSettings,
     ) -> KernelResult<kernel_api::MeshSolidResult> {
         if import::is_brep(path) {
             let bytes = std::fs::read(path).map_err(|e| {
                 KernelError::Import(format!("failed to read {}: {e}", path.display()))
             })?;
-            return self.read_brep(&String::from_utf8_lossy(&bytes), detail);
+            return import::read_brep(&String::from_utf8_lossy(&bytes), brep_writer, detail);
         }
         let keep_snapshot = TessellationSettings {
             persist_brep_snapshot: true,
@@ -192,7 +195,7 @@ impl OgeomKernel {
         text: &str,
         detail: &TessellationSettings,
     ) -> KernelResult<kernel_api::MeshSolidResult> {
-        import::read_brep(text, detail)
+        import::read_brep(text, None, detail)
     }
 
     /// Read a STEP, IGES or mesh file and return its bodies, meshed.

@@ -20,7 +20,8 @@ impl PrintCadApp {
     /// whether it can be written, and say what the user should know.
     pub(crate) fn note_opened_file(&mut self, path: &Path) {
         let read_only = app_platform::read_only(path);
-        let safety = FileSafety::of_opened(path, &self.session.document, read_only, RUNNING);
+        let document = &self.session.document;
+        let safety = FileSafety::of_opened(path, document, read_only, RUNNING);
         let name = path.file_name().map_or_else(
             || path.display().to_string(),
             |n| n.to_string_lossy().into(),
@@ -35,6 +36,18 @@ impl PrintCadApp {
                 "{name} was written by {}, newer than this {RUNNING}: saving over it may lose \
                  what this version does not know; Save As keeps it",
                 safety.writer_words()
+            ));
+        } else if safety.age == FileAge::Older {
+            app_log::success(format!(
+                "{name} upgraded from {} in memory. The original is unchanged until you save.",
+                safety.writer_words()
+            ));
+        } else if let Some(original) = document.written_by()
+            && original.kernel_version.is_none()
+            && document.current_stamp().kernel_version.is_some()
+        {
+            app_log::success(format!(
+                "Metadata upgraded in memory for {name}. The original is unchanged until you save."
             ));
         }
         self.session.file.safety = safety;

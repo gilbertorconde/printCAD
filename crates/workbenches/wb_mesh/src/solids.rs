@@ -258,21 +258,27 @@ pub(super) fn trim(a: &Args, ctx: &mut WorkbenchRuntimeContext, scan: BodyId) ->
     let answer = kernel(ctx)?
         .trim_to_scan(&request)
         .map_err(|e| CommandError::failed(e.to_string()))?;
+    if answer.brep.is_empty() {
+        return Err(CommandError::failed("the trimmed shape is empty"));
+    }
     let name = document
         .body(body)
         .map_or_else(|| "Piece".to_string(), |b| b.name.clone());
     let file = format!("{name} trimmed.brep");
     let landed = if ctx.document.can_replace_shape(body) {
-        ctx.document.replace_body_shape(body, &file, answer.brep);
         body
     } else {
         let placement = ctx.document.body_placement(body);
         let new = ctx.document.create_body(Some(format!("{name} trimmed")));
         ctx.document.set_body_placement(new, placement);
-        ctx.document.shape_body_from_file(new, &file, answer.brep);
         ctx.document.set_body_visible(body, false);
         new
     };
+    if !ctx.document.set_generated_brep(landed, &file, answer.brep) {
+        return Err(CommandError::failed(
+            "the trimmed shape could not be stored",
+        ));
+    }
     Ok(json!({
         "body": landed.0.to_string(),
         "volume": answer.volume,
