@@ -54,20 +54,23 @@ pub fn refusal(stamp: Option<&FileStamp>) -> Option<String> {
     ))
 }
 
-/// The application version saves are stamped with, set once by the
-/// application at start.
-static WRITER_VERSION: OnceLock<String> = OnceLock::new();
+/// The versions of the running application and its geometry kernel.
+static WRITER: OnceLock<(&'static str, &'static str)> = OnceLock::new();
 
-/// Name the application version every save from now on is stamped with.
-/// The first call wins.
-pub fn set_writer_version(version: &str) {
-    let _ = WRITER_VERSION.set(version.to_string());
+/// Set once at startup, before creating documents or running scripts.
+pub fn set_writer_versions(app: &'static str, kernel: &'static str) {
+    let _ = WRITER.set((app, kernel));
 }
 
-/// The application version saves are stamped with: empty until the
-/// application names it.
 pub fn writer_version() -> &'static str {
-    WRITER_VERSION.get().map_or("", String::as_str)
+    WRITER.get().map_or("", |&(app, _)| app)
+}
+
+pub(crate) fn kernel_version() -> Option<&'static str> {
+    WRITER
+        .get()
+        .map(|&(_, kernel)| kernel)
+        .filter(|v| !v.is_empty())
 }
 
 /// What wrote a container.
@@ -79,6 +82,10 @@ pub struct FileStamp {
     /// The writing application's version (`0.8.1`); empty when it did
     /// not say.
     pub app_version: String,
+    /// The application that created the document, if recorded at creation.
+    pub created_with: Option<String>,
+    /// The kernel of the saving application, not the writer of every asset.
+    pub kernel_version: Option<String>,
 }
 
 impl Default for FileStamp {
@@ -86,16 +93,21 @@ impl Default for FileStamp {
         Self {
             format: CONTAINER_FORMAT,
             app_version: String::new(),
+            created_with: None,
+            kernel_version: None,
         }
     }
 }
 
 impl FileStamp {
-    /// The stamp a save made now carries.
-    pub fn current() -> Self {
-        Self {
+    /// A loaded document gets this build's stamp in memory. Its creator
+    /// comes only from an explicit record, never from the last save.
+    pub(crate) fn current() -> Self {
+        FileStamp {
             format: CONTAINER_FORMAT,
-            app_version: writer_version().to_string(),
+            app_version: writer_version().to_owned(),
+            created_with: None,
+            kernel_version: kernel_version().map(str::to_owned),
         }
     }
 }
@@ -159,6 +171,7 @@ mod tests {
         FileStamp {
             format,
             app_version: version.to_string(),
+            ..FileStamp::default()
         }
     }
 

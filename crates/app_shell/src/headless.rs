@@ -571,7 +571,9 @@ impl build_driver::ShapeReader for ShapeFiles {
         let shape = app_platform::scratch_file(&name, &bytes)
             .map_err(|e| e.to_string())
             .and_then(|path| {
-                let shape = kernel.read_solid(&path, detail).map_err(|e| e.to_string());
+                let shape = kernel
+                    .read_solid(&path, reference.brep_writer(), detail)
+                    .map_err(|e| e.to_string());
                 let _ = std::fs::remove_file(path);
                 shape
             });

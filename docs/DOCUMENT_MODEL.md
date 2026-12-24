@@ -146,7 +146,7 @@ A `.prtcad` file is a tar archive. It can be compressed with gzip
 
 ```
 thumbnail.png        Preview of the model, first so it reads quickly
-meta.json            What wrote the file: {format, app_version}
+meta.json            Format, creator, saving application and kernel versions
 document.json        Metadata, features, bodies
 assets/<name>.<ext>  Kept files: import sources, pictures, fonts
 mesh/<id>.bin        Each body's mesh, MessagePack
@@ -168,15 +168,25 @@ opening.
 
 ### Older and newer versions
 
-`meta.json` is a `FileStamp`: the container's format number
-(`CONTAINER_FORMAT`) and the app version that saved it. A file without it
-was written before 0.9.0. A file from a later version of the same format
+`meta.json` is a `FileStamp`: `format` (`CONTAINER_FORMAT`), `created_with`
+(the creating printCAD version), `app_version` and `kernel_version` (the
+versions that saved it). A missing creator stays unknown across saves.
+Opening a file prepares its updated stamp in memory and keeps the original
+stamp for save-over decisions. A file without a stamp predates 0.9.0.
+A file from a later version of the same format
 opens with a warning and a card offering Save As, since saving over it
 may lose what this version does not know. A file of a larger format is
 refused with a message naming the version that wrote it: its data may
 mean what this version would read wrong. Saving over a file from another
 version asks first; for an older one only while Preferences › General ›
 Files says to.
+
+An embedded `.brep` written by the kernel records its own `brep_writer`
+in the asset metadata, including in edits sent to peers. Neither an
+imported shape nor an unmarked one inherits the saving kernel's version.
+The original bytes and native shape snapshots are retained. When a raw
+shape needs reading, a trimmed or offset cone with an unverified chart
+convention is refused rather than silently changing its dimensions.
 
 What takes a new format number: a field added with a default under which
 old files keep meaning what they meant takes none (`#[serde(default)]`).

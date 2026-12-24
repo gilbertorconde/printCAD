@@ -288,7 +288,7 @@ impl Document {
                 // knew more: the file is taken as newer than this one.
                 written_by = Some(serde_json::from_slice(&buf).unwrap_or(FileStamp {
                     format: u32::MAX,
-                    app_version: String::new(),
+                    ..FileStamp::default()
                 }));
             } else if entry_path_str.starts_with("assets/")
                 || entry_path_str.starts_with("brep/")
@@ -320,6 +320,7 @@ impl Document {
             serde_json::from_slice(&json)?
         };
         doc.thumbnail = thumbnail.map(std::sync::Arc::new);
+        doc.stamp.created_with = written_by.as_ref().and_then(|s| s.created_with.clone());
         doc.written_by = written_by;
         // Meshes kept as entries of their own; a document saved before
         // carries them in its JSON.
@@ -440,7 +441,7 @@ impl Document {
         }
         // What wrote the file, before the document: a reader learns it
         // without unpacking the rest.
-        let stamp = serde_json::to_vec_pretty(&FileStamp::current())?;
+        let stamp = serde_json::to_vec_pretty(doc.current_stamp())?;
         let mut header = Header::new_gnu();
         header.set_path(stamp::STAMP_ENTRY)?;
         header.set_size(stamp.len() as u64);

@@ -7,14 +7,15 @@ use std::io::Read;
 
 use crate::support::pack;
 use core_document::{
-    CONTAINER_FORMAT, Compression, Document, FileAge, FileStamp, file_age, set_writer_version,
+    CONTAINER_FORMAT, Compression, Document, FileAge, FileStamp, file_age, set_writer_versions,
 };
 
 /// The version this program's saves are stamped with.
 const VERSION: &str = "0.8.1";
+const KERNEL: &str = "0.27.0";
 
 fn saved(compression: Compression) -> Vec<u8> {
-    set_writer_version(VERSION);
+    set_writer_versions(VERSION, KERNEL);
     let mut doc = Document::new("Stamped");
     doc.create_body(Some("Body".into()));
     doc.set_thumbnail(Some(b"\x89PNG not really".to_vec()));
@@ -42,6 +43,8 @@ fn a_save_is_stamped_and_the_stamp_reads_back() {
     let expected = FileStamp {
         format: CONTAINER_FORMAT,
         app_version: VERSION.to_string(),
+        created_with: Some(VERSION.to_owned()),
+        kernel_version: Some(KERNEL.to_owned()),
     };
     for (compression, ext) in [
         (Compression::None, "prtcad"),
@@ -82,10 +85,62 @@ fn a_container_from_before_stamps_loads_and_reads_as_older() {
     let bytes = pack(&old);
 
     assert_eq!(Document::stamp_of_bytes(&bytes).expect("a container"), None);
-    let loaded = Document::load_from_bytes(bytes).expect("an old file loads");
+    let mut loaded = Document::load_from_bytes(bytes).expect("an old file loads");
     assert_eq!(loaded.bodies().len(), 1);
     assert_eq!(loaded.written_by(), None);
     assert_eq!(file_age(loaded.written_by(), VERSION), FileAge::Older);
+    let saved = loaded.save_to_bytes(Compression::None).unwrap();
+    let stamp = Document::stamp_of_bytes(&saved).unwrap().unwrap();
+    assert_eq!(stamp.created_with, None);
+    assert_eq!(stamp.app_version, VERSION);
+}
+
+#[test]
+fn saving_an_upgrade_preserves_only_a_known_creator() {
+    for creator in [None, Some("0.3.0")] {
+        let mut old = entries(&saved(Compression::None));
+        let mut stamp = serde_json::json!({"format": 1, "app_version": "0.6.0"});
+        if let Some(version) = creator {
+            stamp["created_with"] = version.into();
+            stamp["kernel_version"] = "0.11.3".into();
+        }
+        old.iter_mut().find(|(p, _)| p == "meta.json").unwrap().1 = stamp.to_string().into_bytes();
+        let mut doc = Document::load_from_bytes(pack(&old)).unwrap();
+        assert_eq!(file_age(doc.written_by(), VERSION), FileAge::Older);
+        assert_eq!(doc.current_stamp().created_with.as_deref(), creator);
+        assert_eq!(doc.current_stamp().kernel_version.as_deref(), Some(KERNEL));
+        assert_eq!(doc.current_stamp().app_version, VERSION);
+        assert!(doc.take_pending_ops().is_empty());
+        for _ in 0..2 {
+            let bytes = doc.clone().save_to_bytes(Compression::Zstd).unwrap();
+            doc = Document::load_from_bytes(bytes).unwrap();
+            let stamp = doc.written_by().unwrap();
+            assert_eq!(stamp.created_with.as_deref(), creator);
+            assert_eq!(stamp.app_version, VERSION);
+            assert_eq!(stamp.kernel_version.as_deref(), Some(KERNEL));
+        }
+    }
+}
+
+#[test]
+fn the_shape_writer_survives_replay_and_is_not_inferred_from_the_file_name() {
+    set_writer_versions(VERSION, KERNEL);
+    let mut doc = Document::new("Origins");
+    let baseline = doc.clone();
+    let generated = doc.create_body(None);
+    let external = doc.create_body(None);
+    let name = "Part trimmed.brep";
+    assert!(doc.set_generated_brep(generated, name, vec![1, 2]));
+    assert!(doc.shape_body_from_file(external, name, vec![3, 4]));
+    let ops = doc.take_pending_ops();
+    crate::support::assert_replays(&doc, baseline, &ops);
+    let back = crate::support::reloaded(&mut doc);
+    for (body, writer, bytes) in [(generated, Some(KERNEL), [1, 2]), (external, None, [3, 4])] {
+        let id = back.body(body).unwrap().shape_asset.unwrap();
+        let (asset, data) = back.asset_with_bytes(id).unwrap();
+        assert_eq!(asset.brep_writer(), writer);
+        assert_eq!(data.as_slice(), bytes);
+    }
 }
 
 /// A newer printCAD's file of this format loads what it can, an entry

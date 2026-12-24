@@ -121,10 +121,62 @@ fn the_base_goes_last_and_takes_the_body_back_to_its_import() {
 }
 
 #[test]
+fn a_trimmed_cone_requires_its_own_writer_and_keeps_its_volume() {
+    use ogeom::geom::{Surface as _, SurfaceGeometry, TrimmedSurface};
+    let solid = chain(&[super::common::primitive(kernel_api::PrimitiveKind::Cone {
+        radius1: 5.0,
+        radius2: 2.0,
+        height: 4.0,
+        angle_deg: 360.0,
+    })]);
+    let (mut model, shape) = super::common::read_shape(&solid.brep_blob);
+    let tol = ogeom::core::Tolerances::millimetres();
+    let side = model
+        .geometry()
+        .surfaces()
+        .find_map(|(id, s)| matches!(s, SurfaceGeometry::Cone(_)).then_some(id))
+        .unwrap();
+    let wall = model.geometry_mut().surface_mut(side).unwrap();
+    let trim =
+        TrimmedSurface::new(wall.clone(), (0.0, std::f64::consts::TAU), (0.0, 4.0), tol).unwrap();
+    *wall = SurfaceGeometry::Trimmed(Box::new(trim));
+    // The wrapped wall is integrated on a mesh. Compare at the same
+    // deflection on both sides of the round trip, and check its axial
+    // window independently of that approximation.
+    let expected = ogeom::algo::volume_properties(
+        &model,
+        &shape,
+        ogeom::mesh::Deflection::for_tolerances(tol),
+        tol,
+    )
+    .unwrap()
+    .mass;
+    let text = ogeom::io::brep::write(&model, &shape, tol).unwrap();
+    let mut kernel = OgeomKernel::new();
+    let detail = TessellationSettings::default();
+    assert!(
+        matches!(kernel.read_brep(&text, &detail), Err(kernel_api::KernelError::Import(message)) if message.contains("cone"))
+    );
+    let path = std::env::temp_dir().join(format!("printcad-cone-{}.brep", std::process::id()));
+    std::fs::write(&path, text).unwrap();
+    let read = kernel.read_solid(&path, Some(ogeom::VERSION), &detail);
+    std::fs::remove_file(path).unwrap();
+    let blob = read.unwrap().brep_blob;
+    let (back, _) = super::common::read_shape(&blob);
+    let window = back.geometry().surfaces().find_map(|(_, s)| match s {
+        SurfaceGeometry::Trimmed(trim) => Some(trim.domain().1),
+        _ => None,
+    });
+    assert_eq!(window, Some((0.0, 4.0)));
+    let actual = volume(&blob);
+    assert!((actual - expected).abs() < 1e-6, "{actual} vs {expected}");
+}
+
+#[test]
 fn a_step_file_reads_as_its_first_solid() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/box_native.step");
     let read = OgeomKernel::new()
-        .read_solid(&path, &TessellationSettings::default())
+        .read_solid(&path, None, &TessellationSettings::default())
         .unwrap();
     assert!(read.closed);
     assert!(read.brep_blob.starts_with(b"ogeom"));
@@ -138,7 +190,7 @@ fn a_step_file_with_curved_faces_reads_exact() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/data/M5x16_BHCS_original_encoding.step");
     let read = OgeomKernel::new()
-        .read_solid(&path, &TessellationSettings::default())
+        .read_solid(&path, None, &TessellationSettings::default())
         .unwrap();
     assert!(!read.health.faceted, "read as facets: {:?}", read.summary);
     let text = String::from_utf8_lossy(&read.brep_blob);
