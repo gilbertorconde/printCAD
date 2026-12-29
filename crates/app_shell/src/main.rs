@@ -83,7 +83,7 @@ fn init_tracing_subscriber() -> anyhow::Result<Option<tracing_appender::non_bloc
 }
 
 fn main() -> Result<()> {
-    core_document::set_writer_version(env!("CARGO_PKG_VERSION"));
+    core_document::set_writer_versions(env!("CARGO_PKG_VERSION"), kernel_ogeom::VERSION);
     app_ui::build::set(env!("CARGO_PKG_VERSION"), RELEASE_NOTES);
     app::bench_hooks::hooks();
     #[cfg(all(feature = "profile", target_os = "linux"))]

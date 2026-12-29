@@ -1205,6 +1205,7 @@ mod tests {
         let mut registry = core_document::DocumentService::default();
         workbenches::register_all_workbenches(&mut registry).unwrap();
         if std::env::var_os("PRINTCAD_WRITE_CORPUS").is_some() {
+            core_document::set_writer_versions(env!("CARGO_PKG_VERSION"), kernel_ogeom::VERSION);
             let here = root.join(env!("CARGO_PKG_VERSION"));
             std::fs::create_dir_all(&here).unwrap();
             let recipes = root.join("../../../../docs/recipes");

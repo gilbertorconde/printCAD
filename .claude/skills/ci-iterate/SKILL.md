@@ -5,10 +5,10 @@ description: "Loop on a red CI run (a push to master, a PR, or a release build) 
 
 # ci-iterate
 
-Fix actionable CI failures on one run. Work lands on `master` by direct
-push, so the run is usually `ci.yml` on `master`; a PR or a `release.yml`
-run is handled the same way. Stop and report when only human steps
-remain (the owner pushes, tags and approves).
+Fix actionable CI failures on the exact branch, PR or release run.
+For an explicitly authorized release, follow `release-publisher` for
+branch pushes, required checks, merge permissions, tags and verification.
+For other work, stop when only the owner's steps remain.
 
 ## Rules
 
@@ -27,8 +27,8 @@ remain (the owner pushes, tags and approves).
   retries or sleeps to hide a flake, no `#[ignore]` without a `kernel:`
   reason.
 - Never force push, rerun or cancel runs, edit workflow files, move a
-  tag or post on a PR unless the user asks. The owner pushes; commit
-  locally and say so.
+  tag or post on a PR unless the user asks. Outside an authorized release,
+  commit locally and hand off unless the user authorized pushing.
 - Before handing a commit over, run the local equivalent of every job
   (read `.github/workflows/ci.yml`):
 
@@ -124,8 +124,8 @@ remain (the owner pushes, tags and approves).
    ```
 
 6. Verify locally, commit in the repo convention (one scope per commit,
-   `fix(...)`/`feat(...)`/`docs:`, no co-author lines), tell the owner
-   the commit is ready to push, and restart at step 3 once a run exists.
+   `fix(...)`/`feat(...)`/`docs:`, no co-author lines). Push only when
+   authorized, otherwise hand off. Restart at step 3 once a run exists.
 
 ## Exit
 

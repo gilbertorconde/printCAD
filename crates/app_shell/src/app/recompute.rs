@@ -561,8 +561,13 @@ impl PrintCadApp {
                 "the new shape of"
             };
             app_log::info(format!("Reading {what} `{}`…", self.body_name(body)));
-            self.kernel_worker
-                .request_read_solid(body.0, asset, path, self.solid_detail());
+            self.kernel_worker.request_read_solid(
+                body.0,
+                asset,
+                path,
+                reference.brep_writer(),
+                self.solid_detail(),
+            );
         }
     }
 

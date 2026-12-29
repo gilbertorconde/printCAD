@@ -83,6 +83,7 @@ pub enum KernelRequest {
         body_id: Uuid,
         asset: Uuid,
         path: PathBuf,
+        brep_writer: Option<String>,
         detail: TessellationSettings,
     },
     /// Run the kernel's repair on an imported body's snapshot.
@@ -532,6 +533,7 @@ impl KernelWorker {
         body_id: Uuid,
         asset: Uuid,
         path: PathBuf,
+        brep_writer: Option<&str>,
         detail: TessellationSettings,
     ) {
         if self
@@ -540,6 +542,7 @@ impl KernelWorker {
                 body_id,
                 asset,
                 path,
+                brep_writer: brep_writer.map(str::to_owned),
                 detail,
             })
             .is_ok()
@@ -1225,10 +1228,13 @@ fn serve_request(
                 body_id,
                 asset,
                 path,
+                brep_writer,
                 detail,
             } => {
                 let started = Instant::now();
-                let result = kernel.read_solid(&path, &detail).map_err(|e| e.to_string());
+                let result = kernel
+                    .read_solid(&path, brep_writer.as_deref(), &detail)
+                    .map_err(|e| e.to_string());
                 // The worker's own copy of the asset.
                 let _ = std::fs::remove_file(&path);
                 KernelResponse::SolidRead {

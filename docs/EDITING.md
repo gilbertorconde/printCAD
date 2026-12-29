@@ -26,7 +26,10 @@ How documents, bodies, sketches and features behave in the app.
   screen, asking about each with edits in turn, as quitting does. A right
   click on a tab offers Close tab, Close other tabs and Revert to saved.
   None has a key until one is given in Preferences › Keyboard.
-- A saved file records the printCAD version that wrote it. A file from a
+- Opening an older file upgrades it in memory and shows a brief notice.
+  Opening alone never writes the upgrade to disk. Choose **Save As…** to
+  keep the original. New documents remember the printCAD version that
+  created them as well as the version that last saved them. A file from a
   newer version opens with a card saying so, and its **Save As…** keeps
   the file as it is. Saving over a file another version wrote asks first:
   always for a newer one, which may hold what this version drops; for an

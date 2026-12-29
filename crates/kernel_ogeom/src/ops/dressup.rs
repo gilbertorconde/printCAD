@@ -609,7 +609,7 @@ fn sides_reach(model: &Model, solid: &Shape, sizings: [BlendRequest; 2]) -> [Opt
     };
     sizings.map(|sizing| {
         sizing
-            .seat(model, solid, Vary::Scale, span, tol())
+            .seat_reading(model, solid, Vary::Scale, span, tol())
             .ok()
             .flatten()
             .filter(|scale| *scale < span * (1.0 - 1e-9))

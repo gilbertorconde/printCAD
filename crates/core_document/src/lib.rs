@@ -107,7 +107,7 @@ pub use runtime::{
 pub use sections::{SavedSection, SavedWedge, SectionAim};
 pub use service::DocumentService;
 pub use shortcut::{ActionDescriptor, Chord};
-pub use stamp::{CONTAINER_FORMAT, FileAge, FileStamp, file_age, set_writer_version};
+pub use stamp::{CONTAINER_FORMAT, FileAge, FileStamp, file_age, set_writer_versions};
 pub use threads::ThreadCallout;
 pub use units::{Unit, format_area_mm2, format_length_mm, format_volume_mm3};
 pub use variables::{Numbering, VARIABLES_KIND, Variable, VariableChoice, VariableSet};
@@ -221,11 +221,12 @@ pub struct Document {
     /// rest. Derived state: set by the saving client, never an op.
     #[serde(skip)]
     thumbnail: Option<std::sync::Arc<Vec<u8>>>,
-    /// What wrote the container this document was read from; `None` for a
-    /// container from before stamps, and for a document never read from
-    /// one. Derived state: a save writes [`FileStamp::current`].
+    /// The original file stamp stays available for save-over decisions.
     #[serde(skip)]
     written_by: Option<FileStamp>,
+    /// The in-memory document's stamp, written only when it is saved.
+    #[serde(skip, default = "FileStamp::current")]
+    stamp: FileStamp,
     /// Reverse index for fast body->imported-object visibility checks.
     #[serde(skip)]
     imported_body_to_object: HashMap<BodyId, Uuid>,
@@ -343,6 +344,12 @@ impl Document {
             base_face_colors: HashMap::new(),
             thumbnail: None,
             written_by: None,
+            stamp: FileStamp {
+                created_with: Some(stamp::writer_version())
+                    .filter(|v| !v.is_empty())
+                    .map(str::to_owned),
+                ..FileStamp::current()
+            },
             imported_body_to_object: HashMap::new(),
             mutation_seq: 0,
             pending_ops: op::OpBuffer::default(),
@@ -375,6 +382,11 @@ impl Document {
     /// container.
     pub fn written_by(&self) -> Option<&FileStamp> {
         self.written_by.as_ref()
+    }
+
+    /// The format and provenance a save of this document will carry.
+    pub fn current_stamp(&self) -> &FileStamp {
+        &self.stamp
     }
 
     /// Currently selected display unit for this document (mm by default).

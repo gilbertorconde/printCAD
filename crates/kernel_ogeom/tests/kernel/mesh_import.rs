@@ -369,7 +369,7 @@ fn a_mesh_file_reads_as_a_solid() {
         &ogeom::io::stl::write(&cube(false), ogeom::io::stl::Encoding::Binary).unwrap(),
     );
     let read = OgeomKernel::new()
-        .read_solid(&path, &TessellationSettings::default())
+        .read_solid(&path, None, &TessellationSettings::default())
         .expect("the cube reads");
     let _ = std::fs::remove_file(&path);
     assert!(read.closed, "{:?}", read.summary);

@@ -619,10 +619,19 @@ pub fn is_brep(path: &Path) -> bool {
 /// the text holds one, in a compound or not; any other shape whole.
 pub fn read_brep(
     text: &str,
+    writer: Option<&str>,
     detail: &TessellationSettings,
 ) -> KernelResult<kernel_api::MeshSolidResult> {
     progress::context("Reading the shape");
-    let (mut model, root) = ogeom::io::brep::read(text, tess::tolerances())
+    use ogeom::io::brep::{ConeTrims, read_with_cone_trims};
+    // Only a shape written by this kernel has a known convention. For an
+    // older or external asset, the edges decide, not the document stamp.
+    let trims = if writer == Some(ogeom::VERSION) {
+        ConeTrims::Ruling
+    } else {
+        ConeTrims::Detect
+    };
+    let (mut model, root, _) = read_with_cone_trims(text, tess::tolerances(), trims)
         .map_err(|e| KernelError::Import(format!("the shape could not be read: {e}")))?;
     // Flat faces carry no pcurves in the text: the kernel fits them.
     let faces = explore(&model, &root, Filter::OfType(ShapeType::Face))

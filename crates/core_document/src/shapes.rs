@@ -227,11 +227,8 @@ impl Document {
         if !self.can_replace_shape(body) || bytes.is_empty() {
             return false;
         }
-        self.record_and_apply(op::DocumentOp::ReplaceBodyShape {
-            id: body,
-            asset: shape_asset(name, "replaces_shape_of", body),
-            bytes: op::BlobPayload(std::sync::Arc::new(bytes)),
-        });
+        let asset = shape_asset(name, "replaces_shape_of", body);
+        self.assign_shape(body, asset, bytes);
         true
     }
 
@@ -239,23 +236,52 @@ impl Document {
     /// whose contents are `bytes`, as [`Self::replace_body_shape`] reads
     /// one: a shape with no history. Whether it was recorded.
     pub fn shape_body_from_file(&mut self, body: BodyId, name: &str, bytes: Vec<u8>) -> bool {
-        let empty = self.bodies.iter().any(|b| {
+        if !self.empty_for_shape(body) || bytes.is_empty() {
+            return false;
+        }
+        let asset = shape_asset(name, "shape_of", body);
+        self.assign_shape(body, asset, bytes);
+        true
+    }
+
+    /// A shape written here, rather than supplied by a file. Record the
+    /// writer in the op so peers and recovered edits use the same reader.
+    pub fn set_generated_brep(&mut self, body: BodyId, name: &str, bytes: Vec<u8>) -> bool {
+        if bytes.is_empty() {
+            return false;
+        }
+        let role = if self.can_replace_shape(body) {
+            "replaces_shape_of"
+        } else if self.empty_for_shape(body) {
+            "shape_of"
+        } else {
+            return false;
+        };
+        let mut asset = shape_asset(name, role, body);
+        if let Some(version) = stamp::kernel_version() {
+            asset.metadata["brep_writer"] = version.into();
+        }
+        self.assign_shape(body, asset, bytes);
+        true
+    }
+
+    fn empty_for_shape(&self, body: BodyId) -> bool {
+        self.bodies.iter().any(|b| {
             b.id == body && b.link.is_none() && b.copy_of.is_none() && b.shape_asset.is_none()
         }) && !self.has_base_solid(body)
             && self.derived().imported_geometry(body).is_none()
             && !self
                 .feature_tree
                 .all_nodes()
-                .any(|(_, n)| n.body == Some(body));
-        if !empty || bytes.is_empty() {
-            return false;
-        }
+                .any(|(_, n)| n.body == Some(body))
+    }
+
+    fn assign_shape(&mut self, body: BodyId, asset: AssetReference, bytes: Vec<u8>) {
         self.record_and_apply(op::DocumentOp::ReplaceBodyShape {
             id: body,
-            asset: shape_asset(name, "shape_of", body),
+            asset,
             bytes: op::BlobPayload(std::sync::Arc::new(bytes)),
         });
-        true
     }
 
     /// Keep the shape in the file `name`, whose contents are `bytes`, to

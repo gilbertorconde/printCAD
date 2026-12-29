@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 fn main() {
+    core_document::set_writer_versions("", kernel_ogeom::VERSION);
     if let Err(error) = run() {
         eprintln!("{error}");
         std::process::exit(1);

@@ -73,6 +73,8 @@ pub fn repair_blob(
         }
     };
     note(report.wires_reordered, "wire(s) put in order");
+    note(report.placements_dropped, "identity placement(s) removed");
+    note(report.band_seams_made, "missing seam(s) restored");
     note(report.edges_collapsed, "edge(s) collapsed");
     note(report.edges_trimmed, "edge(s) given a trim");
     if let Some((sewn, _)) = report.sewn {
@@ -106,6 +108,12 @@ pub fn repair_blob(
         changed = true;
     }
     let mut warnings = Vec::new();
+    if report.band_seams_skipped > 0 {
+        warnings.push(format!(
+            "{} cylindrical or conical face(s) left without a seam",
+            report.band_seams_skipped
+        ));
+    }
     let mut short_left = None;
     if diagonal > 0.0 {
         // Edges shorter than the small faces' size collapse into a vertex

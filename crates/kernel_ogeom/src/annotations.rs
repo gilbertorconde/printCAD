@@ -423,6 +423,7 @@ fn signed(value: f64) -> String {
 pub(crate) fn dimension_text(dimension: &Dimension) -> String {
     let (symbol, scale, unit) = match dimension.kind {
         MeasureKind::Angle => ("", 180.0 / std::f64::consts::PI, "°"),
+        MeasureKind::Ratio | MeasureKind::Count => ("", 1.0, ""),
         MeasureKind::Length => {
             let name = dimension.name.to_ascii_lowercase();
             let symbol = if name.contains("spherical") && name.contains("diameter") {
@@ -568,6 +569,12 @@ mod tests {
         angle.plus = Some(0.5_f64.to_radians());
         angle.minus = Some(-0.5_f64.to_radians());
         assert_eq!(dimension_text(&angle), "60° ±0.5°");
+        let mut ratio = dimension("diameter ratio", &[0.75], Some(0.02), Some(-0.02));
+        ratio.kind = MeasureKind::Ratio;
+        assert_eq!(dimension_text(&ratio), "0.75 ±0.02");
+        let mut count = dimension("diameter count", &[6.0], None, None);
+        count.kind = MeasureKind::Count;
+        assert_eq!(dimension_text(&count), "6");
     }
 
     #[test]

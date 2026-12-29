@@ -1,9 +1,27 @@
 ---
 name: release-publisher
-description: "Prepare, cut or check a printCAD release. Validate the version and notes, then carry an explicitly approved release through PR, merge, tag, publication and verification. Not for red CI (use ci-iterate) or kernel or sixdof releases, which live in their own repositories."
+description: "Cut, publish, prepare or verify a printCAD release. A direct user request to cut a release covers the full workflow from scope and local gates through PR, verified merge, tag and published archives. Not for kernel or sixdof releases or standalone CI fixes."
 ---
 
 # Release publisher
+
+## Authority and scope
+
+- Only for `gilbertorconde/printCAD`: a direct instruction from the user to
+  **cut a new release** or **publish this release** authorizes one release
+  through verification under `git-publishing-rules`. Do not ask for a second
+  approval of the same scope. State the version, branch, release contents
+  and plan before writing remotely. Respect any narrower or later instruction.
+- Questions, preparation, checks, local commit requests, agent notices and
+  scheduled jobs are not release authorization. A CI event may resume an
+  already authorized release, never start another. Do not retroactively
+  widen an earlier grant. Resolve ambiguity or a material scope change first.
+- Start from current `origin/master` or the exact release branch the user
+  named. Confirm the remote repository, user identity, base and clean release
+  checkout. Preserve unrelated work. Resume any existing branch, PR, tag or
+  workflow for this version rather than duplicating it. Never overwrite a tag.
+
+## Prepare and validate
 
 A release is three things that must agree: the app's version in
 `crates/app_shell/Cargo.toml`, a `## <version>` section in
@@ -11,10 +29,6 @@ A release is three things that must agree: the app's version in
 `.github/workflows/release.yml`, which checks the first two, builds
 Linux, Windows and macOS through `scripts/package-release.sh`, and
 publishes them as a GitHub release whose text is the notes section.
-Preparation and publication are different requests. A request to check or
-prepare stops at the proposal. A request to cut or publish includes taking
-the approved release through publication and verification. Follow
-`git-publishing-rules` and the approval scope below.
 
 ## 1. Scope and evidence
 
@@ -81,41 +95,52 @@ crates/app_shell/RELEASE_NOTES.md` finds the section. When
 the workspace and run the script for `linux` to see the archive is
 whole.
 
-Present the exact version, notes, gate results and proposed actions. For
-an end-to-end release, show the branch push, PR title and body, merge into
-`master`, tag name, tag push and resulting workflow. Ask the user to approve
-that full sequence once. A local commit approval alone does not authorize
-remote writes. If the release commit already exists, propose only the
-remaining actions. A changed version, content or destination needs fresh
-approval.
+Also run `node scripts/gates.mjs --all --heavy` and the project's headless
+smoke check. For preparation only, show the proposal and stop. When resuming
+an unchanged candidate, use its recorded gate evidence. Never change a
+saved corpus expectation just to make a test pass.
 
-## 5. After approval
+## Publish the authorized release
 
-1. Commit the version, lockfile, notes and new corpus as `release: X.Y.Z`
-   without co-author lines. Stop here for local-only approval.
-2. With end-to-end approval, push the release branch and open or reuse its
-   PR against `master`. Respect branch protection. Verify required checks,
-   reviews and unresolved objections on the current PR head. Merge only
-   that head, using its SHA. If blocked, name what is missing; never bypass
-   a review or push directly to `master`.
-3. Fetch `origin/master` and the tags. Verify the PR's merged commit is on
-   `origin/master`, contains the approved changes, version and notes, and
-   the tag is still unused locally and remotely. Tag that exact commit,
-   not the branch tip before the merge or an unrelated later commit:
+1. Commit the app version, lockfile, notes and new corpus as `release: X.Y.Z`.
+   Push only the release branch. Open or reuse its PR into `master`. Report
+   the PR URL, release notes and checks. No direct push to `master`.
+2. Check the exact head SHA, source repository, target, all applicable rules,
+   required checks and review threads. Resolve failures on the release branch,
+   rerun the gates and recheck the new head. Do not change branch protections,
+   forge approvals, dismiss reviews or bypass CI. While checks are running,
+   use the host's PR watch and resume on its notification.
+3. Squash-merge the verified head normally when possible. The sole exception
+   is the **missing approval** on this release PR. Use the existing GitHub
+   administrator merge permission only when ALL of these hold:
+   - The authenticated account is `gilbertorconde` with ADMIN permission,
+     and the applicable rules explicitly allow that role to bypass review.
+   - This is the user's own non-draft, conflict-free release PR, up to date
+     with `master`. Missing approval is the only blocker. No changes requested,
+     unresolved threads, objections, other unsatisfied rules or merge queue.
+   - Every required check succeeded on this exact SHA, including lint, test,
+     Windows and macOS. No failed or pending checks. If any fact cannot be
+     verified, stop and report the blocker instead of using admin privileges.
+   - Recheck these conditions immediately before the merge. Pin the SHA:
+     `gh pr merge "$pr" --repo gilbertorconde/printCAD --squash --admin --match-head-commit "$head_sha"`.
+     Report use of this exception. Never use it for another PR.
+4. Fetch `origin/master` and tags. Get the merged commit from the PR and
+   verify it is on `origin/master`, matches the checked release tree and
+   has the intended version and release notes. Never tag the unmerged PR
+   head or an unrelated later commit. Check local and remote tag availability
+   and GitHub Releases again. For a new tag, use the verified values:
 
    ```bash
-   git tag -a vX.Y.Z <merged-sha> -m "printCAD X.Y.Z"
-   git push origin refs/tags/vX.Y.Z
+   git tag -a "v$version" "$merged_sha" -m "printCAD $version"
+   git push origin "refs/tags/v$version"
    ```
 
-4. Follow `release.yml` for that tag and SHA with `gh run list` and
-   `gh run view`. Verify `gh release view vX.Y.Z` shows a public release
-   with the approved notes and Linux, Windows and macOS archives. Confirm
-   the remote tag resolves to the merged commit before reporting success.
-5. If interrupted, inspect the PR, remote tag, run and assets before
-   retrying. A manual dispatch can overwrite assets: ask before doing it.
-   Never move or delete a published tag. Supersede a bad release with a
-   patch.
+5. Follow `release.yml` for that tag and SHA through publication. Check the
+   remote tag resolves to the verified merge. Verify the public, non-draft
+   release, exact notes and three nonempty archives (Linux, Windows, macOS)
+   with `gh release view`. Share the release URL. On interruption inspect
+   remote state first; never repeat a merge, move a tag, replace assets or
+   dispatch a workflow that can overwrite them without separate approval.
 
-Verdict: `RELEASED` (verified), `READY` (prepared or awaiting approval),
-`PARTIAL` (some remote state exists; name what remains), or `BLOCKED`.
+Report `RELEASED` only after verification, `READY` for preparation only,
+`PARTIAL` when a remote step remains, or `BLOCKED` with the precise reason.
