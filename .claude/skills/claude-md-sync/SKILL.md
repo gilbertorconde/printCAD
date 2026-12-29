@@ -77,7 +77,7 @@ For a new or changed skill:
    nearest case where it must not fire (name the sibling skill).
 3. The body obeys `CLAUDE.md`: the kernel gap protocol, no quieted
    warnings or swallowed errors, no `--no-verify`, no force push, no
-   tagging or pushing (the owner does), the commit convention, no
+   unauthorized tagging or pushing (see `release-publisher`), the commit convention, no
    co-author lines.
 4. A skill holding text copied verbatim from another project keeps one
    plain `LICENSE` beside it with that license text only; other skills
