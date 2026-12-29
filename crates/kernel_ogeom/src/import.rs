@@ -623,17 +623,16 @@ pub fn read_brep(
     detail: &TessellationSettings,
 ) -> KernelResult<kernel_api::MeshSolidResult> {
     progress::context("Reading the shape");
-    let (mut model, root) = ogeom::io::brep::read(text, tess::tolerances())
+    use ogeom::io::brep::{ConeTrims, read_with_cone_trims};
+    // Only a shape written by this kernel has a known convention. For an
+    // older or external asset, the edges decide, not the document stamp.
+    let trims = if writer == Some(ogeom::VERSION) {
+        ConeTrims::Ruling
+    } else {
+        ConeTrims::Detect
+    };
+    let (mut model, root, _) = read_with_cone_trims(text, tess::tolerances(), trims)
         .map_err(|e| KernelError::Import(format!("the shape could not be read: {e}")))?;
-    // Plain cones have a single chart convention. For wrapped cones the
-    // two conventions can both parse but give different physical lengths.
-    if writer != Some(ogeom::VERSION) && model.geometry().surfaces().any(|(_, s)| wrapped_cone(s)) {
-        return Err(KernelError::Import(
-            "Cannot verify the trim convention of a trimmed or offset cone in this .brep. \
-             Replace the shape with a STEP export from its original application."
-                .into(),
-        ));
-    }
     // Flat faces carry no pcurves in the text: the kernel fits them.
     let faces = explore(&model, &root, Filter::OfType(ShapeType::Face))
         .map_err(|e| KernelError::Import(format!("the shape could not be walked: {e}")))?;
@@ -662,18 +661,4 @@ pub fn read_brep(
         summary: Vec::new(),
         mesh,
     })
-}
-
-fn wrapped_cone(mut surface: &ogeom::geom::SurfaceGeometry) -> bool {
-    use ogeom::geom::SurfaceGeometry;
-    let mut wrapped = false;
-    loop {
-        surface = match surface {
-            SurfaceGeometry::Trimmed(t) => t.basis(),
-            SurfaceGeometry::Offset(o) => o.basis(),
-            SurfaceGeometry::Cone(_) => return wrapped,
-            _ => return false,
-        };
-        wrapped = true;
-    }
 }

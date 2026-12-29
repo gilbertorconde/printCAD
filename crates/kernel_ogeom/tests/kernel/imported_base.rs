@@ -120,56 +120,63 @@ fn the_base_goes_last_and_takes_the_body_back_to_its_import() {
     assert!(host.document.derived().imported_brep_blob(body).is_some());
 }
 
+/// The cone's radii are 5 and 2 mm, its height 4 mm and its slant 5 mm.
+/// The stored shape states its trims along the axis, a fresh export along
+/// the slant. Reading either convention must give the same solid.
 #[test]
-fn a_trimmed_cone_requires_its_own_writer_and_keeps_its_volume() {
-    use ogeom::geom::{Surface as _, SurfaceGeometry, TrimmedSurface};
-    let solid = chain(&[super::common::primitive(kernel_api::PrimitiveKind::Cone {
-        radius1: 5.0,
-        radius2: 2.0,
-        height: 4.0,
-        angle_deg: 360.0,
-    })]);
-    let (mut model, shape) = super::common::read_shape(&solid.brep_blob);
-    let tol = ogeom::core::Tolerances::millimetres();
-    let side = model
-        .geometry()
-        .surfaces()
-        .find_map(|(id, s)| matches!(s, SurfaceGeometry::Cone(_)).then_some(id))
-        .unwrap();
-    let wall = model.geometry_mut().surface_mut(side).unwrap();
-    let trim =
-        TrimmedSurface::new(wall.clone(), (0.0, std::f64::consts::TAU), (0.0, 4.0), tol).unwrap();
-    *wall = SurfaceGeometry::Trimmed(Box::new(trim));
-    // The wrapped wall is integrated on a mesh. Compare at the same
-    // deflection on both sides of the round trip, and check its axial
-    // window independently of that approximation.
-    let expected = ogeom::algo::volume_properties(
-        &model,
-        &shape,
-        ogeom::mesh::Deflection::for_tolerances(tol),
-        tol,
-    )
-    .unwrap()
-    .mass;
-    let text = ogeom::io::brep::write(&model, &shape, tol).unwrap();
+fn a_saved_cone_keeps_its_height_and_volume_across_brep_writers() {
+    use ogeom::geom::{Surface as _, SurfaceGeometry};
     let mut kernel = OgeomKernel::new();
+    let legacy = include_str!("../data/axis_trimmed_cone.brep");
+    let unknown = legacy
+        .replace("\n1 1 0 0 6.283185307179586\n", "\n")
+        .replace("\n1 2 0 0 5\n", "\n")
+        .replace("\n1 3 0 0 6.283185307179586\n", "\n");
     let detail = TessellationSettings::default();
     assert!(
-        matches!(kernel.read_brep(&text, &detail), Err(kernel_api::KernelError::Import(message)) if message.contains("cone"))
+        matches!(kernel.read_brep(&unknown, &detail), Err(kernel_api::KernelError::Import(message)) if message.contains("cone"))
     );
+    let read = kernel.read_brep(legacy, &detail).unwrap();
+    let (model, shape) = super::common::read_shape(&read.brep_blob);
+    let current =
+        ogeom::io::brep::write(&model, &shape, ogeom::core::Tolerances::millimetres()).unwrap();
     let path = std::env::temp_dir().join(format!("printcad-cone-{}.brep", std::process::id()));
-    std::fs::write(&path, text).unwrap();
-    let read = kernel.read_solid(&path, Some(ogeom::VERSION), &detail);
+    std::fs::write(&path, current).unwrap();
+    let reread = kernel.read_solid(&path, Some(ogeom::VERSION), &detail);
     std::fs::remove_file(path).unwrap();
-    let blob = read.unwrap().brep_blob;
-    let (back, _) = super::common::read_shape(&blob);
-    let window = back.geometry().surfaces().find_map(|(_, s)| match s {
-        SurfaceGeometry::Trimmed(trim) => Some(trim.domain().1),
-        _ => None,
-    });
-    assert_eq!(window, Some((0.0, 4.0)));
-    let actual = volume(&blob);
-    assert!((actual - expected).abs() < 1e-6, "{actual} vs {expected}");
+    let reread = reread.unwrap();
+    for solid in [read, reread] {
+        let (mut model, shape) = super::common::read_shape(&solid.brep_blob);
+        let (side, basis) = model
+            .geometry()
+            .surfaces()
+            .find_map(|(id, surface)| {
+                if let SurfaceGeometry::Trimmed(trim) = surface {
+                    let (lo, hi) = trim.domain().1;
+                    assert!((hi - lo - 4.0).abs() < 1e-9);
+                    Some((id, trim.basis().clone()))
+                } else {
+                    None
+                }
+            })
+            .expect("the cone's trimmed wall");
+        // Integrate on the cone itself, with the imported boundary curves,
+        // so the volume measures the chart, not a mesh approximation.
+        *model.geometry_mut().surface_mut(side).unwrap() = basis;
+        let expected = std::f64::consts::PI * 4.0 * (25.0 + 10.0 + 4.0) / 3.0;
+        let measured = ogeom::algo::volume_properties(
+            &model,
+            &shape,
+            Default::default(),
+            ogeom::core::Tolerances::millimetres(),
+        )
+        .unwrap()
+        .mass;
+        assert!(
+            (measured - expected).abs() < 1e-6,
+            "{measured} vs {expected}"
+        );
+    }
 }
 
 #[test]

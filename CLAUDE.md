@@ -298,9 +298,11 @@ hacks, no silently degraded feature). Instead:
   32-bit target; a document whose JSON holds them still loads. A plain
   `.prtcad` is an uncompressed tar (gzip or zstd when its name ends so),
   and every kind reads by its first bytes. Every save writes `meta.json`
-  (`core_document::stamp`: the app version `main` names through
-  `set_writer_version`, and `CONTAINER_FORMAT`) after the preview and
-  before the document; a file without it reads as older (`file_age`). A
+  (`core_document::stamp`: `CONTAINER_FORMAT`, creator if known, and the
+  app and kernel versions `main` sets through `set_writer_versions`) after
+  the preview and before the document. Opening updates `current_stamp()`
+  in memory; `written_by` keeps the original for save-over decisions.
+  A file without a stamp reads as older (`file_age`). A
   file of a larger `CONTAINER_FORMAT` is refused (`stamp::refusal`); a
   change that alters what old data means raises it and adds its step to
   `stamp::UPGRADES`, which loading runs from the file's format up. The

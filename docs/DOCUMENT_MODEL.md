@@ -184,9 +184,11 @@ Files says to.
 An embedded `.brep` written by the kernel records its own `brep_writer`
 in the asset metadata, including in edits sent to peers. Neither an
 imported shape nor an unmarked one inherits the saving kernel's version.
-The original bytes and native shape snapshots are retained. When a raw
-shape needs reading, a trimmed or offset cone with an unverified chart
-convention is refused rather than silently changing its dimensions.
+The original bytes and native shape snapshots are retained. For an older
+or external `.brep`, the reader compares the edges of trimmed and offset
+cones with their surface curves to distinguish axial lengths from slant
+lengths. If the geometry cannot settle the difference, reading that shape
+fails rather than silently changing its dimensions.
 
 What takes a new format number: a field added with a default under which
 old files keep meaning what they meant takes none (`#[serde(default)]`).
