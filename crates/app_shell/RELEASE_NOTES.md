@@ -4,6 +4,30 @@ Each release is a `## <version>` heading, its topics `### <topic>`, and one
 bullet per change. The start page's What's new shows these, the running
 version first.
 
+## 0.25.0
+
+### Documents
+- Older documents upgrade in memory when opened. The original file stays unchanged until you save. Choose Save As to keep it.
+- New documents remember which version of printCAD created them. Each save records the application and kernel versions separately from the writer of each generated shape.
+
+### Design
+- A fillet around the floor of a pocket can be wider than the rounds in its corners.
+- Setback corners of one radius keep their shape whichever order the faces come in. Each side of the corner has its own face. You may need to pick a face again when reopening an older design.
+- Cuts and intersections keep narrow parts of a face boundary in more cases, including on moved and mirrored parts.
+
+### Import and export
+- STEP assemblies can mix inches and millimetres without changing the size of their parts. STEP dimensions and tolerances use their stated units, and datum references follow their stated order.
+- IGES exports report names they can keep only in part, including names with accented letters.
+- 3MF exports are compressed.
+- When reading a saved shape, printCAD uses its edges to tell how a trimmed cone was measured. If the two readings disagree and the edges cannot settle it, the shape reports an error instead of changing size.
+
+### Measurement and repair
+- Volume and area measurements account for curved faces that cross a surface seam and bands bounded by circular rims.
+- Repair shape can restore a missing seam between two circular rims and keeps the solids beside loose faces.
+
+### Kernel
+- Built on ogeom 0.28.0.
+
 ## 0.24.0
 
 ### Sketcher
