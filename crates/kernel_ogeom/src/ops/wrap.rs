@@ -23,7 +23,7 @@ use ogeom::geom::{
 };
 use ogeom::math::{Direction, Point, Point2, Vector, Weighted};
 use ogeom::mesh::{Deflection, triangulate_face};
-use ogeom::topo::{EdgeRepr, Model, NodeData, Orientation, Shape};
+use ogeom::topo::{Model, NodeData, Orientation, Shape};
 
 use super::tol;
 use crate::convert::{array, point};
@@ -452,19 +452,5 @@ fn smooth_stretches(curve: Curve, range: (f64, f64)) -> Vec<(Curve, (f64, f64))>
 
 /// `edge`'s curve, placed, and the range of it the edge covers.
 fn curve_of(model: &Model, edge: &Shape) -> Result<(Curve, (f64, f64)), String> {
-    let Some(NodeData::Edge(data)) = model.node(edge).map(|n| n.data()) else {
-        return Err("a sketch edge holds no edge data".into());
-    };
-    let Some(EdgeRepr::Curve3d { curve, range, .. }) = data.curve3d() else {
-        return Err("a sketch edge has no curve".into());
-    };
-    let range = *range;
-    let placement = edge.transform(model.datums()).map_err(|e| e.to_string())?;
-    let curve = model
-        .geometry()
-        .curve(*curve)
-        .ok_or("a sketch edge's curve is missing")?
-        .transformed(&placement, tol())
-        .map_err(|e| e.to_string())?;
-    Ok((curve, range))
+    crate::queries::edge_curve(model, edge).map_err(|e| format!("a sketch edge: {e}"))
 }

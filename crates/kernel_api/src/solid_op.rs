@@ -981,6 +981,10 @@ pub enum SolidOp {
     PipeThrough {
         profile: LoftSection,
         path: PipePath,
+        /// Anchor the section on the placed occurrence of a picked edge.
+        /// A local anchor preserves the position of saved sweeps.
+        #[serde(default)]
+        placed_edge_start: bool,
         #[serde(default)]
         frame: PipeFrame,
         #[serde(default)]

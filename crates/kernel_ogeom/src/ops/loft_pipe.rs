@@ -8,7 +8,7 @@ use ogeom::offset::{
     LoftContact, PipeCorners, PipeLaw, make_loft, make_loft_skinned, make_loft_skinned_closed,
     make_loft_solid, make_loft_solid_with_contacts, make_pipe_sections, make_pipe_shell_with,
 };
-use ogeom::topo::{Model, NodeData, Shape};
+use ogeom::topo::{Model, Shape};
 
 use super::{fuse_all, tol};
 use crate::convert::{point, vector};
@@ -396,7 +396,15 @@ pub fn pipe_tool(
     for section in sections {
         faces.push(section_face(model, section)?);
     }
-    pipe_from(model, built, normal, spine_wire, frame, corner, faces)
+    pipe_from(
+        model,
+        built,
+        normal,
+        (&spine_wire, Anchor::Occurrence),
+        frame,
+        corner,
+        faces,
+    )
 }
 
 /// The wire of a sketch's path.
@@ -427,6 +435,7 @@ pub fn pipe_through_tool(
     base: Option<&Shape>,
     profile: &LoftSection,
     path: &PipePath,
+    placed_edge_start: bool,
     frame: &PipeFrame,
     corner: PipeCorner,
     sections: &[LoftSection],
@@ -492,7 +501,20 @@ pub fn pipe_through_tool(
             }
         });
     }
-    pipe_from(model, built, normal, spine_wire, frame, corner, faces)
+    let anchor = if placed_edge_start || matches!(path, PipePath::Profile(_)) {
+        Anchor::Occurrence
+    } else {
+        Anchor::Local
+    };
+    pipe_from(
+        model,
+        built,
+        normal,
+        (&spine_wire, anchor),
+        frame,
+        corner,
+        faces,
+    )
 }
 
 /// Edges joined end to end into one wire, in whatever order they come.
@@ -505,17 +527,23 @@ fn edge_wire(model: &mut Model, edges: &[Shape]) -> Result<Shape, String> {
         .map_err(|e| format!("the path's edges do not join end to end: {e}"))
 }
 
+enum Anchor {
+    Local,
+    Occurrence,
+}
+
 /// Sweep the built profile (whose plane's normal is `normal`) down
-/// `spine_wire`, as [`pipe_tool`] says.
+/// `spine`, as [`pipe_tool`] says.
 fn pipe_from(
     model: &mut Model,
     built: profile::BuiltProfile,
     normal: Direction,
-    spine_wire: Shape,
+    spine: (&Shape, Anchor),
     frame: &PipeFrame,
     corner: PipeCorner,
     section_faces: Vec<Shape>,
 ) -> Result<Shape, String> {
+    let (spine_wire, anchor) = spine;
     // The walls are named after the profile's segments.
     crate::naming::record_profile(&built);
     let guide = match frame {
@@ -552,7 +580,7 @@ fn pipe_from(
         PipeCorner::Round => PipeCorners::Round,
     };
 
-    let (start, tangent) = spine_start(model, &spine_wire)?;
+    let (start, tangent) = spine_start(model, spine_wire, anchor)?;
 
     // The sweep wants the profile sitting at the spine start, square to its
     // tangent. Sketches rarely oblige exactly: rotate the profile's normal
@@ -573,7 +601,7 @@ fn pipe_from(
         ];
         faces.extend(section_faces);
         let frenet = matches!(frame, PipeFrame::Frenet);
-        return make_pipe_sections(model, &faces, &spine_wire, frenet, SKIN_TOLERANCE, tol())
+        return make_pipe_sections(model, &faces, spine_wire, frenet, SKIN_TOLERANCE, tol())
             .map(traced)
             .map_err(|e| format!("pipe sweep failed: {e}"));
     }
@@ -585,7 +613,7 @@ fn pipe_from(
     make_pipe_shell_with(
         model,
         &placed,
-        &spine_wire,
+        spine_wire,
         &law,
         corners,
         SKIN_TOLERANCE,
@@ -596,56 +624,34 @@ fn pipe_from(
 }
 
 /// Start point and unit tangent of a wire's first edge.
-fn spine_start(model: &Model, wire: &Shape) -> Result<(Point, Vector), String> {
+fn spine_start(model: &Model, wire: &Shape, anchor: Anchor) -> Result<(Point, Vector), String> {
     let edges = model
         .children_of(wire)
         .map_err(|e| format!("pipe spine wire: {e}"))?;
-    let first = edges
-        .first()
+    let mut first = edges
+        .into_iter()
+        .next()
         .ok_or_else(|| "pipe spine wire has no edges".to_string())?;
-    let node = model
-        .node(first)
-        .ok_or_else(|| "pipe spine edge is not in the model".to_string())?;
-    let NodeData::Edge(data) = node.data() else {
-        return Err("pipe spine child is not an edge".into());
-    };
-    for repr in &data.representations {
-        if let ogeom::topo::EdgeRepr::Curve3d {
-            curve,
-            location,
-            range,
-        } = repr
-        {
-            let Some(geometry) = model.geometry().curve(*curve) else {
-                continue;
-            };
-            // The exact tangent: the sweep reads the profile's lean
-            // against it, and a chord's direction is off on a curve. A
-            // reversed edge starts at its range's end and runs back.
-            let reversed = first.orientation() == ogeom::topo::Orientation::Reversed;
-            let t0 = if reversed { range.1 } else { range.0 };
-            let p0 = geometry
-                .point_at(t0, tol())
-                .map_err(|e| format!("pipe spine start: {e}"))?;
-            let mut d1 = geometry
-                .d1_at(t0, tol())
-                .map_err(|e| format!("pipe spine tangent: {e}"))?;
-            if reversed {
-                d1 = -d1;
-            }
-            let placement = location
-                .composed(model.datums())
-                .map_err(|e| format!("pipe spine placement: {e}"))?;
-            let start = placement.apply(p0);
-            let toward = placement.apply(p0 + d1) - start;
-            let len = toward.magnitude();
-            if len <= 1e-12 {
-                return Err("pipe spine tangent is degenerate".into());
-            }
-            return Ok((start, toward * (1.0 / len)));
-        }
+    if matches!(anchor, Anchor::Local) {
+        first = first.located(ogeom::topo::Location::identity());
     }
-    Err("pipe spine edge carries no 3D curve".into())
+    let (geometry, range) =
+        crate::queries::edge_curve(model, &first).map_err(|e| format!("pipe spine: {e}"))?;
+    // The profile's lean needs the exact tangent in the direction of travel.
+    let reversed = first.orientation() == ogeom::topo::Orientation::Reversed;
+    let t0 = if reversed { range.1 } else { range.0 };
+    let start = geometry
+        .point_at(t0, tol())
+        .map_err(|e| format!("pipe spine start: {e}"))?;
+    let tangent = geometry
+        .d1_at(t0, tol())
+        .map_err(|e| format!("pipe spine tangent: {e}"))?;
+    let len = tangent.magnitude();
+    if len <= 1e-12 {
+        return Err("pipe spine tangent is degenerate".into());
+    }
+    let direction = if reversed { -tangent } else { tangent };
+    Ok((start, direction * (1.0 / len)))
 }
 
 /// Rotation about the profile centroid taking `normal` onto whichever of

@@ -163,12 +163,20 @@ pub(crate) fn build_tool_op(
         SolidOp::PipeThrough {
             profile,
             path,
+            placed_edge_start,
             frame,
             corner,
             sections,
             ..
         } => super::loft_pipe::pipe_through_tool(
-            model, base, profile, path, frame, *corner, sections,
+            model,
+            base,
+            profile,
+            path,
+            *placed_edge_start,
+            frame,
+            *corner,
+            sections,
         ),
         _ => Err("pattern references an op that produces no tool solid".into()),
     }
@@ -455,12 +463,14 @@ fn transformed_op(op: &SolidOp, m: &[[f64; 4]; 4]) -> SolidOp {
         SolidOp::PipeThrough {
             profile,
             path,
+            placed_edge_start,
             frame,
             corner,
             sections,
             op,
         } => SolidOp::PipeThrough {
             profile: map_section(m, profile),
+            placed_edge_start: *placed_edge_start,
             path: match path {
                 kernel_api::PipePath::Profile(p) => {
                     kernel_api::PipePath::Profile(map_profile(m, p))

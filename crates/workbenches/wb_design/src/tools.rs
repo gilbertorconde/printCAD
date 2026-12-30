@@ -353,6 +353,7 @@ impl DesignWorkbench {
                         path_borrowed: Vec::new(),
                         path_curves,
                         path_edges: Vec::new(),
+                        placed_edge_start: true,
                         profile_face,
                         refine: false,
                         boolean_tolerance: None,

@@ -6,10 +6,10 @@ use kernel_api::{FaceProbe, ProbeAnswer, ProbedCircle, ShapeProbe};
 use ogeom::algo::{
     PointDistance, extent_along, project_on_curve, project_on_surface, volume_properties,
 };
-use ogeom::geom::{Curve, Curve3d as _, Surface as _, SurfaceGeometry, Transformable as _};
+use ogeom::geom::{Curve, Curve3d as _, Surface as _, SurfaceGeometry};
 use ogeom::math::{Axis, Point, Vector};
 use ogeom::mesh::Deflection;
-use ogeom::topo::{EdgeRepr, Model, NodeData, Orientation, Shape, ShapeType, explore_unique};
+use ogeom::topo::{Model, NodeData, Orientation, Shape, ShapeType, explore_unique};
 
 use crate::convert::{array, point, vector};
 use crate::tess;
@@ -664,20 +664,7 @@ fn describe_edge(
     along: Option<f64>,
 ) -> Result<ProbeAnswer, String> {
     let tol = tess::tolerances();
-    let Some(NodeData::Edge(data)) = model.node(edge).map(|n| n.data()) else {
-        return Err("the edge holds no edge data".into());
-    };
-    let Some(EdgeRepr::Curve3d { curve, range, .. }) = data.curve3d() else {
-        return Err("the edge has no curve".into());
-    };
-    let range = *range;
-    let placement = edge.transform(model.datums()).map_err(|e| e.to_string())?;
-    let curve: Curve = model
-        .geometry()
-        .curve(*curve)
-        .ok_or("the edge's curve is missing")?
-        .transformed(&placement, tol)
-        .map_err(|e| e.to_string())?;
+    let (curve, range) = crate::queries::edge_curve(model, edge).map_err(|e| e.to_string())?;
     let trimmed = ogeom::geom::TrimmedCurve::new(curve.clone(), range.0, range.1, tol)
         .map_err(|e| format!("trimming the edge's curve failed: {e}"))?;
     let foot = project_on_curve(
@@ -733,6 +720,60 @@ fn describe_edge(
         circle,
         along,
     })
+}
+
+#[test]
+fn edge_probes_samples_and_path_stations_agree_on_a_placed_trim() {
+    use ogeom::geom::LineCurve;
+    use ogeom::math::{Direction, Transform};
+    use ogeom::topo::{EdgeData, EdgeRepr, Location};
+    let tol = tess::tolerances();
+    let mut model = Model::with_tolerances(tol);
+    let line = LineCurve::segment(Point::ORIGIN, Point::new(10., 0., 0.), tol).unwrap();
+    let mut data = EdgeData::new();
+    data.representations.push(EdgeRepr::Curve3d {
+        curve: model.geometry_mut().add_curve(Curve::Line(line)),
+        location: Location::of(model.add_datum(Transform::translation(Vector::new(1., 3., 0.)))),
+        range: (2., 6.),
+    });
+    let inner = model.add_edge(data, &[]).unwrap();
+    let turn = Transform::rotation(
+        Axis::new(Point::ORIGIN, Direction::Z),
+        std::f64::consts::FRAC_PI_2,
+    );
+    let placement = turn * Transform::scaling(Point::ORIGIN, 2., tol).unwrap();
+    let edge = inner.located(Location::of(model.add_datum(placement)));
+    // (x,0,0) translates to (x+1,3,0), then scales and turns to (-6,2x+2,0).
+    let close =
+        |p: [f64; 3], q: [f64; 3]| assert!(point(p).distance(point(q)) < 1e-8, "{p:?} != {q:?}");
+    for (edge, reversed) in [(&edge, false), (&edge.reversed(), true)] {
+        let ProbeAnswer::Edge {
+            start,
+            end,
+            direction,
+            along: Some((quarter, tangent)),
+            ..
+        } = describe_edge(&model, edge, [-6., 10., 0.], Some(0.25)).unwrap()
+        else {
+            panic!()
+        };
+        let sign = if reversed { -1. } else { 1. };
+        close(start, [-6., 10. - 4. * sign, 0.]);
+        close(end, [-6., 10. + 4. * sign, 0.]);
+        close(quarter, [-6., 10. - 2. * sign, 0.]);
+        close(direction, [0., sign, 0.]);
+        close(tangent, [0., sign, 0.]);
+        let stations = [0., 0.25, 1.];
+        let samples = crate::queries::edge_samples(&model, edge, &stations).unwrap();
+        let path = crate::queries::edge_frames_of(&model, edge, &stations).unwrap();
+        assert!((path.length - 8.).abs() < 1e-8);
+        assert!((tess::edge_curve(&model, edge, tol).length - 8.).abs() < 1e-6);
+        for (i, y) in [6., 8., 14.].into_iter().enumerate() {
+            close(array(samples[i]), [-6., y, 0.]);
+            close(path.frames[i].point, [-6., y, 0.]);
+            close(path.frames[i].tangent, [0., 1., 0.]);
+        }
+    }
 }
 
 fn mass(model: &mut Model, root: &Shape) -> Result<ProbeAnswer, String> {

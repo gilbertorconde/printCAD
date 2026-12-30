@@ -481,7 +481,7 @@ impl KernelQueries for OgeomQueries {
         stations: &[f64],
     ) -> KernelResult<PathFrames> {
         let curves = crate::profile::wire_curves(plane, wire).map_err(other)?;
-        frames_along(&curves, None, stations)
+        frames_along(&curves, stations)
     }
 
     fn pattern_transforms(
@@ -971,23 +971,12 @@ pub(crate) fn edge_samples(
     fractions: &[f64],
 ) -> KernelResult<Vec<Point>> {
     let tol = tess::tolerances();
-    let Some(NodeData::Edge(data)) = model.node(edge).map(|n| n.data()) else {
-        return Err(other("not an edge"));
-    };
-    let Some(EdgeRepr::Curve3d { curve, range, .. }) = data.curve3d() else {
-        return Err(other("an edge has no curve"));
-    };
-    let geometry = model
-        .geometry()
-        .curve(*curve)
-        .ok_or_else(|| other("an edge's curve is missing"))?;
-    let placement = edge.transform(model.datums()).map_err(other)?;
+    let (geometry, range) = edge_curve(model, edge)?;
     fractions
         .iter()
         .map(|f| {
             let t = range.0 + (range.1 - range.0) * f;
-            let p = geometry.point_at(t, tol).map_err(other)?;
-            Ok(placement.apply(p))
+            geometry.point_at(t, tol).map_err(other)
         })
         .collect()
 }
@@ -1079,36 +1068,23 @@ pub(crate) fn edge_frames_of(
     edge: &Shape,
     stations: &[f64],
 ) -> KernelResult<PathFrames> {
-    let (curve, placement) = edge_curve(model, edge)?;
-    frames_along(&[curve], Some(&placement), stations)
+    frames_along(&[edge_curve(model, edge)?], stations)
 }
 
-/// `edge`'s curve over the range it covers, and where the edge places it.
+/// The edge's placed curve and its corresponding parameter range.
 pub(crate) fn edge_curve(
     model: &Model,
     edge: &Shape,
-) -> KernelResult<(crate::profile::SegmentCurve, ogeom::math::Transform)> {
-    let Some(NodeData::Edge(data)) = model.node(edge).map(|n| n.data()) else {
-        return Err(other("the shape holds no edge there"));
-    };
-    let Some(EdgeRepr::Curve3d { curve, range, .. }) = data.curve3d() else {
-        return Err(other("the edge has no curve"));
-    };
-    let geometry = model
-        .geometry()
-        .curve(*curve)
-        .ok_or_else(|| other("the edge's curve is missing"))?
-        .clone();
-    let placement = edge.transform(model.datums()).map_err(other)?;
-    Ok(((geometry, *range), placement))
+) -> KernelResult<crate::profile::SegmentCurve> {
+    ogeom::algo::placed_edge_curve(model, edge, tess::tolerances())
+        .map_err(other)?
+        .ok_or_else(|| other("the edge has no curve"))
 }
 
 /// Frames at `stations` (fractions of the whole length) along `curves`
-/// walked one after another, each over its range from its start, moved by
-/// `placement` when there is one.
+/// walked one after another, each over its range from its start.
 pub(crate) fn frames_along(
     curves: &[crate::profile::SegmentCurve],
-    placement: Option<&ogeom::math::Transform>,
     stations: &[f64],
 ) -> KernelResult<PathFrames> {
     use ogeom::algo::{curve_length, parameter_at_length};
@@ -1122,9 +1098,7 @@ pub(crate) fn frames_along(
     if curves.is_empty() || length <= tol.confusion() {
         return Err(other("the path has no length"));
     }
-    let place = |p: Point| placement.map_or(p, |t| t.apply(p));
-    let turn = |v: Vector| placement.map_or(v, |t| t.apply_vector(v));
-    let ends = |i: usize, u: f64| curves[i].0.point_at(u, tol).map(place).map_err(other);
+    let ends = |i: usize, u: f64| curves[i].0.point_at(u, tol).map_err(other);
     let start = ends(0, curves[0].1.0)?;
     let last = curves.len() - 1;
     let end = ends(last, curves[last].1.1)?;
@@ -1145,8 +1119,8 @@ pub(crate) fn frames_along(
         let (curve, range) = &curves[index];
         let target = target.clamp(0.0, lengths[index]);
         let u = parameter_at_length(curve, *range, target, tol).map_err(other)?;
-        let point = place(curve.point_at(u, tol).map_err(other)?);
-        let d = turn(curve.d1_at(u, tol).map_err(other)?);
+        let point = curve.point_at(u, tol).map_err(other)?;
+        let d = curve.d1_at(u, tol).map_err(other)?;
         let speed = d.magnitude();
         if speed <= 1e-12 {
             return Err(other(format!(

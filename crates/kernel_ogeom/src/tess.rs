@@ -598,37 +598,18 @@ fn edge_curves(model: &Model, edges: &[Shape], tol: Tolerances) -> Vec<kernel_ap
 /// edge with no curve (a pole) is another curve of no length.
 pub(crate) fn edge_curve(model: &Model, edge: &Shape, tol: Tolerances) -> kernel_api::EdgeCurve {
     use kernel_api::{EdgeCurve, EdgeKind};
-    use ogeom::geom::{Curve, Transformable as _};
-    use ogeom::topo::EdgeRepr;
+    use ogeom::geom::Curve;
     let Some(NodeData::Edge(data)) = model.node(edge).map(|n| n.data()) else {
         return EdgeCurve::default();
     };
     if data.degenerate {
         return EdgeCurve::default();
     }
-    let Some(EdgeRepr::Curve3d {
-        curve,
-        location,
-        range,
-    }) = data.curve3d()
-    else {
-        return EdgeCurve::default();
-    };
-    let placed = (|| {
-        let geometry = model.geometry().curve(*curve)?;
-        let local = location.composed(model.datums()).ok()?;
-        let placement = edge.transform(model.datums()).ok()?;
-        geometry
-            .transformed(&local, tol)
-            .ok()?
-            .transformed(&placement, tol)
-            .ok()
-    })();
-    let Some(curve) = placed else {
+    let Ok(Some((curve, range))) = ogeom::algo::placed_edge_curve(model, edge, tol) else {
         return EdgeCurve::default();
     };
     let f = |p: Point| [p.x as f32, p.y as f32, p.z as f32];
-    let integrated = || ogeom::algo::curve_length(&curve, *range, tol).unwrap_or(f64::NAN);
+    let integrated = || ogeom::algo::curve_length(&curve, range, tol).unwrap_or(f64::NAN);
     // A trim runs on its basis's parameter, so its basis says what it is.
     let mut basis = &curve;
     while let Curve::Trimmed(trim) = basis {

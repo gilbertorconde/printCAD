@@ -359,7 +359,9 @@ faces of the solid clicked in the view are what a sweep takes:
 - A **pipe** sweeps the picked face along the body's latest sketch, or
   along the curves picked on a sketch. Its task's **Use selected face**
   takes another face, and **Use selected edges** runs it along edges of the
-  solid instead.
+  solid instead. New pipes start at the picked edge's position in the
+  solid. Pipes saved with a local start keep it when rebuilt; recreate
+  one to use the placed edge instead.
 - A **revolution**, **groove** or **helix** turns the picked face about an
   edge of the solid picked with it (Ctrl+click), or a datum line selected
   in the tree. Its axis list offers only those, the body's axes and
@@ -649,7 +651,8 @@ them a distance apart along it; the original stands for the path's start,
 or its end with From the path's end, and each copy moves from there to its
 place, turned as the path turns with Turn with the path. An edge is found
 again on the solid as it stands where the pattern does in the history, so
-the copies follow the edge when the features before it change. **Multi
+the copies follow the edge when the features before it change. Spacing
+uses the edge's length at its placed scale. **Multi
 transform** chains steps of every kind, a path among them, each applied to
 every occurrence before it. **Fill pattern** covers a region with copies
 in a **Grid** (a spacing along the rows and one between them) or a

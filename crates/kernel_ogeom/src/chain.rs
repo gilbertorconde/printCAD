@@ -1054,6 +1054,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
             SolidOp::PipeThrough {
                 profile,
                 path,
+                placed_edge_start,
                 frame,
                 corner,
                 sections,
@@ -1065,6 +1066,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                     base.as_ref(),
                     profile,
                     path,
+                    *placed_edge_start,
                     frame,
                     *corner,
                     sections,

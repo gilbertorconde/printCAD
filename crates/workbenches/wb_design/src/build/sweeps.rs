@@ -791,6 +791,7 @@ pub(super) fn plan_sweep(
             subtractive,
             profile_face,
             path_edges,
+            placed_edge_start,
             path_borrowed,
             path_curves,
         } => {
@@ -860,6 +861,7 @@ pub(super) fn plan_sweep(
                 plan.ops.push(SolidOp::PipeThrough {
                     profile: section,
                     path,
+                    placed_edge_start: *placed_edge_start,
                     frame,
                     corner,
                     sections: through,
