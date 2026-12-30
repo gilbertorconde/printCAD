@@ -539,6 +539,11 @@ pub enum DesignFeature {
         /// Edges of the solid, picked, as the path in place of `spine`.
         #[serde(default)]
         path_edges: Vec<EdgePick>,
+        /// Place the profile at the edge occurrence, rather than at the
+        /// curve in its local frame. Kept per pipe for saved geometry.
+        #[serde(default)]
+        #[walk(setting)]
+        placed_edge_start: bool,
         /// Edges another body lends, as the path in place of `spine`.
         #[serde(default)]
         path_borrowed: Vec<BorrowedRef>,
@@ -1646,6 +1651,7 @@ mod tests {
             let DesignFeature::Pipe {
                 orientation: read,
                 corner,
+                placed_edge_start,
                 sections,
                 ..
             } = &feature
@@ -1654,6 +1660,7 @@ mod tests {
             };
             assert_eq!(*read, orientation);
             assert_eq!(*corner, PipeCorner::Transformed);
+            assert!(!placed_edge_start);
             assert!(sections.is_empty());
             // Written again, it carries the orientation and reads back.
             let again = DesignFeature::from_json(&feature.to_json()).unwrap();
@@ -1668,6 +1675,7 @@ mod tests {
             path_borrowed: Vec::new(),
             path_curves: Vec::new(),
             path_edges: Vec::new(),
+            placed_edge_start: true,
             profile_face: None,
             refine: false,
             boolean_tolerance: None,
@@ -1701,6 +1709,7 @@ mod tests {
             path_borrowed: Vec::new(),
             path_curves: Vec::new(),
             path_edges: Vec::new(),
+            placed_edge_start: true,
             profile_face: None,
             refine: false,
             boolean_tolerance: None,

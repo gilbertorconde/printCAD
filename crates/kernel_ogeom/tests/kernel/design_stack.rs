@@ -2772,6 +2772,7 @@ fn pipe_of(
         path_borrowed: Vec::new(),
         path_curves: Vec::new(),
         path_edges: Vec::new(),
+        placed_edge_start: true,
         profile_face: None,
         refine: false,
         boolean_tolerance: None,
@@ -3789,12 +3790,10 @@ fn a_loft_through_sections_closes_to_a_point() {
     assert!((max[2] - 10.0).abs() < 1e-3);
 }
 
-/// A tube swept along the block's front bottom edge: three quarters of it
-/// stand outside the block.
+/// Three quarters of the tube stand outside the block, on the side picked.
 #[test]
 fn a_pipe_runs_along_an_edge_of_the_solid() {
     let (mut doc, body, sketch) = setup(10.0, 20.0);
-    doc.add_in(body, "Pad", pad(sketch, 5.0));
     let ring = doc.add_in(
         body,
         "ring",
@@ -3805,31 +3804,37 @@ fn a_pipe_runs_along_an_edge_of_the_solid() {
         "spare",
         rect_at(SketchPlane::xy(), 0.0, 0.0, 1.0, 1.0),
     );
-    let pipe = edited(
-        pipe_of(
-            ring,
-            spare,
-            wb_design::PipeOrientation::Standard,
-            wb_design::PipeCorner::Transformed,
-            Vec::new(),
-        ),
-        |f| {
-            if let DesignFeature::Pipe { path_edges, .. } = f {
-                *path_edges = vec![wb_design::EdgePick {
-                    faces: [0, 0],
-                    point: [5.0, 0.0, 0.0],
-                    direction: [1.0, 0.0, 0.0],
-                }];
-            }
-        },
-    );
-    doc.add_in(body, "Pipe", pipe);
-    let (volume, ..) = built_body(&doc, body).unwrap();
-    let expected = 1000.0 + 0.75 * std::f64::consts::PI * 10.0;
-    assert!(
-        (volume - expected).abs() < 1e-2 * expected,
-        "{volume} vs {expected}"
-    );
+    for (height, z, low, high) in [(5., 0., -1., 5.), (10., 10., 0., 11.)] {
+        let mut doc = doc.clone();
+        doc.add_in(body, "Pad", pad(sketch, height));
+        let pipe = edited(
+            pipe_of(
+                ring,
+                spare,
+                wb_design::PipeOrientation::Standard,
+                wb_design::PipeCorner::Transformed,
+                Vec::new(),
+            ),
+            |f| {
+                if let DesignFeature::Pipe { path_edges, .. } = f {
+                    *path_edges = vec![wb_design::EdgePick {
+                        faces: [0, 0],
+                        point: [5.0, 0.0, z],
+                        direction: [1.0, 0.0, 0.0],
+                    }];
+                }
+            },
+        );
+        doc.add_in(body, "Pipe", pipe);
+        let (volume, min, max) = built_body(&doc, body).unwrap();
+        assert!((min[2] - low).abs() < 0.01, "{min:?}");
+        assert!((max[2] - high).abs() < 0.01, "{max:?}");
+        let expected = 200.0 * f64::from(height) + 0.75 * std::f64::consts::PI * 10.0;
+        assert!(
+            (volume - expected).abs() < 1e-2 * expected,
+            "{volume} vs {expected}"
+        );
+    }
 }
 
 /// A face picked on the solid, `point` with its outward `normal`, its

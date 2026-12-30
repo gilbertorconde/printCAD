@@ -140,40 +140,36 @@ fn along(
     solid: Option<&Shape>,
     layout: &PathLayout,
 ) -> Result<Vec<Mat4>, String> {
-    let (curves, placement, shape): (Vec<SegmentCurve>, Option<ogeom::math::Transform>, Shape) =
-        match &layout.path {
-            PatternPath::Wire { plane, wire } => {
-                let shape = crate::profile::build_wire_edges(model, plane, wire, false)
-                    .map_err(|e| format!("the pattern's path: {e}"))?
-                    .wire;
-                (crate::profile::wire_curves(plane, wire)?, None, shape)
-            }
-            PatternPath::Edge(probe) => {
-                let solid = solid.ok_or("a pattern along an edge needs a solid to find it on")?;
-                let edge = crate::probe::edge_near(
-                    model,
-                    solid,
-                    crate::convert::point(probe.point),
-                    probe.direction,
-                    probe.faces,
-                    // A path edge is found again at every rebuild, however far an edit moves it.
-                    crate::probe::Reach::Any,
-                )
-                .map_err(|e| format!("the pattern's path: {e}"))?;
-                let (curve, placement) =
-                    crate::queries::edge_curve(model, &edge).map_err(|e| e.to_string())?;
-                // Walked as its curve runs, as the stations are.
-                let edge = if edge.orientation() == ogeom::topo::Orientation::Reversed {
-                    edge.reversed()
-                } else {
-                    edge
-                };
-                (vec![curve], Some(placement), edge)
-            }
-        };
-    let frames = |at: &[f64]| {
-        crate::queries::frames_along(&curves, placement.as_ref(), at).map_err(|e| e.to_string())
+    let (curves, shape): (Vec<SegmentCurve>, Shape) = match &layout.path {
+        PatternPath::Wire { plane, wire } => {
+            let shape = crate::profile::build_wire_edges(model, plane, wire, false)
+                .map_err(|e| format!("the pattern's path: {e}"))?
+                .wire;
+            (crate::profile::wire_curves(plane, wire)?, shape)
+        }
+        PatternPath::Edge(probe) => {
+            let solid = solid.ok_or("a pattern along an edge needs a solid to find it on")?;
+            let edge = crate::probe::edge_near(
+                model,
+                solid,
+                crate::convert::point(probe.point),
+                probe.direction,
+                probe.faces,
+                // A path edge is found again at every rebuild, however far an edit moves it.
+                crate::probe::Reach::Any,
+            )
+            .map_err(|e| format!("the pattern's path: {e}"))?;
+            let curve = crate::queries::edge_curve(model, &edge).map_err(|e| e.to_string())?;
+            // Walked as its curve runs, as the stations are.
+            let edge = if edge.orientation() == ogeom::topo::Orientation::Reversed {
+                edge.reversed()
+            } else {
+                edge
+            };
+            (vec![curve], edge)
+        }
     };
+    let frames = |at: &[f64]| crate::queries::frames_along(&curves, at).map_err(|e| e.to_string());
     let whole = frames(&[])?;
     let walked = stations(whole.length, whole.closed, layout.count, layout.spacing)?;
     let on_path: Vec<f64> = walked

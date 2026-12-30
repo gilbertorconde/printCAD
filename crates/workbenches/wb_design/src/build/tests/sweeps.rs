@@ -442,6 +442,7 @@ fn a_pipe_hands_its_orientation_corners_and_sections_to_the_kernel() {
         path_borrowed: Vec::new(),
         path_curves: Vec::new(),
         path_edges: Vec::new(),
+        placed_edge_start: true,
         profile_face: None,
         refine: false,
         boolean_tolerance: None,

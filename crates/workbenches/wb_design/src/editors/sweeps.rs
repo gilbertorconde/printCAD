@@ -261,6 +261,7 @@ pub(super) fn sweep_editor(
             subtractive,
             profile_face,
             path_edges,
+            placed_edge_start: _,
             path_borrowed,
             path_curves,
         } => {

@@ -827,6 +827,7 @@ mod tests {
             .run("design.pipe", json!({"sketch": profile, "spine": path}))
             .unwrap();
         assert_eq!(s.fields(&made)["Pipe"]["spine"], json!(path));
+        assert_eq!(s.fields(&made)["Pipe"]["placed_edge_start"], true);
     }
 
     /// A shape the primitive tools do not offer is refused, naming the

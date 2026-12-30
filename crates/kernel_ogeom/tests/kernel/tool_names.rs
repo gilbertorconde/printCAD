@@ -654,6 +654,7 @@ fn from_faces_and_points() -> Vec<(&'static str, Vec<SolidOp>)> {
             "pipe of the block's top",
             on_block(SolidOp::PipeThrough {
                 profile: LoftSection::Face(block_top()),
+                placed_edge_start: false,
                 path: PipePath::Profile(path(&[[0.0, 10.0], [0.0, 30.0]])),
                 frame: PipeFrame::RotationMinimizing,
                 corner: PipeCorner::Transformed,
@@ -885,6 +886,7 @@ fn pipe_along_edges() -> Vec<SolidOp> {
     };
     on_block(SolidOp::PipeThrough {
         profile: LoftSection::Profile(profile(vec![rect(-2.0, -2.0, 4.0, 4.0)])),
+        placed_edge_start: false,
         path: PipePath::Edges(vec![
             edge([0.0, -15.0, 10.0], [1.0, 0.0, 0.0]),
             edge([20.0, 0.0, 10.0], [0.0, 1.0, 0.0]),
@@ -1726,6 +1728,7 @@ fn a_tool_sweeping_a_face_names_its_walls_after_the_faces_round_it() {
     let piped = |height: f64| {
         move |face| SolidOp::PipeThrough {
             profile: LoftSection::Face(face),
+            placed_edge_start: false,
             path: PipePath::Profile(path(&[[0.0, height], [10.0, height + 20.0]])),
             frame: PipeFrame::RotationMinimizing,
             corner: PipeCorner::Transformed,
