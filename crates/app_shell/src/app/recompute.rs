@@ -269,6 +269,8 @@ impl PrintCadApp {
     pub(crate) fn solid_detail(&self) -> TessellationSettings {
         TessellationSettings {
             angular_tolerance_deg: self.user_settings.rendering.curve_step_deg.clamp(2.0, 45.0),
+            min_edge: self.user_settings.rendering.min_edge,
+            max_edge: self.user_settings.rendering.max_edge,
             ..TessellationSettings::default()
         }
     }
@@ -1195,6 +1197,8 @@ mod tests {
     fn coarse_settings_are_coarser_and_otherwise_the_same() {
         let fine = TessellationSettings {
             angular_tolerance_deg: 10.0,
+            min_edge: Some(0.05),
+            max_edge: Some(1.0),
             ..TessellationSettings::default()
         };
         let rough = coarse(fine.clone());
@@ -1202,6 +1206,10 @@ mod tests {
         assert!(rough.mesh_deviation > fine.mesh_deviation);
         assert!(rough.chord_tolerance > fine.chord_tolerance);
         assert_eq!(rough.weld_cross_face, fine.weld_cross_face);
+        assert_eq!(
+            (rough.min_edge, rough.max_edge),
+            (fine.min_edge, fine.max_edge)
+        );
         assert!(coarse(TessellationSettings::default()).angular_tolerance_deg <= 45.0);
     }
 

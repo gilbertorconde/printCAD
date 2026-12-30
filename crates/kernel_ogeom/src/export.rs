@@ -529,6 +529,9 @@ fn export_mesh(
     format: ExportFormat,
     detail: &TessellationSettings,
 ) -> KernelResult<Exported> {
+    detail
+        .validate_edge_limits()
+        .map_err(|e| KernelError::InvalidInput(e.into()))?;
     progress::context(match format {
         ExportFormat::Stl => "Writing STL",
         _ => "Writing 3MF",
@@ -541,16 +544,31 @@ fn export_mesh(
         if let Some(blob) = body
             .brep
             .filter(|_| body.finish.is_none() && body.scale.is_none())
-            && let Ok((tri, faces)) = solid_triangles(body, blob, detail, faces_wanted)
         {
-            if !tri.triangles.is_empty() {
-                let colours = body.colors.as_ref().map(|c| colours_of(c, &faces));
-                meshes.push((body.name.clone(), tri, colours, material_of(body)));
+            match solid_triangles(body, blob, detail, faces_wanted) {
+                Ok((tri, faces)) => {
+                    if !tri.triangles.is_empty() {
+                        let colours = body.colors.as_ref().map(|c| colours_of(c, &faces));
+                        meshes.push((body.name.clone(), tri, colours, material_of(body)));
+                    }
+                    continue;
+                }
+                Err(e) if detail.has_edge_limits() => return Err(e),
+                // Unsized exports can still draw the faces separately.
+                Err(_) => {}
             }
-            continue;
         }
         let mesh = match body.brep {
             Some(blob) => {
+                let mut scaled;
+                let detail = if let (Some(scale), Some(max)) = (body.scale, detail.max_edge) {
+                    scaled = detail.clone();
+                    let stretch = scale.into_iter().map(f64::abs).fold(1.0, f64::max);
+                    scaled.max_edge = Some((f64::from(max) / stretch) as f32);
+                    &scaled
+                } else {
+                    detail
+                };
                 let mesh = match body.rounds.filter(|r| r.iter().any(|d| *d != 0.0)) {
                     Some([hole, boss]) => {
                         let (mut model, root) = tess::read_blob(blob)?;
@@ -582,6 +600,9 @@ fn export_mesh(
         }
         if !mesh.indices.is_empty() {
             let (tri, faces) = welded(&mesh)?;
+            if body.brep.is_some() && detail.has_edge_limits() {
+                check_sized_export(&tri, detail, &body.name)?;
+            }
             let colours = body.colors.as_ref().map(|c| colours_of(c, &faces));
             meshes.push((body.name.clone(), tri, colours, material_of(body)));
         }
@@ -677,11 +698,35 @@ fn solid_triangles(
             .shape;
     }
     let tol = tess::tolerances();
-    let deflection = tess::deflection_for(&model, &shape, detail);
+    let deflection = tess::deflection_for(&model, &shape, detail)?;
     let welded = ogeom::mesh::triangulate_with_faces(&model, &shape, deflection, None, tol)
         .map_err(|e| fail(&e))?;
+    if detail.has_edge_limits() {
+        check_sized_export(&welded.mesh, detail, &body.name)?;
+    }
     let faces = faces_wanted.then_some(welded.triangle_faces);
     Ok((welded.mesh, faces))
+}
+
+fn check_sized_export(
+    mesh: &Triangulation,
+    detail: &TessellationSettings,
+    name: &str,
+) -> KernelResult<()> {
+    if !mesh.deflection_met {
+        return Err(KernelError::Other(anyhow::anyhow!(
+            "{name}: edge limits prevented meeting the chord or angular tolerance"
+        )));
+    }
+    if !mesh.is_closed() {
+        return Err(KernelError::Other(anyhow::anyhow!(
+            "{name}: the mesh is not closed at the requested edge lengths"
+        )));
+    }
+    if let Some(max) = detail.max_edge {
+        tess::check_lengths(&mesh.triangles, |i| mesh.positions[i], f64::from(max))?;
+    }
+    Ok(())
 }
 
 /// Move a mesh's points and normals by a rigid row-major matrix.
@@ -1020,6 +1065,58 @@ mod tests {
             }
         }
         assert!(uses.values().all(|n| *n == 2), "open: {uses:?}");
+    }
+
+    #[test]
+    fn edge_limits_survive_placement_and_welding_or_refuse_the_export() {
+        use super::*;
+        use ogeom::math::Frame;
+        let tol = tess::tolerances();
+        let mut model = Model::with_tolerances(tol);
+        let detail = TessellationSettings {
+            max_edge: Some(1.2),
+            ..Default::default()
+        };
+        let mesh = TriMesh::default();
+        for solid in [
+            ogeom::algo::make_box(&mut model, Frame::WORLD, (5.0, 4.0, 3.0), tol)
+                .unwrap()
+                .shape,
+            ogeom::algo::make_cylinder(&mut model, Frame::WORLD, 2.0, 5.0, tol)
+                .unwrap()
+                .shape,
+        ] {
+            let blob = tess::write_blob(&model, &solid).unwrap();
+            let body = ExportBody {
+                name: "placed".into(),
+                brep: Some(&blob),
+                mesh: &mesh,
+                transform: Some([
+                    [0., -1., 0., 40.],
+                    [1., 0., 0., 0.],
+                    [0., 0., 1., 0.],
+                    [0., 0., 0., 1.],
+                ]),
+                finish: None,
+                scale: None,
+                rounds: None,
+                colors: None,
+            };
+            let (tri, _) = solid_triangles(&body, &blob, &detail, false).unwrap();
+            assert!(tri.is_closed() && tri.volume() > 0.0);
+            assert!(tri.positions.iter().all(|p| p.x > 35.0));
+            for t in &tri.triangles {
+                let [a, b, c] = t.map(|i| tri.positions[i as usize]);
+                for v in [a - b, b - c, c - a] {
+                    assert!(v.magnitude() <= 1.200001);
+                }
+            }
+            let impossible = TessellationSettings {
+                max_edge: Some(0.00001),
+                ..Default::default()
+            };
+            assert!(export(&[body], ExportFormat::Stl, &impossible).is_err());
+        }
     }
 
     /// A placed box meshed for a file: closed, its volume the box's, where

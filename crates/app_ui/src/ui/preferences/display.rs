@@ -233,6 +233,10 @@ pub(super) fn display_page(
                 )
                 .hint("The turn between two drawn facets of a curved face; smaller is rounder"),
             );
+            gpu_rows.extend(crate::ui::edge_limits::rows(
+                &mut draft.rendering.min_edge,
+                &mut draft.rendering.max_edge,
+            ));
             pref_group(ui, "Rendering", gpu_rows, filter);
             pref_group(
                 ui,

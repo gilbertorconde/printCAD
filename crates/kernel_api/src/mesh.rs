@@ -36,6 +36,13 @@ pub struct TessellationSettings {
     /// Absolute chord height in model units when using [`LinearDeflectionMode::AbsoluteMm`].
     pub chord_tolerance: f32,
     pub angular_tolerance_deg: f32,
+    /// Stop refinement before a split makes a shorter child, in mm.
+    /// Existing trim edges can be shorter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_edge: Option<f32>,
+    /// Greatest triangle edge length after placement and welding, in mm.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_edge: Option<f32>,
     /// When true, the kernel collapses vertices that share a position across
     /// multiple faces *and* whose face normals are within
     /// [`Self::weld_angle_threshold_deg`] of each other. This typically
@@ -60,6 +67,26 @@ pub struct TessellationSettings {
     /// boundaries). Skipping saves CPU on huge imports when outlines are not needed.
     #[serde(default = "default_generate_boundary_edges")]
     pub generate_boundary_edges: bool,
+}
+
+impl TessellationSettings {
+    pub fn has_edge_limits(&self) -> bool {
+        self.min_edge.is_some() || self.max_edge.is_some()
+    }
+
+    pub fn validate_edge_limits(&self) -> Result<(), &'static str> {
+        for edge in [self.min_edge, self.max_edge].into_iter().flatten() {
+            if !edge.is_finite() || edge <= 0.0 {
+                return Err("mesh edge lengths must be finite and positive");
+            }
+        }
+        if let (Some(min), Some(max)) = (self.min_edge, self.max_edge)
+            && min > max
+        {
+            return Err("minimum mesh edge length exceeds the maximum");
+        }
+        Ok(())
+    }
 }
 
 fn default_weld_cross_face() -> bool {
@@ -89,6 +116,8 @@ impl Default for TessellationSettings {
             mesh_deviation: default_mesh_deviation(),
             chord_tolerance: 0.1,
             angular_tolerance_deg: 28.65,
+            min_edge: None,
+            max_edge: None,
             weld_cross_face: default_weld_cross_face(),
             weld_angle_threshold_deg: default_weld_angle_threshold_deg(),
             persist_brep_snapshot: default_persist_brep_snapshot(),

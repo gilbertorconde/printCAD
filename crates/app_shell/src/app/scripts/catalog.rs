@@ -925,6 +925,16 @@ pub(crate) fn export_options(spec: CommandSpec) -> CommandSpec {
         "The mesh formats' largest turn between facets, degrees (5)",
     )
     .optional(
+        "min_edge",
+        ParamKind::Number,
+        "Stop mesh refinement before a split would make a shorter edge, mm",
+    )
+    .optional(
+        "max_edge",
+        ParamKind::Number,
+        "Maximum mesh edge length on exact bodies, mm",
+    )
+    .optional(
         "textures",
         ParamKind::Bool,
         "Whether the mesh formats press the bodies' surface textures in (true)",
