@@ -22,7 +22,7 @@ struct ToolSnapshot {
     op: SolidOp,
     subtractive: bool,
     /// The tool itself, for an op a pattern cannot re-run elsewhere:
-    /// one that reads a face of the solid it was built on.
+    /// one that reads a face of its base or carries a handed twist.
     solid: Option<Shape>,
 }
 
@@ -1067,6 +1067,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 frame,
                 corner,
                 sections,
+                twist,
                 certification,
                 op,
             } => {
@@ -1079,6 +1080,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                     frame,
                     *corner,
                     sections,
+                    twist,
                     *certification,
                 )
                 .map_err(&err)?;
@@ -1094,11 +1096,14 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                     &built,
                     naming::Walls::Along,
                 ));
-                let solid = matches!(
-                    frame,
-                    kernel_api::PipeFrame::SurfaceNormal { .. }
-                        | kernel_api::PipeFrame::FaceNormal { .. }
-                )
+                // Moving the built tool preserves its signed twist under
+                // reflections without rebuilding the selected frame.
+                let solid = (!twist.is_zero()
+                    || matches!(
+                        frame,
+                        kernel_api::PipeFrame::SurfaceNormal { .. }
+                            | kernel_api::PipeFrame::FaceNormal { .. }
+                    ))
                 .then(|| tool.clone());
                 tool_snapshot = ToolSnapshot::of(solid_op, *op, solid);
                 keep(&tool, *op);
@@ -1112,6 +1117,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 frame,
                 corner,
                 sections,
+                twist,
                 certification,
                 op,
             } => {
@@ -1125,6 +1131,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                     frame,
                     *corner,
                     sections,
+                    twist,
                     *certification,
                 )
                 .map_err(&err)?;

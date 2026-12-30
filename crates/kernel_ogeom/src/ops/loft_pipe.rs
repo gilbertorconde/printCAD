@@ -1,13 +1,13 @@
 //! Loft through section profiles and sweep along a sketch spine or two rails.
 
-use kernel_api::{LoftEnd, LoftSection, PipeCorner, PipeFrame, PipePath, Profile};
+use kernel_api::{LoftEnd, LoftSection, PipeCorner, PipeFrame, PipePath, PipeTwist, Profile};
 use ogeom::algo::transformed;
 use ogeom::geom::{Curve3d, SurfaceGeometry, Transformable};
 use ogeom::math::{Axis, Direction, Point, Transform, Vector};
 use ogeom::offset::{
-    LoftContact, PipeCorners, PipeLaw, make_loft, make_loft_skinned, make_loft_skinned_closed,
-    make_loft_solid, make_loft_solid_with_contacts, make_pipe_sections, make_pipe_shell_with,
-    make_sweep_two_rails_solid,
+    LoftContact, PipeCorners, PipeLaw, SpineLaw, make_loft, make_loft_skinned,
+    make_loft_skinned_closed, make_loft_solid, make_loft_solid_with_contacts, make_pipe_sections,
+    make_pipe_shell_with, make_sweep_two_rails_solid,
 };
 use ogeom::topo::{Model, Shape};
 
@@ -435,8 +435,10 @@ pub fn pipe_tool(
     frame: &PipeFrame,
     corner: PipeCorner,
     sections: &[Profile],
+    twist: &PipeTwist,
     certification: Option<f64>,
 ) -> Result<(Shape, Option<f64>), String> {
+    validate_twist(twist, certification)?;
     let built = profile::build_profile(model, prof)?;
     let normal = profile::plane_normal(&prof.plane).map_err(|e| format!("pipe profile: {e}"))?;
     let spine_wire = spine_of(model, spine, certification.is_some())?;
@@ -453,8 +455,17 @@ pub fn pipe_tool(
         frame,
         corner,
         faces,
+        twist,
         certification,
     )
+}
+
+fn validate_twist(twist: &PipeTwist, certification: Option<f64>) -> Result<(), String> {
+    twist.validate()?;
+    if !twist.is_zero() && certification.is_none() {
+        return Err("a twisted pipe requires a certification tolerance".into());
+    }
+    Ok(())
 }
 
 /// The wire of a sketch's path.
@@ -492,8 +503,10 @@ pub fn pipe_through_tool(
     frame: &PipeFrame,
     corner: PipeCorner,
     sections: &[LoftSection],
+    twist: &PipeTwist,
     certification: Option<f64>,
 ) -> Result<(Shape, Option<f64>), String> {
+    validate_twist(twist, certification)?;
     let (built, normal) = match profile {
         LoftSection::Profile(prof) => (
             profile::build_profile(model, prof)?,
@@ -569,6 +582,7 @@ pub fn pipe_through_tool(
         frame,
         corner,
         faces,
+        twist,
         certification,
     )
 }
@@ -600,6 +614,7 @@ fn pipe_from(
     frame: &PipeFrame,
     corner: PipeCorner,
     section_faces: Vec<Shape>,
+    twist: &PipeTwist,
     certification: Option<f64>,
 ) -> Result<(Shape, Option<f64>), String> {
     if certification.is_some() {
@@ -713,12 +728,21 @@ fn pipe_from(
         .map(traced)
         .map_err(|e| format!("placing the pipe profile failed: {e}"))?;
     if let Some(tolerance) = certification {
+        let twist = match twist {
+            PipeTwist::Linear(degrees) => SpineLaw::Linear(degrees.to_radians()),
+            PipeTwist::Through(points) => SpineLaw::Through(
+                points
+                    .iter()
+                    .map(|&(share, degrees)| (share, degrees.to_radians()))
+                    .collect(),
+            ),
+        };
         let certified = ogeom::offset::make_pipe_shell_certified(
             model,
             &placed,
             spine_wire,
             &law,
-            &ogeom::offset::SpineLaw::Linear(0.0),
+            &twist,
             tolerance,
             tol(),
         )

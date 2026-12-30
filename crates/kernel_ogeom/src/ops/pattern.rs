@@ -20,9 +20,9 @@ use crate::convert::{point, vector};
 pub enum PatternTool {
     /// Re-run this shape-producing op per instance.
     Op(Box<SolidOp>),
-    /// Re-apply a solid as it stands: the whole running solid, or the
-    /// tool of an op that reads the solid it was built on (a section or
-    /// support face), which a moved copy of the op would not find.
+    /// Re-apply a solid as it stands: the whole running solid, a tool
+    /// that reads a section or support face from its base, or a twisted
+    /// pipe whose handed geometry must follow the instance's transform.
     Solid(Shape),
 }
 
@@ -164,6 +164,7 @@ pub(crate) fn build_tool_op(
             frame,
             corner,
             sections,
+            twist,
             certification,
             ..
         } => super::loft_pipe::pipe_tool(
@@ -174,6 +175,7 @@ pub(crate) fn build_tool_op(
             frame,
             *corner,
             sections,
+            twist,
             *certification,
         )
         .map(|(shape, _)| shape),
@@ -184,6 +186,7 @@ pub(crate) fn build_tool_op(
             frame,
             corner,
             sections,
+            twist,
             certification,
             ..
         } => super::loft_pipe::pipe_through_tool(
@@ -195,6 +198,7 @@ pub(crate) fn build_tool_op(
             frame,
             *corner,
             sections,
+            twist,
             *certification,
         )
         .map(|(shape, _)| shape),
@@ -472,6 +476,7 @@ fn transformed_op(op: &SolidOp, m: &[[f64; 4]; 4]) -> SolidOp {
             frame,
             corner,
             sections,
+            twist,
             certification,
             op,
         } => SolidOp::Pipe {
@@ -480,6 +485,7 @@ fn transformed_op(op: &SolidOp, m: &[[f64; 4]; 4]) -> SolidOp {
             frame: map_frame(m, frame),
             corner: *corner,
             sections: sections.iter().map(|s| map_profile(m, s)).collect(),
+            twist: twist.clone(),
             certification: *certification,
             op: *op,
         },
@@ -492,6 +498,7 @@ fn transformed_op(op: &SolidOp, m: &[[f64; 4]; 4]) -> SolidOp {
             frame,
             corner,
             sections,
+            twist,
             certification,
             op,
         } => SolidOp::PipeThrough {
@@ -517,6 +524,7 @@ fn transformed_op(op: &SolidOp, m: &[[f64; 4]; 4]) -> SolidOp {
             frame: map_frame(m, frame),
             corner: *corner,
             sections: sections.iter().map(|s| map_section(m, s)).collect(),
+            twist: twist.clone(),
             certification: *certification,
             op: *op,
         },

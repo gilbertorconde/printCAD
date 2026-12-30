@@ -543,6 +543,10 @@ pub enum DesignFeature {
         #[serde(default)]
         #[walk(setting)]
         certification: Option<f64>,
+        /// Rotation in degrees about the tangent, relative to the orientation.
+        #[serde(default)]
+        #[walk(setting)]
+        twist: kernel_api::PipeTwist,
         /// Further section sketches the pipe passes through down its path,
         /// in order, after the profile; the last may be a datum point or a
         /// sketch of a single point, where the pipe closes to it.
@@ -1693,6 +1697,7 @@ mod tests {
                 corner,
                 placed_edge_start,
                 certification,
+                twist,
                 sections,
                 ..
             } = &feature
@@ -1702,6 +1707,7 @@ mod tests {
             assert_eq!(*read, orientation);
             assert_eq!(*corner, PipeCorner::Transformed);
             assert_eq!(*certification, None);
+            assert_eq!(*twist, kernel_api::PipeTwist::Linear(0.0));
             assert!(!placed_edge_start);
             assert!(sections.is_empty());
             // Written again, it carries the orientation and reads back.
@@ -1730,6 +1736,7 @@ mod tests {
             },
             corner: PipeCorner::Round,
             certification: Some(0.000_000_000_123_456_789),
+            twist: kernel_api::PipeTwist::Through(vec![(0.375, -45.0), (1.0, 720.0)]),
             sections: vec![FeatureId::new()],
             subtractive: true,
         };
@@ -1778,6 +1785,7 @@ mod tests {
             orientation,
             corner: PipeCorner::Transformed,
             certification: None,
+            twist: Default::default(),
             sections,
             subtractive: false,
         };

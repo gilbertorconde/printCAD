@@ -2996,6 +2996,7 @@ fn a_two_rail_solid_refuses_crossing_rails_and_incompatible_heights() {
 fn pipe_along(profile: ProfileWire, spine: Vec<ProfileSegment>) -> SolidOp {
     SolidOp::Pipe {
         certification: None,
+        twist: Default::default(),
         profile: Profile {
             plane: xy_plane(),
             wires: vec![profile],
@@ -3014,22 +3015,25 @@ fn pipe_along(profile: ProfileWire, spine: Vec<ProfileSegment>) -> SolidOp {
     }
 }
 
-fn supported_pipe(frame: kernel_api::PipeFrame, segment: ProfileSegment, z: f64) -> SolidOp {
-    // A scalene triangle centred on the spine; the long side runs radially
-    // on a bend starting along Y, the short side down the axis.
+fn scalene_section() -> ProfileWire {
     let corners = [[-2., -1.], [4., -1.], [-2., 2.]];
-    let profile = ProfileWire::new(
+    ProfileWire::new(
         (0..3)
             .map(|i| ProfileSegment::Line {
                 start: corners[i],
                 end: corners[(i + 1) % 3],
             })
             .collect(),
-    );
+    )
+}
+
+fn supported_pipe(frame: kernel_api::PipeFrame, segment: ProfileSegment, z: f64) -> SolidOp {
+    // On a bend starting along Y the long side runs radially, the short
+    // side down the axis.
     SolidOp::Pipe {
         profile: Profile {
             plane: xy_plane(),
-            wires: vec![profile],
+            wires: vec![scalene_section()],
         },
         spine: Profile {
             plane: plane_at_z(z),
@@ -3037,6 +3041,7 @@ fn supported_pipe(frame: kernel_api::PipeFrame, segment: ProfileSegment, z: f64)
         },
         frame,
         certification: Some(0.001),
+        twist: Default::default(),
         corner: kernel_api::PipeCorner::Transformed,
         sections: Vec::new(),
         op: BooleanOp::Fuse,
@@ -3198,6 +3203,149 @@ fn a_certified_pipe_distinguishes_a_plane_from_the_face_with_a_hole() {
 }
 
 #[test]
+fn pipe_twist_tracks_distance_not_spline_parameter() {
+    use kernel_api::{KernelQueries, PipeTwist};
+    // z(t) = 40t + 60t²: half the parameter reaches 35 mm, not 50 mm.
+    // Keep the section small relative to the minimum spine speed so the
+    // kernel can certify separation even at the slow end.
+    let path = ProfileSegment::BSpline {
+        control_points: vec![[0., 0.], [0., 20.], [0., 100.]],
+        periodic: false,
+    };
+    let mut cache = kernel_ogeom::ChainCache::keeping_every_edit();
+    for (law, middle, end) in [
+        (PipeTwist::Linear(0.), 0., 0.),
+        (PipeTwist::Linear(90.), 45., 90.),
+        (PipeTwist::Linear(-90.), -45., -90.),
+        (PipeTwist::Through(vec![(0.5, 30.), (1., -15.)]), 30., -15.),
+    ] {
+        let mut op = pipe_along(scalene_section(), vec![path.clone()]);
+        let SolidOp::Pipe {
+            certification,
+            twist,
+            ..
+        } = &mut op
+        else {
+            unreachable!()
+        };
+        *certification = Some(0.001);
+        *twist = law;
+        let built = new_kernel()
+            .execute_solid_chain(
+                kernel_ogeom::ChainRequest::new(&[op], &TessellationSettings::default())
+                    .cache(Some(&mut cache))
+                    .preview(Some(0..1)),
+            )
+            .unwrap_or_else(|e| panic!("turns through {middle}° to {end}°: {e}"));
+        assert!(matches!(built.pipe_errors.as_slice(), [(0, e)] if (0.0..=0.001).contains(e)));
+        let preview = built.preview.unwrap();
+        let mid = kernel_ogeom::QUERIES
+            .section(&built.brep_blob, &plane_at_z(50.), None)
+            .unwrap();
+        for (z, degrees) in [(0., 0_f64), (50., middle), (100., end)] {
+            let (s, c) = degrees.to_radians().sin_cos();
+            for (x, y) in [(-2., -1.), (4., -1.), (-2., 2.)] {
+                let (u, v) = (x * c - y * s, x * s + y * c);
+                // Allow the 0.001 mm fit plus another 0.001 for the section cut.
+                let near = |[a, b, h]: [f64; 3]| (a - u).hypot(b - v).hypot(h - z) < 0.002;
+                if z == 50. {
+                    assert!(
+                        mid.iter()
+                            .flat_map(|run| &run.curves)
+                            .flat_map(|curve| &curve.points)
+                            .any(|&p| near(p)),
+                        "missing ({u}, {v}) at {degrees} degrees"
+                    );
+                } else {
+                    for mesh in [&built.mesh, &preview.tool] {
+                        assert!(
+                            mesh.positions.iter().any(|p| near(p.map(f64::from))),
+                            "missing ({u}, {v}, {z}) at {degrees} degrees"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_pipe_turns_relative_to_its_support_normal() {
+    let mut op = supported_pipe(
+        kernel_api::PipeFrame::FaceNormal {
+            support: FaceProbe {
+                point: [5., 5., 10.],
+                normal: [0., 0., 1.],
+                name: 0,
+            },
+        },
+        ProfileSegment::Line {
+            start: [15., 5.],
+            end: [15., 25.],
+        },
+        10.,
+    );
+    let SolidOp::Pipe { twist, .. } = &mut op else {
+        unreachable!()
+    };
+    *twist = kernel_api::PipeTwist::Linear(-30.);
+    let built = chain(&[box_of(30., 30., 10.), op]);
+    // The corner (4, -1) starts at X+4, Z+1. Turning about +Y by -30°
+    // lifts it clear of the support. Check the tip within the requested fit.
+    let (s, c) = (-30_f64).to_radians().sin_cos();
+    let (x, z) = (15. + 4. * c + s, 10. + c - 4. * s);
+    assert!(built.mesh.positions.iter().any(|p| {
+        let [a, b, h] = p.map(f64::from);
+        (a - x).hypot(b - 25.).hypot(h - z) < 0.001
+    }));
+}
+
+#[test]
+fn a_pipe_refuses_invalid_twist_instead_of_sweeping_straight() {
+    use kernel_api::PipeTwist::{Linear, Through};
+    let fit = Some(0.001);
+    for (law, request, expected) in [
+        (Through(vec![]), fit, "station"),
+        (Through(vec![(0., 10.), (1., 20.)]), fit, "increase"),
+        (
+            Through(vec![(0.5, 10.), (0.5, 15.), (1., 20.)]),
+            fit,
+            "increase",
+        ),
+        (
+            Through(vec![(0.7, 10.), (0.4, 15.), (1., 20.)]),
+            fit,
+            "increase",
+        ),
+        (Through(vec![(0.9, 20.)]), fit, "station"),
+        (Through(vec![(f64::NAN, 0.), (1., 0.)]), fit, "increase"),
+        (Through(vec![(1., f64::INFINITY)]), fit, "finite"),
+        (Linear(f64::NAN), fit, "finite"),
+        (Linear(45.), None, "certif"),
+    ] {
+        let mut op = pipe_along(
+            scalene_section(),
+            vec![ProfileSegment::Line {
+                start: [0., 0.],
+                end: [0., 20.],
+            }],
+        );
+        let SolidOp::Pipe {
+            twist,
+            certification,
+            ..
+        } = &mut op
+        else {
+            unreachable!()
+        };
+        *certification = request;
+        *twist = law;
+        let error = try_chain(&[op]).unwrap_err();
+        assert!(error.message.contains(expected), "{error}");
+    }
+}
+
+#[test]
 fn certified_pipe_reports_the_bound_for_the_current_sweep_only() {
     let mut cache = kernel_ogeom::ChainCache::keeping_every_edit();
     let detail = TessellationSettings::default();
@@ -3267,7 +3415,7 @@ fn a_certified_pipe_never_falls_back_to_an_ordinary_sweep() {
         unreachable!()
     };
     start[0] += 1e-5;
-    for (profile, spine, tolerance) in [
+    for (profile, spine, tolerance, turn) in [
         (
             square,
             vec![
@@ -3278,15 +3426,23 @@ fn a_certified_pipe_never_falls_back_to_an_ordinary_sweep() {
                 },
             ],
             0.01,
+            0.,
         ),
-        (ellipse, vec![straight.clone()], 0.01),
-        (gap, vec![straight], 1e-9),
+        (ellipse, vec![straight.clone()], 0.01, 0.),
+        (gap.clone(), vec![straight.clone()], 1e-9, 0.),
+        (gap, vec![straight], 1e-9, 30.),
     ] {
         let mut op = pipe_along(profile, spine);
-        let SolidOp::Pipe { certification, .. } = &mut op else {
+        let SolidOp::Pipe {
+            certification,
+            twist,
+            ..
+        } = &mut op
+        else {
             unreachable!()
         };
         *certification = Some(tolerance);
+        *twist = kernel_api::PipeTwist::Linear(turn);
         let error = try_chain(&[op]).unwrap_err();
         assert!(error.message.contains("certif"), "{}", error.message);
     }

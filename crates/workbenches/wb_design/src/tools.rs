@@ -409,6 +409,7 @@ impl DesignWorkbench {
                         orientation: PipeOrientation::Standard,
                         corner: PipeCorner::Transformed,
                         certification: None,
+                        twist: Default::default(),
                         sections: Vec::new(),
                         subtractive,
                     },
