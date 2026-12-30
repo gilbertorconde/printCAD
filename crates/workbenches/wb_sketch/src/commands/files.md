@@ -129,8 +129,8 @@ assert(#pc.sketch.geometry{sketch = s} == before, "only the imported line undoes
 
 ## sketch.export_dxf
 
-At true scale, R2000, the unit declared. Lines, circles and arcs are written
-as themselves, other curves as polylines within 0.01 mm, on layer ELEMENTS,
+At true scale, R2000, the unit declared. Lines, circles, arcs and B-splines are
+written as themselves, other curves as polylines within 0.01 mm, on layer ELEMENTS,
 construction and projected guides dashed on CONSTRUCTION. The pictures' edges,
 thinned to 0.01 mm, go dashed on PICTURE_EDGES; text blocks as TEXT on NOTES,
 with a traceability line under the drawing: the scale, each picture's mm per

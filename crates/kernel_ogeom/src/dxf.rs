@@ -2,17 +2,10 @@
 //! texts on layers (`kernel_api::Drawing2d`).
 
 use kernel_api::{Drawing2d, DrawingCurve, DrawingShape, DrawingText, KernelError, KernelResult};
-use ogeom::geom::Curve2d as _;
 use ogeom::io::dxf::{
-    DxfCurve, DxfItem, DxfLayer, DxfOut, DxfShape, DxfText, DxfUnit, read_dxf_entities,
-    write_dxf_entities,
+    DxfCurve, DxfEntities, DxfEntity, DxfLabel, DxfText, DxfUnit, read_dxf_entities,
 };
 use ogeom::math::{Point2, Vector2};
-
-use crate::tess;
-
-/// The points a spline is sampled at for each span between its knots.
-const SAMPLES_PER_SPAN: usize = 16;
 
 /// The curves of DXF text: what the kernel's reader finds, each marked
 /// hidden or not, in the drawing's own coordinates, with its unit.
@@ -27,7 +20,7 @@ pub fn read_dxf(text: &str) -> KernelResult<Drawing2d> {
     let curves = read
         .entities
         .into_iter()
-        .filter_map(|entity| {
+        .map(|entity| {
             let shape = match entity.curve {
                 DxfCurve::Line { start, end } => DrawingShape::Polyline {
                     points: vec![xy(start), xy(end)],
@@ -73,16 +66,26 @@ pub fn read_dxf(text: &str) -> KernelResult<Drawing2d> {
                     control_points,
                     weights,
                     closed,
-                } => DrawingShape::Spline {
-                    points: spline_points(degree, knots, control_points, weights)?,
-                    closed,
-                },
+                } => {
+                    let points = control_points.into_iter().map(xy).collect();
+                    if knots.is_empty() {
+                        DrawingShape::Spline { points, closed }
+                    } else {
+                        DrawingShape::BSpline {
+                            degree,
+                            knots,
+                            points,
+                            weights,
+                            closed,
+                        }
+                    }
+                }
             };
-            Some(DrawingCurve {
+            DrawingCurve {
                 hidden: entity.hidden,
                 shape,
                 layer: entity.layer,
-            })
+            }
         })
         .collect();
     let texts = read
@@ -104,8 +107,7 @@ pub fn read_dxf(text: &str) -> KernelResult<Drawing2d> {
 }
 
 /// A drawing as an R2000 DXF: each curve and text as itself on its layer,
-/// the layers declared in the order they are first drawn on (dashed when
-/// their curves are hidden), the unit from `unit_mm`.
+/// each hidden curve dashed, the unit from `unit_mm`.
 ///
 /// # Errors
 ///
@@ -122,25 +124,15 @@ pub fn write_dxf_drawing(drawing: &Drawing2d) -> KernelResult<String> {
             )));
         }
     };
-    let mut layers: Vec<DxfLayer> = Vec::new();
-    let mut layer = |name: &str, hidden: bool| -> usize {
-        let name = if name.is_empty() { "0" } else { name };
-        match layers.iter().position(|l| l.name == name) {
-            Some(i) => {
-                layers[i].dashed |= hidden;
-                i
-            }
-            None => {
-                layers.push(DxfLayer {
-                    name: name.to_string(),
-                    dashed: hidden,
-                });
-                layers.len() - 1
-            }
+    let layer = |name: &str| {
+        if name.is_empty() {
+            String::from("0")
+        } else {
+            name.to_owned()
         }
     };
     let p = |q: [f64; 2]| Point2::new(q[0], q[1]);
-    let mut items = Vec::with_capacity(drawing.curves.len() + drawing.texts.len());
+    let mut entities = Vec::with_capacity(drawing.curves.len());
     for curve in &drawing.curves {
         let shape = match &curve.shape {
             DrawingShape::Polyline {
@@ -190,73 +182,128 @@ pub fn write_dxf_drawing(drawing: &Drawing2d) -> KernelResult<String> {
                 weights: None,
                 closed: *closed,
             },
+            DrawingShape::BSpline {
+                degree,
+                knots,
+                points,
+                weights,
+                closed,
+            } => DxfCurve::Spline {
+                degree: *degree,
+                knots: knots.clone(),
+                control_points: points.iter().map(|q| p(*q)).collect(),
+                weights: weights.clone(),
+                closed: *closed,
+            },
         };
-        items.push(DxfItem {
-            layer: layer(&curve.layer, curve.hidden),
-            shape: DxfShape::Curve(shape),
+        entities.push(DxfEntity {
+            layer: layer(&curve.layer),
+            hidden: curve.hidden,
+            curve: shape,
         });
     }
-    for text in &drawing.texts {
-        items.push(DxfItem {
-            layer: layer(&text.layer, false),
-            shape: DxfShape::Text(DxfText {
+    let texts = drawing
+        .texts
+        .iter()
+        .map(|text| DxfLabel {
+            layer: layer(&text.layer),
+            text: DxfText {
                 at: p(text.at),
                 height: text.height,
                 angle: text.angle,
                 text: text.text.clone(),
-            }),
-        });
-    }
-    write_dxf_entities(&DxfOut {
-        unit,
-        layers: &layers,
-        items: &items,
-    })
-    .map_err(|e| KernelError::InvalidInput(format!("the DXF could not be written: {e}")))
-}
-
-/// Points along a DXF spline: the exact curve sampled evenly within each
-/// knot span, or its fit points as given when it has no knots. None when
-/// its knots and points do not describe a curve.
-fn spline_points(
-    degree: usize,
-    knots: Vec<f64>,
-    control_points: Vec<Point2>,
-    weights: Option<Vec<f64>>,
-) -> Option<Vec<[f64; 2]>> {
-    if knots.is_empty() {
-        return (control_points.len() >= 2)
-            .then(|| control_points.iter().map(|p| [p.x, p.y]).collect());
-    }
-    let tol = tess::tolerances();
-    let spans = knots.windows(2).filter(|w| w[1] > w[0]).count().max(1);
-    let knot_vector = ogeom::math::KnotVector::new(knots, degree).ok()?;
-    let curve = match weights {
-        Some(weights) if weights.len() == control_points.len() => {
-            let weighted = control_points
-                .into_iter()
-                .zip(weights)
-                .map(|(p, w)| ogeom::math::Weighted::new(p, w, tol))
-                .collect::<Result<Vec<_>, _>>()
-                .ok()?;
-            ogeom::geom::BSpline2d::rational(knot_vector, weighted).ok()?
-        }
-        _ => ogeom::geom::BSpline2d::new(knot_vector, control_points, tol).ok()?,
-    };
-    let (t0, t1) = curve.domain();
-    let n = spans * SAMPLES_PER_SPAN;
-    (0..=n)
-        .map(|i| {
-            let t = t0 + (t1 - t0) * i as f64 / n as f64;
-            curve.point_at(t, tol).ok().map(|p| [p.x, p.y])
+            },
         })
-        .collect()
+        .collect();
+    DxfEntities {
+        insunits: Some(unit.insunits()),
+        unit_mm: drawing.unit_mm,
+        entities,
+        texts,
+    }
+    .to_dxf()
+    .map_err(|e| KernelError::InvalidInput(format!("the DXF could not be written: {e}")))
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mixed_layer_keeps_each_curves_style_scale_and_defining_geometry() {
+        let curve = |layer: &str, hidden, shape| DrawingCurve {
+            layer: layer.into(),
+            hidden,
+            shape,
+        };
+        let mut sheet = Drawing2d {
+            unit_mm: None,
+            curves: vec![
+                curve(
+                    "Fold",
+                    false,
+                    DrawingShape::Polyline {
+                        points: vec![[1.0, 2.0], [4.0, 5.0], [7.0, 2.0]],
+                        bulges: vec![0.5, -0.25, 0.0],
+                        closed: false,
+                    },
+                ),
+                curve(
+                    "Fold",
+                    true,
+                    DrawingShape::Arc {
+                        centre: [3.0, 4.0],
+                        radius: 2.5,
+                        start_angle: 0.0,
+                        end_angle: std::f64::consts::FRAC_PI_2,
+                    },
+                ),
+                curve(
+                    "FOLD",
+                    false,
+                    DrawingShape::BSpline {
+                        degree: 2,
+                        knots: vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                        points: vec![[0.0, 0.0], [1.0, 2.0], [2.0, 0.0]],
+                        weights: Some(vec![1.0, 0.75, 1.0]),
+                        closed: false,
+                    },
+                ),
+                curve(
+                    "Fold",
+                    false,
+                    DrawingShape::Spline {
+                        points: vec![[0.0, 0.0], [3.0, 4.0], [4.0, 1.0], [7.0, 1.0]],
+                        closed: false,
+                    },
+                ),
+            ],
+            texts: vec![DrawingText {
+                layer: "Fold".into(),
+                at: [2.0, -1.0],
+                height: 0.5,
+                angle: std::f64::consts::FRAC_PI_2,
+                text: "Bend A".into(),
+            }],
+        };
+        for unit in [None, Some(1.0), Some(25.4)] {
+            sheet.unit_mm = unit;
+            let text = write_dxf_drawing(&sheet).unwrap();
+            assert_eq!(read_dxf(&text).unwrap(), sheet);
+        }
+        sheet.unit_mm = Some(10.0);
+        assert!(matches!(
+            write_dxf_drawing(&sheet),
+            Err(KernelError::InvalidInput(_))
+        ));
+        sheet.unit_mm = None;
+        sheet.curves[0].layer = "Hidden".into();
+        assert!(matches!(
+            write_dxf_drawing(&sheet),
+            Err(KernelError::InvalidInput(_))
+        ));
+    }
 
     #[test]
     fn lines_and_polylines_come_through_marked_hidden_or_not() {

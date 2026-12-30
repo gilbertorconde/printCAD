@@ -16,16 +16,16 @@ pub(crate) struct Added {
     pub arcs: usize,
     pub circles: usize,
     pub ellipses: usize,
-    /// Splines brought in as lines, already counted in `lines`.
+    /// Fit points joined by lines, already counted in `lines`.
+    pub fit_splines: usize,
+    /// Editable B-splines, including Bézier segments.
     pub splines: usize,
-    /// Béziers brought in as exact B-splines.
-    pub beziers: usize,
     pub construction: usize,
 }
 
 impl Added {
     pub(crate) fn curves(&self) -> usize {
-        self.lines + self.arcs + self.circles + self.ellipses + self.beziers
+        self.lines + self.arcs + self.circles + self.ellipses + self.splines
     }
 }
 
