@@ -516,8 +516,14 @@ impl SketchWorkbench {
                 .collect(),
             feature.sketch.constraints.iter().map(|c| c.id).collect(),
         );
-        let added = match commands::add_external(ctx, &feature.plane, &mut feature.sketch, &sources)
-        {
+        let target = self.tab.active_sketch_id.map(|id| (&*self, id));
+        let added = match commands::add_external(
+            ctx,
+            &feature.plane,
+            &mut feature.sketch,
+            &sources,
+            target,
+        ) {
             Ok(added) => added,
             Err(why) => {
                 ctx.log_warn(format!("Could not bring that edge in: {why}"));
@@ -628,7 +634,8 @@ impl SketchWorkbench {
         };
         let before = commands::ids_of(&feature.sketch);
         let added =
-            match commands::add_external(ctx, &feature.plane, &mut feature.sketch, &[source]) {
+            match commands::add_external(ctx, &feature.plane, &mut feature.sketch, &[source], None)
+            {
                 Ok(added) => added,
                 Err(why) => {
                     ctx.log_warn(format!("No intersection with that face: {why}"));
@@ -1048,6 +1055,109 @@ mod external_geometry {
 
     static FLAT: FlatKernel = FlatKernel;
 
+    fn corrugated_shell() -> Vec<u8> {
+        // An open corrugated strip: 900 faces with three edges per fold.
+        let mut strip = kernel_api::TriMesh::default();
+        for i in 0..=900_u32 {
+            for y in [0.0, 10.0] {
+                strip.positions.push([i as f32, y, (i % 2) as f32]);
+            }
+            if i > 0 {
+                let a = 2 * i - 2;
+                strip.indices.extend([a, a + 2, a + 1, a + 1, a + 2, a + 3]);
+            }
+        }
+        kernel_ogeom::OgeomKernel::new()
+            .mesh_to_solid(&strip, &Default::default())
+            .unwrap()
+            .brep_blob
+    }
+
+    #[test]
+    fn external_batch_reuses_each_pick_through_evaluation_and_undo() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct Count;
+        static PICKS: AtomicUsize = AtomicUsize::new(0);
+        static BATCHES: AtomicUsize = AtomicUsize::new(0);
+        impl KernelQueries for Count {
+            fn project_edge(
+                &self,
+                b: &[u8],
+                p: [f64; 3],
+                plane: &ProfilePlane,
+            ) -> KernelResult<ProjectedEdge> {
+                PICKS.fetch_add(1, Ordering::Relaxed);
+                kernel_ogeom::QUERIES.project_edge(b, p, plane)
+            }
+            fn project_edges(
+                &self,
+                b: &[u8],
+                picks: &[[f64; 3]],
+                plane: &ProfilePlane,
+            ) -> KernelResult<Vec<KernelResult<ProjectedEdge>>> {
+                BATCHES.fetch_add(1, Ordering::Relaxed);
+                PICKS.fetch_add(picks.len(), Ordering::Relaxed);
+                kernel_ogeom::QUERIES.project_edges(b, picks, plane)
+            }
+        }
+        let mut doc = Document::new("batch");
+        let a = doc.create_body(None);
+        let b = doc.create_body(None);
+        let shell = corrugated_shell();
+        doc.derived_mut()
+            .set_imported_brep_data(a, shell.clone(), Vec::new());
+        doc.derived_mut()
+            .set_imported_brep_data(b, shell, Vec::new());
+        let id = add_sketch(&mut doc, Sketch::new("s"), SketchPlane::xy(), "s", Some(a));
+        let mut history = core_document::history::OpJournal::new(4);
+        history.note(&mut doc);
+        let mut wb = SketchWorkbench::default();
+        let mut ctx = core_document::testing::ctx(&mut doc);
+        ctx.kernel = Some(&Count);
+        let pick = |body: BodyId, x: i32| serde_json::json!({"body": body.0, "point": [x,5,0], "direction": [0,1,0]});
+        let args = commands::object(
+            serde_json::json!({"sketch":id.0, "edges":[pick(a,6),pick(b,2),pick(a,6),pick(a,4)]}),
+        );
+        let result = commands::run_on(&mut wb, "sketch.external", &args, &mut ctx).unwrap();
+        let feature = stored_sketch(ctx.document, id).unwrap();
+        let ids = result["elements"].as_array().unwrap();
+        assert_eq!(ids.len(), 9);
+        for ([_, _, line], x) in ids.as_chunks::<3>().0.iter().zip([6., 2., 4.]) {
+            let line = Uuid::parse_str(line.as_str().unwrap()).unwrap();
+            assert_eq!(feature.sketch.external[&line].point[0], x);
+        }
+        let evaluate = |doc: &Document| {
+            let node = doc.get_feature_meta(id).unwrap();
+            let mut values = std::borrow::Cow::Borrowed(doc.get_feature_data(id).unwrap());
+            wb.derive_on_geometry(node, &mut values, doc, Some(&Count))
+        };
+        assert!(!evaluate(ctx.document));
+        assert_eq!(BATCHES.load(Ordering::Relaxed), 2);
+        assert_eq!(PICKS.load(Ordering::Relaxed), 3);
+        history.note(ctx.document);
+        history.undo(ctx.document).unwrap();
+        assert!(
+            stored_sketch(ctx.document, id)
+                .unwrap()
+                .sketch
+                .geometry
+                .is_empty()
+        );
+        history.redo(ctx.document).unwrap();
+        assert_eq!(
+            stored_sketch(ctx.document, id)
+                .unwrap()
+                .sketch
+                .external
+                .len(),
+            3
+        );
+        ctx.document
+            .set_body_placement(b, BodyPlacement::new(glam::Quat::IDENTITY, glam::Vec3::X));
+        assert!(evaluate(ctx.document));
+        assert_eq!(PICKS.load(Ordering::Relaxed), 4);
+    }
+
     #[test]
     fn appending_a_rim_edge_only_checks_the_new_projection_for_warnings() {
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1064,25 +1174,10 @@ mod external_geometry {
                 kernel_ogeom::QUERIES.project_edge(brep, near, plane)
             }
         }
-
-        // An open corrugated strip: 900 faces with three edges per fold.
-        let mut strip = kernel_api::TriMesh::default();
-        for i in 0..=900_u32 {
-            for y in [0.0, 10.0] {
-                strip.positions.push([i as f32, y, (i % 2) as f32]);
-            }
-            if i > 0 {
-                let a = 2 * i - 2;
-                strip.indices.extend([a, a + 2, a + 1, a + 1, a + 2, a + 3]);
-            }
-        }
-        let shell = kernel_ogeom::OgeomKernel::new()
-            .mesh_to_solid(&strip, &Default::default())
-            .unwrap();
         let mut doc = Document::new("rim");
         let body = doc.create_body(None);
         doc.derived_mut()
-            .set_imported_brep_data(body, shell.brep_blob, Vec::new());
+            .set_imported_brep_data(body, corrugated_shell(), Vec::new());
         let id = add_sketch(
             &mut doc,
             Sketch::new("s"),

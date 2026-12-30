@@ -51,7 +51,7 @@ pub(super) fn table(t: &mut CommandTable<SketchWorkbench>) {
         ),
         editing(external_defining),
     );
-    t.add_free(
+    t.add_on(
         sketch(CommandSpec::new(
             "sketch.external",
             "Project edges of solids into the sketch as fixed references",
@@ -69,7 +69,7 @@ pub(super) fn table(t: &mut CommandTable<SketchWorkbench>) {
              only guides the sketch",
         )
         .returns("{elements}: what it made"),
-        editing(external),
+        external,
     );
     t.add_free(
         sketch(CommandSpec::new(
@@ -118,7 +118,8 @@ fn external_from(
         &feature.plane,
         &crate::sketch_placement(ctx.document, sketch_id),
     );
-    add_external(ctx, &placed, &mut feature.sketch, &sources).map_err(CommandError::failed)?;
+    add_external(ctx, &placed, &mut feature.sketch, &sources, None)
+        .map_err(CommandError::failed)?;
     let made = made_since(&feature.sketch, &before);
     Ok(made)
 }
@@ -174,31 +175,38 @@ fn intersection(
         &feature.plane,
         &crate::sketch_placement(ctx.document, sketch_id),
     );
-    add_external(ctx, &placed, &mut feature.sketch, &faces).map_err(CommandError::failed)?;
+    add_external(ctx, &placed, &mut feature.sketch, &faces, None).map_err(CommandError::failed)?;
     let made = made_since(&feature.sketch, &before);
     Ok(made)
 }
 
 fn external(
-    a: &Args,
-    sketch_id: FeatureId,
-    feature: &mut SketchFeature,
+    bench: &mut SketchWorkbench,
+    args: &core_document::CommandArgs,
     ctx: &mut WorkbenchRuntimeContext,
 ) -> CommandResult {
-    let args = a.0;
-    let edges = counting(a, external_sources(args.get("edges"))?)?;
+    let a = Args(args);
+    let sketch_id = FeatureId(a.id("sketch")?);
+    let mut feature = super::load(ctx, sketch_id)?;
+    let edges = counting(&a, external_sources(args.get("edges"))?)?;
     let before = ids_of(&feature.sketch);
     let placed = crate::placed_plane(
         &feature.plane,
         &crate::sketch_placement(ctx.document, sketch_id),
     );
-    let added =
-        add_external(ctx, &placed, &mut feature.sketch, &edges).map_err(CommandError::failed)?;
+    let added = add_external(
+        ctx,
+        &placed,
+        &mut feature.sketch,
+        &edges,
+        Some((bench, sketch_id)),
+    )
+    .map_err(CommandError::failed)?;
     if added == 0 {
         return Err(CommandError::failed("no edge could be projected"));
     }
     let made = made_since(&feature.sketch, &before);
-    Ok(made)
+    super::save(ctx, sketch_id, feature, made)
 }
 
 /// `sources` counting in the profile or only guiding, as the call's
@@ -276,27 +284,49 @@ pub(crate) fn add_external(
     plane: &SketchPlane,
     sketch: &mut Sketch,
     edges: &[crate::sketch::ExternalSource],
+    edge_target: Option<(&SketchWorkbench, FeatureId)>,
 ) -> Result<usize, String> {
     let mut added = 0;
     let mut repeated = 0;
     let mut last_error = None;
-    for source in edges {
-        let source = &crate::with_edge_names(ctx.document, *source);
-        match crate::project_source(ctx, plane, source) {
+    let mut accept = |source, answer: crate::external_follow::Projection| {
+        match answer {
             Ok(curves) => {
                 // An edge or element the sketch already holds comes once.
-                let held = crate::sketch::external_groups(sketch)
-                    .iter()
-                    .any(|(_, group)| crate::external::already_holds(sketch, group, &curves));
+                let held = (edge_target.is_some() && curves.is_empty())
+                    || crate::sketch::external_groups(sketch)
+                        .iter()
+                        .any(|(_, group)| crate::external::already_holds(sketch, group, &curves));
                 if held {
                     repeated += 1;
-                    continue;
+                    return;
                 }
                 for curve in &curves {
-                    added += crate::external::add(sketch, curve, *source);
+                    added += crate::external::add(sketch, curve, source);
+                }
+                if let Some((bench, id)) = edge_target
+                    && let Ok(mut cache) = bench.tab.solid_projections.lock()
+                {
+                    crate::external_follow::remember_edge(
+                        cache.entry(id).or_default(),
+                        ctx.document,
+                        plane,
+                        &source,
+                        curves,
+                    );
                 }
             }
             Err(why) => last_error = Some(why),
+        }
+    };
+    if edge_target.is_some() && edges.len() > 1 {
+        for (source, answer) in crate::external_follow::project_edges(ctx, plane, edges) {
+            accept(source, answer);
+        }
+    } else {
+        for &source in edges {
+            let source = crate::with_edge_names(ctx.document, source);
+            accept(source, crate::project_source(ctx, plane, &source));
         }
     }
     match (added, last_error) {

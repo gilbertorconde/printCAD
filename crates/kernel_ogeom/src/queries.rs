@@ -454,20 +454,22 @@ impl KernelQueries for OgeomQueries {
         near: [f64; 3],
         plane: &ProfilePlane,
     ) -> KernelResult<ProjectedEdge> {
-        let tol = tess::tolerances();
         let (mut model, root) = tess::read_blob(brep)?;
-        let edge = crate::probe::edge_near(
-            &mut model,
-            &root,
-            point(near),
-            [0.0; 3],
-            [0, 0],
-            Reach::Pick,
-        )
-        .map_err(other)?;
+        project_pick(&mut model, &root, near, &plane_of(plane)?)
+    }
+
+    fn project_edges(
+        &self,
+        brep: &[u8],
+        picks: &[[f64; 3]],
+        plane: &ProfilePlane,
+    ) -> KernelResult<Vec<KernelResult<ProjectedEdge>>> {
+        let (mut model, root) = tess::read_blob(brep)?;
         let plane = plane_of(plane)?;
-        let projected = project_edge_onto_plane(&model, &edge, &plane, tol).map_err(other)?;
-        in_plane(projected)
+        Ok(picks
+            .iter()
+            .map(|&near| project_pick(&mut model, &root, near, &plane))
+            .collect())
     }
 
     fn edge_frames(
@@ -810,6 +812,17 @@ impl KernelQueries for OgeomQueries {
     fn mesh_pieces(&self, mesh: &TriMesh) -> KernelResult<Vec<Vec<u32>>> {
         crate::mesh_edit::pieces(mesh)
     }
+}
+
+fn project_pick(
+    model: &mut Model,
+    root: &Shape,
+    near: [f64; 3],
+    plane: &Plane,
+) -> KernelResult<ProjectedEdge> {
+    let edge = crate::probe::edge_near(model, root, point(near), [0.0; 3], [0, 0], Reach::Pick)
+        .map_err(other)?;
+    in_plane(project_edge_onto_plane(model, &edge, plane, tess::tolerances()).map_err(other)?)
 }
 
 /// What `probe` comes to on `root` as it stands: its edge projected onto

@@ -37,40 +37,48 @@ pub(super) fn project_source_in(
         .derived()
         .imported_brep_blob(body)
         .ok_or("that body has no solid shape")?;
-    // The kernel works in the body's own frame: the plane goes there too,
-    // and the projection keeps the sketch's own coordinates.
-    let local = placed_plane(plane, &document.body_placement(body).inverse());
-    let f = |v: [f64; 3]| v.map(f64::from);
-    let plane = kernel_api::ProfilePlane {
-        origin: f(local.origin),
-        x_axis: f(local.x_axis),
-        y_axis: f(local.y_axis),
-        normal: f(local.normal),
-    };
+    let plane = body_plane(document, body, plane);
     if source.section {
         let curves = kernel
-            .section_face(brep, f(source.point), &plane)
+            .section_face(brep, source.point, &plane)
             .map_err(|e| e.to_string())?;
         if curves.is_empty() {
             return Err("the face does not cross the sketch plane".to_string());
         }
         return Ok(curves);
     }
+    kernel
+        .project_edge(brep, edge_pick(document, source), &plane)
+        .map(|edge| vec![edge])
+        .map_err(|e| e.to_string())
+}
+
+fn body_plane(
+    document: &core_document::Document,
+    body: BodyId,
+    plane: &SketchPlane,
+) -> kernel_api::ProfilePlane {
+    let local = placed_plane(plane, &document.body_placement(body).inverse());
+    kernel_api::ProfilePlane {
+        origin: local.origin,
+        x_axis: local.x_axis,
+        y_axis: local.y_axis,
+        normal: local.normal,
+    }
+}
+
+fn edge_pick(document: &core_document::Document, source: &sketch::ExternalSource) -> [f64; 3] {
     // A named edge is found by its faces' names wherever it went, the
     // point it was picked at after.
-    let near = (source.faces != [0; 2])
+    (source.faces != [0; 2])
         .then(|| {
             let [a, b] = source.faces;
-            outline_point_near(document, body, source.point, |names| {
+            outline_point_near(document, BodyId(source.body), source.point, |names| {
                 names == [a, b] || names == [b, a]
             })
         })
         .flatten()
-        .map_or(source.point, |(point, _)| point);
-    kernel
-        .project_edge(brep, f(near), &plane)
-        .map(|edge| vec![edge])
-        .map_err(|e| e.to_string())
+        .map_or(source.point, |(point, _)| point)
 }
 
 /// `source` with the names of the faces its edge runs between, read from
@@ -131,6 +139,90 @@ pub(super) struct CachedProjection {
 }
 
 pub(super) type Projections = HashMap<u64, CachedProjection>;
+
+/// Resolve each body's picks together, but apply the answers in the order
+/// picked: that order decides which source owns coincident projections.
+pub(super) fn project_edges(
+    ctx: &WorkbenchRuntimeContext,
+    plane: &SketchPlane,
+    sources: &[sketch::ExternalSource],
+) -> Vec<(sketch::ExternalSource, Projection)> {
+    let mut bodies = HashMap::<BodyId, Vec<usize>>::new();
+    let mut seen = HashMap::with_capacity(sources.len());
+    let mut results = Vec::with_capacity(sources.len());
+    let mut repeats = Vec::new();
+    for (i, &source) in sources.iter().enumerate() {
+        let key = (source.body, source.point.map(f64::to_bits), source.faces);
+        let first = *seen.entry(key).or_insert(i);
+        if first == i {
+            bodies.entry(BodyId(source.body)).or_default().push(i);
+            results.push((with_edge_names(ctx.document, source), Ok(Vec::new())));
+        } else {
+            repeats.push((i, first));
+            results.push((source, Ok(Vec::new())));
+        }
+    }
+    for (body, indices) in bodies {
+        let project = || {
+            let kernel = ctx.kernel.ok_or("no kernel to project with")?;
+            let brep = ctx
+                .document
+                .derived()
+                .imported_brep_blob(body)
+                .ok_or("that body has no solid shape")?;
+            let plane = body_plane(ctx.document, body, plane);
+            let picks: Vec<_> = indices
+                .iter()
+                .map(|&i| edge_pick(ctx.document, &results[i].0))
+                .collect();
+            kernel
+                .project_edges(brep, &picks, &plane)
+                .map_err(|e| e.to_string())
+        };
+        match project() {
+            Ok(answers) => {
+                assert_eq!(answers.len(), indices.len());
+                for (i, answer) in indices.into_iter().zip(answers) {
+                    results[i].1 = answer.map(|edge| vec![edge]).map_err(|e| e.to_string());
+                }
+            }
+            Err(why) => {
+                for i in indices {
+                    results[i].1 = Err(why.clone());
+                }
+            }
+        }
+    }
+    // A failed repeat still determines the last error reported to the caller.
+    // A successful repeat contributes no curves, but counts as a duplicate.
+    for (i, first) in repeats {
+        if let Err(why) = &results[first].1 {
+            results[i].1 = Err(why.clone());
+        }
+    }
+    results
+}
+
+/// Seed only accepted edges. Rejected picks must not grow the per-tab cache.
+pub(super) fn remember_edge(
+    cache: &mut Projections,
+    document: &core_document::Document,
+    plane: &SketchPlane,
+    source: &sketch::ExternalSource,
+    curves: Vec<kernel_api::ProjectedEdge>,
+) {
+    let key = projection_key(document, plane, source);
+    let blob = document
+        .derived()
+        .imported_brep_blob_arc(BodyId(source.body));
+    cache.insert(
+        key,
+        CachedProjection {
+            snapshot: blob.as_ref().map(Arc::downgrade),
+            answer: Ok(curves),
+        },
+    );
+}
 
 /// Evaluation and warnings share the same projections. Carry forward only
 /// sources used by this pass, including failures on unchanged inputs.
