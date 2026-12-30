@@ -850,6 +850,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn boundary_edges_of_two_triangles_sharing_one_edge() {
+        // Quad split into two triangles: the diagonal (1,2) is interior.
+        let indices = [0u32, 1, 2, 1, 3, 2];
+        let mut edges = extract_boundary_edges(&indices);
+        assert_eq!(edges.len(), 8);
+        let mut pairs: Vec<(u32, u32)> = Vec::new();
+        while let (Some(b), Some(a)) = (edges.pop(), edges.pop()) {
+            pairs.push(if a < b { (a, b) } else { (b, a) });
+        }
+        pairs.sort_unstable();
+        assert_eq!(pairs, vec![(0, 1), (0, 2), (1, 3), (2, 3)]);
+    }
+
+    #[test]
     fn projecting_edges_reads_one_snapshot_and_keeps_errors_in_pick_order() {
         use kernel_api::{KernelQueries, ProfilePlane, ProjectedEdge};
         let tol = tolerances();
@@ -878,20 +892,6 @@ mod tests {
             panic!("{answers:?}");
         };
         assert_eq!([a[1], b[1]], [40., 0.]);
-    }
-
-    #[test]
-    fn boundary_edges_of_two_triangles_sharing_one_edge() {
-        // Quad split into two triangles: the diagonal (1,2) is interior.
-        let indices = [0u32, 1, 2, 1, 3, 2];
-        let mut edges = extract_boundary_edges(&indices);
-        assert_eq!(edges.len(), 8);
-        let mut pairs: Vec<(u32, u32)> = Vec::new();
-        while let (Some(b), Some(a)) = (edges.pop(), edges.pop()) {
-            pairs.push(if a < b { (a, b) } else { (b, a) });
-        }
-        pairs.sort_unstable();
-        assert_eq!(pairs, vec![(0, 1), (0, 2), (1, 3), (2, 3)]);
     }
 
     #[test]
