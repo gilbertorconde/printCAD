@@ -312,6 +312,15 @@ profile's body has no other sketch.
 A path's sharp corners are mitred (`corner = "Transformed"`); `orientation`
 sets how the profile turns along it.
 
+`certification = 0.001` requests a certified sweep within 0.001 mm. Use a
+single regular spine edge and a polygonal or circular section. Additional
+sections and unsupported frames are refused, not swept without a certificate.
+After `pc.doc.rebuild()`, `pc.doc.feature{id = pipe}.pipe_error_mm` gives the
+achieved bound in mm. The bound applies to the sweep, not the display mesh
+or a later boolean operation. Omit the request for an ordinary pipe.
+To turn it off on an existing pipe, use
+`pc.design.set{feature = pipe, certification = false}`.
+
 `path_curves`, ids of the path sketch's curves, makes the path of those alone,
 one chain; left out, the path is every curve the sketch draws. The toolbar's
 Pipe with curves of a sketch picked in the view takes that sketch's picked
@@ -336,6 +345,20 @@ assert(#pc.doc.rebuild() == 0, "the pipe builds")
 assert(pc.doc.feature{id = pipe}.fields.Pipe.spine == path)
 local volume = pc.doc.measure{body = body}.volume
 assert(math.abs(volume - math.pi * 4 * 35) < 1e-3, volume)
+```
+
+### A certified rectangular rod
+
+```lua
+local profile = pc.sketch.new{plane = "XY"}
+pc.sketch.rect{sketch = profile, x = -2, y = -1, width = 4, height = 2}
+local body = pc.doc.feature{id = profile}.body
+local path = pc.sketch.new{body = body, plane = "XZ"}
+pc.sketch.line{sketch = path, x1 = 0, y1 = 0, x2 = 0, y2 = 20}
+local pipe = pc.design.pipe{sketch = profile, spine = path, certification = 0.001}
+assert(#pc.doc.rebuild() == 0)
+local bound = pc.doc.feature{id = pipe}.pipe_error_mm
+assert(bound >= 0 and bound <= 0.001, bound)
 ```
 
 ### A rod along two sides of a rectangle, its other sides left out

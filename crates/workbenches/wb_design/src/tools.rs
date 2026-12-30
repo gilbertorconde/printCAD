@@ -361,6 +361,7 @@ impl DesignWorkbench {
                         spine,
                         orientation: PipeOrientation::Standard,
                         corner: PipeCorner::Transformed,
+                        certification: None,
                         sections: Vec::new(),
                         subtractive,
                     },

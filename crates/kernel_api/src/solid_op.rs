@@ -973,6 +973,9 @@ pub enum SolidOp {
         corner: PipeCorner,
         #[serde(default)]
         sections: Vec<Profile>,
+        /// Requested whole-span sweep error bound in millimetres.
+        #[serde(default)]
+        certification: Option<f64>,
         op: BooleanOp,
     },
     /// A pipe whose profile may be a flat face of the running solid, whose
@@ -991,6 +994,8 @@ pub enum SolidOp {
         corner: PipeCorner,
         #[serde(default)]
         sections: Vec<LoftSection>,
+        #[serde(default)]
+        certification: Option<f64>,
         op: BooleanOp,
     },
     Primitive {

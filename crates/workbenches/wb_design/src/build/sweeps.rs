@@ -787,6 +787,7 @@ pub(super) fn plan_sweep(
             spine,
             orientation,
             corner,
+            certification,
             sections,
             subtractive,
             profile_face,
@@ -831,6 +832,7 @@ pub(super) fn plan_sweep(
                     spine,
                     frame,
                     corner,
+                    certification: *certification,
                     sections: through
                         .into_iter()
                         .filter_map(|s| match s {
@@ -864,6 +866,7 @@ pub(super) fn plan_sweep(
                     placed_edge_start: *placed_edge_start,
                     frame,
                     corner,
+                    certification: *certification,
                     sections: through,
                     op: shape_boolean(*subtractive),
                 });

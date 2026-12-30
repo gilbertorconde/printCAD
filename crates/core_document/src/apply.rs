@@ -509,6 +509,30 @@ impl Document {
         use op::DocumentOp as Op;
         let mut worked = None;
         match operation {
+            Op::AddFeature { id, body, .. } | Op::SetFeatureBody { id, body, .. } => {
+                self.invalidate_feature_pipe_errors(*id);
+                if let Some(body) = body {
+                    self.derived.invalidate_pipe_errors(*body);
+                }
+            }
+            Op::UpdateFeatureData { id, .. }
+            | Op::PatchFeatureData { id, .. }
+            | Op::SetFeatureFormula { id, .. }
+            | Op::SetFeatureSuppressed { id, .. }
+            | Op::SetFeatureDependencies { id, .. }
+            | Op::RemoveFeature { id } => self.invalidate_feature_pipe_errors(*id),
+            Op::SwapFeatureSeq { a, b } => {
+                self.invalidate_feature_pipe_errors(*a);
+                self.invalidate_feature_pipe_errors(*b);
+            }
+            Op::SetBodyTip { id, .. }
+            | Op::SetBodyBase { id, .. }
+            | Op::SetBodyLink { id, .. }
+            | Op::ReplaceBodyShape { id, .. }
+            | Op::RequestBodyRepair { id } => self.derived.invalidate_pipe_errors(*id),
+            _ => {}
+        }
+        match operation {
             Op::SetDocumentName { name } => {
                 self.metadata.name.clone_from(name);
             }

@@ -450,6 +450,7 @@ fn a_pipe_hands_its_orientation_corners_and_sections_to_the_kernel() {
         spine,
         orientation,
         corner: PipeCorner::Round,
+        certification: None,
         sections: vec![section],
         subtractive: false,
     };
@@ -501,6 +502,52 @@ fn a_pipe_hands_its_orientation_corners_and_sections_to_the_kernel() {
     }))
     .unwrap_err();
     assert!(zero.message.contains("binormal"), "{}", zero.message);
+
+    for through in [false, true] {
+        for requested in [
+            None,
+            Some(0.001),
+            Some(0.0),
+            Some(-0.001),
+            Some(f64::NAN),
+            Some(f64::INFINITY),
+        ] {
+            let mut feature = pipe(PipeOrientation::Standard);
+            if let DesignFeature::Pipe {
+                certification,
+                path_edges,
+                ..
+            } = &mut feature
+            {
+                *certification = requested;
+                if through {
+                    path_edges.push(crate::feature::EdgePick {
+                        point: [0.0; 3],
+                        direction: [0.0, 0.0, 1.0],
+                        faces: [0; 2],
+                    });
+                }
+            }
+            // Non-finite requests use the typed planning boundary: JSON
+            // cannot represent them as numbers.
+            let mut plan = body_build_ops(&doc, body).unwrap();
+            plan_feature(
+                &doc,
+                body,
+                &mut plan,
+                &mut std::collections::HashMap::new(),
+                FeatureId::new(),
+                &feature,
+            )
+            .unwrap();
+            let actual = match plan.ops.into_iter().next().unwrap() {
+                SolidOp::Pipe { certification, .. } if !through => certification,
+                SolidOp::PipeThrough { certification, .. } if through => certification,
+                other => panic!("unexpected pipe op: {other:?}"),
+            };
+            assert_eq!(actual.map(f64::to_bits), requested.map(f64::to_bits));
+        }
+    }
 }
 
 /// A loft with both ends free plans the loft it always did; a condition at

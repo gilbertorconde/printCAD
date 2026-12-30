@@ -332,11 +332,12 @@ assert(not list[1].visible, "a pad hides its sketch")
 `pc.doc.feature`: A feature with its fields.
 
 - `id` (id)
-- Returns {id, name, kind, body, visible, suppressed, error, warning, fields, unset, values}: unset names the fields holding no value, which fields leaves out; values is the data as the feature is built now (formulas worked out, a plane following what it stands on), given when it differs from fields; the face names a pick keeps (a face's name, an edge's faces) are strings, which write back exactly
+- Returns {id, name, kind, body, visible, suppressed, error, warning, pipe_error_mm, fields, unset, values}: unset names the fields holding no value, which fields leaves out; values is the data as the feature is built now (formulas worked out, a plane following what it stands on), given when it differs from fields; the face names a pick keeps (a face's name, an edge's faces) are strings, which write back exactly
 
 Notes:
 
 - `fields` keep the plain numbers a formula stands over: read `values` for what the feature is built from. A body's id is refused ("is not a feature of this document").
+- `pipe_error_mm` is the achieved geometric error bound in millimetres for a successfully rebuilt certified pipe. It is absent without a current result. The saved request is `fields.Pipe.certification`, not the achieved bound.
 
 See also `pc.doc.parameters`, `pc.doc.features`.
 
@@ -4140,6 +4141,7 @@ Notes:
 - `sketch` is the profile; with no sketch, `face_point` and `face_normal` name a flat face of the solid to sweep instead (`profile_face`). The path is `spine`, a sketch id; left out, it is the latest other sketch of the profile's body (the body's latest sketch, for a face). `path_edges`, edges of the solid each `{point = {x, y, z}, direction = {x, y, z}}`, run it along them instead. The profile sits at either end of the path, and the pipe runs from there.
 - `spine` may be a sketch of any body. Left out, it is refused when the profile's body has no other sketch.
 - A path's sharp corners are mitred (`corner = "Transformed"`); `orientation` sets how the profile turns along it.
+- `certification = 0.001` requests a certified sweep within 0.001 mm. Use a single regular spine edge and a polygonal or circular section. Additional sections and unsupported frames are refused, not swept without a certificate. After `pc.doc.rebuild()`, `pc.doc.feature{id = pipe}.pipe_error_mm` gives the achieved bound in mm. The bound applies to the sweep, not the display mesh or a later boolean operation. Omit the request for an ordinary pipe. To turn it off on an existing pipe, use `pc.design.set{feature = pipe, certification = false}`.
 - `path_curves`, ids of the path sketch's curves, makes the path of those alone, one chain; left out, the path is every curve the sketch draws. The toolbar's Pipe with curves of a sketch picked in the view takes that sketch's picked curves as the path, and as the profile a flat face of the solid picked with them, else the body's latest other sketch.
 
 See also `pc.doc.rebuild`, `pc.design.set`, `pc.design.subtractive_pipe`, `pc.sketch.polyline`.
@@ -4176,6 +4178,7 @@ Notes:
 - `sketch` is the profile; with no sketch, `face_point` and `face_normal` name a flat face of the solid to sweep instead (`profile_face`). The path is `spine`, a sketch id; left out, it is the latest other sketch of the profile's body (the body's latest sketch, for a face). `path_edges`, edges of the solid each `{point = {x, y, z}, direction = {x, y, z}}`, run it along them instead. The profile sits at either end of the path, and the pipe runs from there.
 - `spine` may be a sketch of any body. Left out, it is refused when the profile's body has no other sketch.
 - A path's sharp corners are mitred (`corner = "Transformed"`); `orientation` sets how the profile turns along it.
+- `certification = 0.001` requests a certified sweep within 0.001 mm. Use a single regular spine edge and a polygonal or circular section. Additional sections and unsupported frames are refused, not swept without a certificate. After `pc.doc.rebuild()`, `pc.doc.feature{id = pipe}.pipe_error_mm` gives the achieved bound in mm. The bound applies to the sweep, not the display mesh or a later boolean operation. Omit the request for an ordinary pipe. To turn it off on an existing pipe, use `pc.design.set{feature = pipe, certification = false}`.
 - `path_curves`, ids of the path sketch's curves, makes the path of those alone, one chain; left out, the path is every curve the sketch draws. The toolbar's Pipe with curves of a sketch picked in the view takes that sketch's picked curves as the path, and as the profile a flat face of the solid picked with them, else the body's latest other sketch.
 - It is refused in a body with no solid feature yet.
 
@@ -5256,6 +5259,7 @@ assert(pc.doc.measure{body = tool}.volume > 0, "the tool body keeps its own soli
 
 Notes:
 
+- For a pipe, `certification = 0.001` requests a certified maximum error in mm; `certification = false` clears it. Lua's `nil` leaves the field unchanged. Zero and negative numbers remain certification requests and must be refused at rebuild, not treated as disabling certification.
 - It builds nothing: `pc.doc.rebuild()` builds the change and tells what fails. A misspelt field is refused, naming the fields the feature has.
 - A sketch is not a Design feature and is refused; the `sketch.*` commands change it.
 

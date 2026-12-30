@@ -26,8 +26,8 @@ pub use chain::{
 };
 pub use run::{BodyBuild, Build, KernelStep, ShapeReader, build_all};
 pub use store::{
-    Begun, Landed, Next, begin, clear_unbuilt, land_shape, record_failure, store_answers,
-    store_read_limit, store_solid,
+    Begun, Landed, Next, begin, clear_unbuilt, land_shape, pipe_build_stamp, record_failure,
+    store_answers, store_read_limit, store_solid,
 };
 
 pub use kernel_ogeom::{ChainCache, LimitReading, OgeomKernel};

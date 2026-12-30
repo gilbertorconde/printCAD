@@ -62,6 +62,8 @@ struct Saved {
     projected: Vec<(ChainProjection, Projected)>,
     /// The warnings of the ops before `at`.
     warned: Vec<OpWarning>,
+    /// The achieved bounds of certified pipe ops before `at`.
+    pipe_errors: Vec<(usize, f64)>,
     /// The solid before the first op of the feature `at` belongs to, and
     /// what that feature's ops so far would say if it changed nothing.
     feature: FeatureStart,
@@ -238,6 +240,15 @@ fn op_keys(
         .map(|(index, (op, tag))| {
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
             hash_json(serde_json::to_vec(op), &mut hasher);
+            // Nonfinite requests must not share JSON null's cache key
+            // with an ordinary pipe.
+            match op.inner() {
+                SolidOp::Pipe { certification, .. }
+                | SolidOp::PipeThrough { certification, .. } => {
+                    certification.map(f64::to_bits).hash(&mut hasher);
+                }
+                _ => {}
+            }
             tag.hash(&mut hasher);
             // An op a later pattern leaves out builds another solid.
             withheld[index].hash(&mut hasher);
@@ -588,6 +599,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
         .map(|p| (Err(unanswered(p.after_op)), None))
         .collect();
     let mut warnings: Vec<OpWarning> = Vec::new();
+    let mut pipe_errors: Vec<(usize, f64)> = Vec::new();
     let mut feature = FeatureStart::default();
     // Two ops of one feature carry the same tag, and stand together.
     let one_feature = |a: usize, b: usize| match (tags.get(a), tags.get(b)) {
@@ -622,6 +634,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
             tools = saved.tools.clone();
             touched = saved.touched.clone();
             warnings = saved.warned.clone();
+            pipe_errors = saved.pipe_errors.clone();
             feature = saved.feature.clone();
             for (probe, answer) in probes.iter().zip(answers.iter_mut()) {
                 if let Some((_, known)) = saved.answered.iter().find(|(q, _)| q == probe) {
@@ -692,6 +705,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 answered: answered_before(probes, &answers, index),
                 projected: answered_before(projections, &projected, index),
                 warned: warnings.clone(),
+                pipe_errors: pipe_errors.clone(),
                 feature: feature.clone(),
             });
         }
@@ -815,6 +829,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
             }
         }
         let mut tool_snapshot: Option<ToolSnapshot> = None;
+        let mut pipe_error = None;
         preview_dresses_up |= previewing(index)
             && matches!(
                 solid_op,
@@ -1029,12 +1044,21 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 frame,
                 corner,
                 sections,
+                certification,
                 op,
             } => {
                 let building = naming::ToolBuild::start();
-                let tool =
-                    ops::loft_pipe::pipe_tool(&mut model, profile, spine, frame, *corner, sections)
-                        .map_err(&err)?;
+                let (tool, error) = ops::loft_pipe::pipe_tool(
+                    &mut model,
+                    profile,
+                    spine,
+                    frame,
+                    *corner,
+                    sections,
+                    *certification,
+                )
+                .map_err(&err)?;
+                pipe_error = error;
                 let built = building.take();
                 // Its walls are named after the profile's segments they
                 // were swept from, as the kernel's record says.
@@ -1058,10 +1082,11 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 frame,
                 corner,
                 sections,
+                certification,
                 op,
             } => {
                 let building = naming::ToolBuild::start();
-                let tool = ops::loft_pipe::pipe_through_tool(
+                let (tool, error) = ops::loft_pipe::pipe_through_tool(
                     &mut model,
                     base.as_ref(),
                     profile,
@@ -1070,8 +1095,10 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                     frame,
                     *corner,
                     sections,
+                    *certification,
                 )
                 .map_err(&err)?;
+                pipe_error = error;
                 let built = building.take();
                 // A sketch's walls are named after its segments, as a
                 // pipe's are; a face's after the faces round it.
@@ -1505,6 +1532,9 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
             }
             SolidOp::WithTolerance { .. } => unreachable!("read out of its wrapper above"),
         };
+        if let Some(error) = pipe_error {
+            pipe_errors.push((index, error));
+        }
 
         warnings.extend(
             crate::probe::take_found_by_position()
@@ -1585,6 +1615,11 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                     .warnings
                     .extend(warnings.iter().filter(|w| w.op_index == index).cloned());
                 result.warnings.sort_by_key(|w| w.op_index);
+                // Bounds through the edited op belong to this build,
+                // even when its geometry matches an earlier request.
+                result.pipe_errors.retain(|&(op, _)| op > index);
+                result.pipe_errors.extend_from_slice(&pipe_errors);
+                result.pipe_errors.sort_by_key(|&(op, _)| op);
                 if let Some(cache) = cache.as_deref_mut() {
                     cache.reused = true;
                 }
@@ -1709,6 +1744,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
         warnings,
         probe_warnings: noted(&answers),
         projection_warnings: noted(&projected),
+        pipe_errors,
         size_limit,
         size_limit_to_come,
     };
@@ -1746,6 +1782,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
             answered,
             projected,
             warned: result.warnings.clone(),
+            pipe_errors: result.pipe_errors.clone(),
             feature,
         });
     }

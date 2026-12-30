@@ -390,6 +390,8 @@ pub(crate) struct Builds {
     pub stale: std::collections::HashSet<Uuid>,
     /// The serial of each body's build out on the kernel thread.
     pub serials: std::collections::HashMap<Uuid, u64>,
+    /// Input stamps of the submitted builds, kept until their answers land.
+    pub pipe_builds: std::collections::HashMap<Uuid, core_document::PipeBuildStamp>,
     /// How long each body's last build took on the kernel thread.
     pub times: std::collections::HashMap<Uuid, std::time::Duration>,
     /// Bodies whose build out was dropped for a newer plan: its

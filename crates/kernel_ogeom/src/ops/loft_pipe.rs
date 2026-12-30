@@ -388,10 +388,11 @@ pub fn pipe_tool(
     frame: &PipeFrame,
     corner: PipeCorner,
     sections: &[Profile],
-) -> Result<Shape, String> {
+    certification: Option<f64>,
+) -> Result<(Shape, Option<f64>), String> {
     let built = profile::build_profile(model, prof)?;
     let normal = profile::plane_normal(&prof.plane).map_err(|e| format!("pipe profile: {e}"))?;
-    let spine_wire = spine_of(model, spine)?;
+    let spine_wire = spine_of(model, spine, certification.is_some())?;
     let mut faces = Vec::with_capacity(sections.len());
     for section in sections {
         faces.push(section_face(model, section)?);
@@ -404,11 +405,15 @@ pub fn pipe_tool(
         frame,
         corner,
         faces,
+        certification,
     )
 }
 
 /// The wire of a sketch's path.
-fn spine_of(model: &mut Model, spine: &Profile) -> Result<Shape, String> {
+fn spine_of(model: &mut Model, spine: &Profile, certified: bool) -> Result<Shape, String> {
+    if certified && spine.wires.len() != 1 {
+        return Err("a certified pipe needs exactly one spine wire".into());
+    }
     let spine_wire_desc = spine
         .wires
         .first()
@@ -439,7 +444,8 @@ pub fn pipe_through_tool(
     frame: &PipeFrame,
     corner: PipeCorner,
     sections: &[LoftSection],
-) -> Result<Shape, String> {
+    certification: Option<f64>,
+) -> Result<(Shape, Option<f64>), String> {
     let (built, normal) = match profile {
         LoftSection::Profile(prof) => (
             profile::build_profile(model, prof)?,
@@ -466,7 +472,7 @@ pub fn pipe_through_tool(
         LoftSection::Point(_) => return Err("a pipe's profile is a region, not a point".into()),
     };
     let spine_wire = match path {
-        PipePath::Profile(spine) => spine_of(model, spine)?,
+        PipePath::Profile(spine) => spine_of(model, spine, certification.is_some())?,
         PipePath::Edges(picks) => {
             let base = base.ok_or("a path along edges needs a solid to take them from")?;
             let edges = super::dressup::picked_edges(model, base, picks)?;
@@ -514,6 +520,7 @@ pub fn pipe_through_tool(
         frame,
         corner,
         faces,
+        certification,
     )
 }
 
@@ -534,6 +541,7 @@ enum Anchor {
 
 /// Sweep the built profile (whose plane's normal is `normal`) down
 /// `spine`, as [`pipe_tool`] says.
+#[allow(clippy::too_many_arguments)]
 fn pipe_from(
     model: &mut Model,
     built: profile::BuiltProfile,
@@ -542,7 +550,16 @@ fn pipe_from(
     frame: &PipeFrame,
     corner: PipeCorner,
     section_faces: Vec<Shape>,
-) -> Result<Shape, String> {
+    certification: Option<f64>,
+) -> Result<(Shape, Option<f64>), String> {
+    if certification.is_some() {
+        if !section_faces.is_empty() {
+            return Err("certified pipes do not support further sections".into());
+        }
+        if corner != PipeCorner::Transformed {
+            return Err("certified pipes do not support corner transitions".into());
+        }
+    }
     let (spine_wire, anchor) = spine;
     // The walls are named after the profile's segments.
     crate::naming::record_profile(&built);
@@ -602,7 +619,7 @@ fn pipe_from(
         faces.extend(section_faces);
         let frenet = matches!(frame, PipeFrame::Frenet);
         return make_pipe_sections(model, &faces, spine_wire, frenet, SKIN_TOLERANCE, tol())
-            .map(traced)
+            .map(|built| (traced(built), None))
             .map_err(|e| format!("pipe sweep failed: {e}"));
     }
 
@@ -610,6 +627,19 @@ fn pipe_from(
     let placed = transformed(model, &faces, place)
         .map(traced)
         .map_err(|e| format!("placing the pipe profile failed: {e}"))?;
+    if let Some(tolerance) = certification {
+        let certified = ogeom::offset::make_pipe_shell_certified(
+            model,
+            &placed,
+            spine_wire,
+            &law,
+            &ogeom::offset::SpineLaw::Linear(0.0),
+            tolerance,
+            tol(),
+        )
+        .map_err(|e| format!("certified pipe sweep failed: {e}"))?;
+        return Ok((traced(certified.built), Some(certified.error)));
+    }
     make_pipe_shell_with(
         model,
         &placed,
@@ -619,7 +649,7 @@ fn pipe_from(
         SKIN_TOLERANCE,
         tol(),
     )
-    .map(traced)
+    .map(|built| (traced(built), None))
     .map_err(|e| format!("pipe sweep failed: {e}"))
 }
 

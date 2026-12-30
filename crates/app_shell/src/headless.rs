@@ -1550,6 +1550,7 @@ endsolid t
         let mut app = unbuilt(&registry);
         let mut worker = KernelWorker::spawn();
         let detail = TessellationSettings::default();
+        let mut pipe_builds = std::collections::HashMap::new();
         for _ in 0..32 {
             let jobs = registry.rebuild_jobs(&mut app);
             if jobs.is_empty() {
@@ -1558,6 +1559,11 @@ endsolid t
             for job in jobs {
                 let begun = build_driver::begin(&mut app, job);
                 if let Next::Build(plan) = begun.next {
+                    if let Some(stamp) =
+                        build_driver::pipe_build_stamp(&mut app, begun.body, &plan.ops)
+                    {
+                        pipe_builds.insert(begun.body.0, stamp);
+                    }
                     worker.request_build_solid(
                         begun.body.0,
                         plan.ops,
@@ -1583,7 +1589,14 @@ endsolid t
                             ..
                         } => {
                             let body = core_document::BodyId(body_id);
-                            store_answers(&mut app, &op_features, &probes, &projections, &result);
+                            store_answers(
+                                &mut app,
+                                &op_features,
+                                &probes,
+                                &projections,
+                                &result,
+                                pipe_builds.remove(&body_id),
+                            );
                             store_solid(&mut app, body, *result);
                             if let Some(failed) = failed {
                                 record_failure(&mut app, &failed);
@@ -1594,6 +1607,9 @@ endsolid t
                             failure,
                             nothing_built,
                         } => {
+                            if let Some(stamp) = pipe_builds.remove(&body_id) {
+                                app.derived_mut().finish_pipe_build(stamp);
+                            }
                             record_failure(&mut app, &failure);
                             if nothing_built {
                                 clear_unbuilt(&mut app, core_document::BodyId(body_id));
