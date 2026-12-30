@@ -33,8 +33,15 @@ pub fn tessellate_blob(
         .map_err(|e| KernelError::Other(anyhow::anyhow!("tessellation failed: {e}")))
 }
 
+#[cfg(test)]
+thread_local! {
+    static SNAPSHOT_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Deserialize a native-format blob that carries exactly one root shape.
 pub fn read_blob(brep_blob: &[u8]) -> KernelResult<(Model, Shape)> {
+    #[cfg(test)]
+    SNAPSHOT_READS.set(SNAPSHOT_READS.get() + 1);
     let text = std::str::from_utf8(brep_blob)
         .map_err(|_| KernelError::InvalidInput("shape snapshot is not valid UTF-8".into()))?;
     let (model, roots) = ogeom::io::native::read(text)
@@ -975,6 +982,37 @@ mod tests {
         }
         pairs.sort_unstable();
         assert_eq!(pairs, vec![(0, 1), (0, 2), (1, 3), (2, 3)]);
+    }
+
+    #[test]
+    fn projecting_edges_reads_one_snapshot_and_keeps_errors_in_pick_order() {
+        use kernel_api::{KernelQueries, ProfilePlane, ProjectedEdge};
+        let tol = tolerances();
+        let mut model = Model::with_tolerances(tol);
+        let block = ogeom::algo::make_box(
+            &mut model,
+            ogeom::math::Frame::WORLD,
+            (40.0, 40.0, 10.0),
+            tol,
+        )
+        .unwrap()
+        .shape;
+        let blob = write_blob(&model, &block).unwrap();
+        let picks = [[20., 40., 10.], [500.; 3], [20., 0., 10.]];
+        let before = SNAPSHOT_READS.get();
+        let answers = crate::QUERIES
+            .project_edges(&blob, &picks, &ProfilePlane::default())
+            .unwrap();
+        assert_eq!(SNAPSHOT_READS.get() - before, 1);
+        let [
+            Ok(ProjectedEdge::Line { start: a, .. }),
+            Err(_),
+            Ok(ProjectedEdge::Line { start: b, .. }),
+        ] = answers.as_slice()
+        else {
+            panic!("{answers:?}");
+        };
+        assert_eq!([a[1], b[1]], [40., 0.]);
     }
 
     #[test]

@@ -704,6 +704,9 @@ projections between the two. New projections follow the construction
 mode: guides in it, counting out of it. Projected geometry is never
 dragged.
 
+When you bring in several edges at once, each solid is read once for the
+batch. Edges are added in pick order, skipping projections already present.
+
 Adding an edge reuses the projections of unchanged edges when checking for
 lost references. Moving the sketch plane or replacing the source shape
 causes those references to be checked again.

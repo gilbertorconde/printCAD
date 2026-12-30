@@ -294,6 +294,20 @@ pub trait KernelQueries: Send + Sync {
         plane: &ProfilePlane,
     ) -> KernelResult<ProjectedEdge>;
 
+    /// Project picks on one snapshot in input order. A bad pick fails only
+    /// its own slot; a snapshot that cannot be read fails the whole batch.
+    fn project_edges(
+        &self,
+        brep: &[u8],
+        picks: &[[f64; 3]],
+        plane: &ProfilePlane,
+    ) -> KernelResult<Vec<KernelResult<ProjectedEdge>>> {
+        Ok(picks
+            .iter()
+            .map(|&p| self.project_edge(brep, p, plane))
+            .collect())
+    }
+
     /// Points and tangents along the edge of `brep` nearest `near` (within
     /// a pick's reach of it), from the start of its curve: one per entry of
     /// `stations`, each a fraction of the edge's length (0 its start, 1 its
