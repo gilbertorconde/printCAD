@@ -4997,6 +4997,28 @@ fn holes_patterned_round_a_closed_circle_go_evenly_round_it() {
             "{reversed}: {volume}"
         );
         assert_eq!(holes.len(), count as usize, "{reversed}: {holes:?}");
+        let ops = wb_design::body_build_ops(&doc, body).unwrap().ops;
+        let steps = ops
+            .iter()
+            .find_map(|op| match op {
+                kernel_api::SolidOp::Pattern { steps, .. } => Some(steps),
+                _ => None,
+            })
+            .unwrap();
+        let dots =
+            kernel_api::KernelQueries::pattern_transforms(&kernel_ogeom::QUERIES, None, steps)
+                .unwrap();
+        assert_eq!(dots.len(), 6);
+        for (i, m) in dots.iter().enumerate() {
+            let at = |row: usize| 70. * m[row][0] + 40. * m[row][1] + 4. * m[row][2] + m[row][3];
+            let (x, y) = (at(0), at(1));
+            let angle = i as f64 * PI / 3. * if reversed { -1. } else { 1. };
+            assert!((x - 40. - 30. * angle.cos()).hypot(y - 40. - 30. * angle.sin()) < 1e-6);
+            let drilled = holes
+                .iter()
+                .any(|h| (x - f64::from(h[0])).hypot(y - f64::from(h[1])) < 1e-3);
+            assert_eq!(drilled, count == 6 || i != 3);
+        }
         for at in &holes {
             let r = (at[0] - 40.0).hypot(at[1] - 40.0);
             assert!((r - 30.0).abs() < 1e-3, "off the circle: {at:?}");
