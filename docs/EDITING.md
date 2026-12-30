@@ -541,6 +541,12 @@ on the solid as it stands each time the body builds, so a fillet or a
 hole added or resized before it is found again, and deletes them as
 Delete faces does. A solid with nothing that small builds unchanged.
 
+On a solid with one shell, a selection of complete analytic rounds or
+chamfers restores sharp edges from the adjoining surfaces. Include the
+whole tangent chain and its corner faces. If the sharp edge is ambiguous
+or the kernel cannot rule out interference, the feature reports why.
+Selections mixed with holes or slots use general face removal instead.
+
 **Offset faces** pushes or pulls picked faces along their outward
 normals (negative into the material; a bore offset in widens), and
 **Move faces** shifts them, or turns them about an axis; in both the faces
