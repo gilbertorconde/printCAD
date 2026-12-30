@@ -4041,17 +4041,29 @@ fn a_cone_and_a_torus_carry_their_sizes() {
 #[test]
 fn a_solid_mirrors_across_a_plane() {
     use kernel_api::KernelQueries;
-    let cube = [box_of(10.0, 20.0, 30.0)];
-    let solid = chain(&cube);
-    let mirrored = kernel_ogeom::QUERIES
-        .mirror(&solid.brep_blob, [20.0, 0.0, 0.0], [1.0, 0.0, 0.0])
-        .unwrap();
-    let measured = kernel_ogeom::QUERIES.measure(&mirrored).unwrap();
-    assert!(
-        (measured.volume_mm3.unwrap() - 6000.0).abs() < 1e-6,
-        "{measured:?}"
-    );
-    assert!((measured.centre_mm[0] - 35.0).abs() < 1e-6, "{measured:?}");
+    let query = &kernel_ogeom::QUERIES;
+    let solid = chain(&[box_of(10.0, 20.0, 30.0)]);
+    let original = &solid.brep_blob;
+    let origin = [20.0, 0.0, 0.0];
+    for (normal, centre) in [
+        ([1.0, 0.0, 0.0], [35.0, 10.0, 15.0]),
+        // Across x + y = 20, (x, y) maps to (20 - y, 20 - x).
+        ([3.0, 3.0, 0.0], [10.0, 15.0, 15.0]),
+    ] {
+        let image = query.mirror(original, origin, normal).unwrap();
+        let measured = query.measure(&image).unwrap();
+        assert!((measured.volume_mm3.unwrap() - 6000.0).abs() < 1e-6);
+        for (got, want) in measured.centre_mm.into_iter().zip(centre) {
+            assert!((got - want).abs() < 1e-6, "{measured:?}");
+        }
+        let back = query.mirror(&image, origin, normal).unwrap();
+        let common = query
+            .overlap(original, &back, &translate(0.0, 0.0, 0.0))
+            .unwrap()
+            .unwrap();
+        assert!((common.volume_mm3 - 6000.0).abs() < 1e-6);
+    }
+    assert!(query.mirror(original, origin, [0.0; 3]).is_err());
 }
 
 fn yz_plane() -> ProfilePlane {

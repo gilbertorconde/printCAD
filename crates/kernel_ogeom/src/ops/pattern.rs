@@ -11,10 +11,11 @@ use kernel_api::{
     ExtrudeTermination, PipeFrame, Placement, Profile, ProfilePlane, SolidOp, SweepKind,
 };
 use ogeom::algo::{copied, general_transformed_shape, transformed};
-use ogeom::math::{GeneralTransform, Matrix3, Transform, Vector};
+use ogeom::math::{Direction, GeneralTransform, Matrix3, Transform, Vector};
 use ogeom::topo::{Model, Shape};
 
 use super::tol;
+use crate::convert::{point, vector};
 
 pub enum PatternTool {
     /// Re-run this shape-producing op per instance.
@@ -638,19 +639,20 @@ pub(crate) fn moved(
         .shape)
 }
 
-/// A copy of `shape` mirrored by the reflecting isometry `matrix`.
+/// An independent copy reflected across the plane through `origin`.
 pub(crate) fn mirrored(
     model: &mut Model,
     shape: &Shape,
-    matrix: &[[f64; 4]; 4],
+    origin: [f64; 3],
+    normal: [f64; 3],
 ) -> Result<Shape, String> {
-    if !is_isometry(matrix) {
-        return Err("a mirror must keep lengths".into());
-    }
+    let direction =
+        Direction::new(vector(normal), tol()).map_err(|_| "a mirror plane needs a normal")?;
+    let mirror = Transform::plane_mirror(point(origin), direction);
     let fresh = copied(model, shape)
         .map_err(|e| format!("copying the shape failed: {e}"))?
         .shape;
-    Ok(transformed(model, &fresh, reflection_of(matrix))
+    Ok(transformed(model, &fresh, mirror)
         .map_err(|e| format!("mirroring the shape failed: {e}"))?
         .shape)
 }
