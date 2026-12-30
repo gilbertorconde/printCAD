@@ -332,11 +332,12 @@ assert(not list[1].visible, "a pad hides its sketch")
 `pc.doc.feature`: A feature with its fields.
 
 - `id` (id)
-- Returns {id, name, kind, body, visible, suppressed, error, warning, fields, unset, values}: unset names the fields holding no value, which fields leaves out; values is the data as the feature is built now (formulas worked out, a plane following what it stands on), given when it differs from fields; the face names a pick keeps (a face's name, an edge's faces) are strings, which write back exactly
+- Returns {id, name, kind, body, visible, suppressed, error, warning, pipe_error_mm, fields, unset, values}: unset names the fields holding no value, which fields leaves out; values is the data as the feature is built now (formulas worked out, a plane following what it stands on), given when it differs from fields; the face names a pick keeps (a face's name, an edge's faces) are strings, which write back exactly
 
 Notes:
 
 - `fields` keep the plain numbers a formula stands over: read `values` for what the feature is built from. A body's id is refused ("is not a feature of this document").
+- `pipe_error_mm` is the achieved geometric error bound in millimetres for a successfully rebuilt certified pipe. It is absent without a current result. The saved request is `fields.Pipe.certification`, not the achieved bound.
 
 See also `pc.doc.parameters`, `pc.doc.features`.
 
@@ -1575,6 +1576,8 @@ Notes:
 - `bodies` (list, optional): The bodies to write; every visible one a bench does not mark as bought when left out
 - `tolerance` (number, optional): The mesh formats' distance to the true surface, mm (0.01)
 - `angle` (number, optional): The mesh formats' largest turn between facets, degrees (5)
+- `min_edge` (number, optional): Stop mesh refinement before a split would make a shorter edge, mm
+- `max_edge` (number, optional): Maximum mesh edge length on exact bodies, mm
 - `textures` (boolean, optional): Whether the mesh formats press the bodies' surface textures in (true)
 - `layout` (boolean, optional): The print layout (doc.print_layout) rather than the bodies where they sit; of the parts of `bodies` alone when they are given
 - `per_body` (boolean, optional): A file per body (per copy, laid out), each named after it, in the folder `path` names; files of the same name there are replaced
@@ -2182,7 +2185,7 @@ assert(pc.doc.feature{id = side}.body == body)
 assert(#pc.doc.bodies() == 1, "both sketches went in the one body")
 ```
 
-`pc.sketch.import_dxf`: Make a sketch of a DXF drawing: its lines, arcs, circles, ellipses and polylines as sketch curves, splines as lines through points on them, hidden ones as construction, ends that meet sharing one point.
+`pc.sketch.import_dxf`: Make a sketch of a DXF drawing: import lines, arcs, circles, ellipses, polylines and B-splines as sketch curves, join fit-only points with lines, and mark hidden curves as construction. Ends that meet share one point.
 
 - `body` (id, optional): The body it belongs to; the selected body, else a new one
 - `plane` (string, optional): XY (the default), XZ or YZ
@@ -2495,7 +2498,7 @@ assert(m.min[1] > -1e-6, "counter-clockwise from -90 to 90 is the right half")
 
 Notes:
 
-- At true scale, R2000, the unit declared. Lines, circles and arcs are written as themselves, other curves as polylines within 0.01 mm, on layer ELEMENTS, construction and projected guides dashed on CONSTRUCTION. The pictures' edges, thinned to 0.01 mm, go dashed on PICTURE_EDGES; text blocks as TEXT on NOTES, with a traceability line under the drawing: the scale, each picture's mm per pixel and where it came from, and the sketch's frame. Points are left out.
+- At true scale, R2000, the unit declared. Lines, circles, arcs and B-splines are written as themselves, other curves as polylines within 0.01 mm, on layer ELEMENTS, construction and projected guides dashed on CONSTRUCTION. The pictures' edges, thinned to 0.01 mm, go dashed on PICTURE_EDGES; text blocks as TEXT on NOTES, with a traceability line under the drawing: the scale, each picture's mm per pixel and where it came from, and the sketch's frame. Points are left out.
 
 See also `pc.sketch.export_csv`, `pc.sketch.import_dxf`.
 
@@ -4138,6 +4141,9 @@ Notes:
 - `sketch` is the profile; with no sketch, `face_point` and `face_normal` name a flat face of the solid to sweep instead (`profile_face`). The path is `spine`, a sketch id; left out, it is the latest other sketch of the profile's body (the body's latest sketch, for a face). `path_edges`, edges of the solid each `{point = {x, y, z}, direction = {x, y, z}}`, run it along them instead. The profile sits at either end of the path, and the pipe runs from there.
 - `spine` may be a sketch of any body. Left out, it is refused when the profile's body has no other sketch.
 - A path's sharp corners are mitred (`corner = "Transformed"`); `orientation` sets how the profile turns along it.
+- `certification = 0.001` requests a certified sweep within 0.001 mm. Use a single regular spine edge and a polygonal or circular section. Additional sections and unsupported frames are refused, not swept without a certificate. After `pc.doc.rebuild()`, `pc.doc.feature{id = pipe}.pipe_error_mm` gives the achieved bound in mm. The bound applies to the sweep, not the display mesh or a later boolean operation. Omit the request for an ordinary pipe. To turn it off on an existing pipe, use `pc.design.set{feature = pipe, certification = false}`.
+- For a certified pipe, `orientation = {SurfaceNormal = {support = {point = {5, 5, 10}, normal = {0, 0, 1}}}}` uses the plane or cylinder carrying a picked face of the body. Use `FaceNormal` instead of `SurfaceNormal` to require the path to stay within that particular face's boundaries. The point and outward normal are in the body's frame. Neither choice falls back to Standard.
+- On a certified pipe, `twist = {Linear = -90}` turns the section uniformly per unit length. `twist = {Through = {{0.5, 45}, {1, -90}}}` reaches 45° halfway along the path and ends at −90°. Angles are absolute offsets in degrees from the chosen frame, positive by the right-hand rule about the direction of travel. They add to the frame without scaling the section. The start is always 0° at share 0; omit that station. Shares must increase strictly and end at 1. The cubic between stations stays between their angles. Omit twist for zero or reset it with `twist = {Linear = 0}`.
 - `path_curves`, ids of the path sketch's curves, makes the path of those alone, one chain; left out, the path is every curve the sketch draws. The toolbar's Pipe with curves of a sketch picked in the view takes that sketch's picked curves as the path, and as the profile a flat face of the solid picked with them, else the body's latest other sketch.
 
 See also `pc.doc.rebuild`, `pc.design.set`, `pc.design.subtractive_pipe`, `pc.sketch.polyline`.
@@ -4174,6 +4180,9 @@ Notes:
 - `sketch` is the profile; with no sketch, `face_point` and `face_normal` name a flat face of the solid to sweep instead (`profile_face`). The path is `spine`, a sketch id; left out, it is the latest other sketch of the profile's body (the body's latest sketch, for a face). `path_edges`, edges of the solid each `{point = {x, y, z}, direction = {x, y, z}}`, run it along them instead. The profile sits at either end of the path, and the pipe runs from there.
 - `spine` may be a sketch of any body. Left out, it is refused when the profile's body has no other sketch.
 - A path's sharp corners are mitred (`corner = "Transformed"`); `orientation` sets how the profile turns along it.
+- `certification = 0.001` requests a certified sweep within 0.001 mm. Use a single regular spine edge and a polygonal or circular section. Additional sections and unsupported frames are refused, not swept without a certificate. After `pc.doc.rebuild()`, `pc.doc.feature{id = pipe}.pipe_error_mm` gives the achieved bound in mm. The bound applies to the sweep, not the display mesh or a later boolean operation. Omit the request for an ordinary pipe. To turn it off on an existing pipe, use `pc.design.set{feature = pipe, certification = false}`.
+- For a certified pipe, `orientation = {SurfaceNormal = {support = {point = {5, 5, 10}, normal = {0, 0, 1}}}}` uses the plane or cylinder carrying a picked face of the body. Use `FaceNormal` instead of `SurfaceNormal` to require the path to stay within that particular face's boundaries. The point and outward normal are in the body's frame. Neither choice falls back to Standard.
+- On a certified pipe, `twist = {Linear = -90}` turns the section uniformly per unit length. `twist = {Through = {{0.5, 45}, {1, -90}}}` reaches 45° halfway along the path and ends at −90°. Angles are absolute offsets in degrees from the chosen frame, positive by the right-hand rule about the direction of travel. They add to the frame without scaling the section. The start is always 0° at share 0; omit that station. Shares must increase strictly and end at 1. The cubic between stations stays between their angles. Omit twist for zero or reset it with `twist = {Linear = 0}`.
 - `path_curves`, ids of the path sketch's curves, makes the path of those alone, one chain; left out, the path is every curve the sketch draws. The toolbar's Pipe with curves of a sketch picked in the view takes that sketch's picked curves as the path, and as the profile a flat face of the solid picked with them, else the body's latest other sketch.
 - It is refused in a body with no solid feature yet.
 
@@ -4194,6 +4203,41 @@ pc.design.subtractive_pipe{sketch = profile, spine = path}
 assert(#pc.doc.rebuild() == 0, "the channel builds")
 local volume = pc.doc.measure{body = body}.volume
 assert(math.abs(volume - (2000 - math.pi * 4 * 20 / 2)) < 1e-3, volume)
+```
+
+`pc.design.two_rail`: Sweep a closed sketch along two ordered rails.
+
+- `sketch` (id, optional): The sketch it uses
+- `body` (id, optional): The body it goes in; the sketch's body when left out
+- `name` (string, optional): Its name in the tree
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
+- Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.two_rail")` list every one, with its kind, default and forms
+- Returns the feature's id
+
+Notes:
+
+- It makes the feature and builds nothing: a feature that cannot build is told by `pc.doc.rebuild()`, in the list it returns, and its body stays the solid before it. A misspelt field is refused here, naming the fields the feature has.
+- `sketch` supplies one closed profile. `first_rail` and `second_rail` are sketches, each with one open curve drawn from the profile plane. The starts mark two reference points, not necessarily corners. The section stays parallel to its starting plane, turning and scaling uniformly so the two points follow the rails. The rails must advance to matching heights at equal fractions of their curve parameters, not equal distances, and never meet.
+
+See also `pc.doc.rebuild`, `pc.design.set`, `pc.design.pipe`, `pc.surface.sweep`.
+
+Example: A rectangular transition that doubles in width and height.
+
+```lua
+local profile = pc.sketch.new{plane = "XY"}
+pc.sketch.rect{sketch = profile, x = 0, y = 0, width = 4, height = 2}
+local body = pc.doc.feature{id = profile}.body
+local function rail(x, finish)
+  local s = pc.sketch.new{body = body, plane = "XZ"}
+  pc.sketch.line{sketch = s, x1 = x, y1 = 0, x2 = finish, y2 = 12}
+  return s
+end
+local a, b = rail(0, 0), rail(4, 8)
+pc.design.two_rail{sketch = profile, first_rail = a, second_rail = b}
+assert(#pc.doc.rebuild() == 0, "the transition builds")
+local volume = pc.doc.measure{body = body}.volume
+assert(math.abs(volume - 224) < 1e-4, volume)
 ```
 
 `pc.design.helix`: Sweep a sketch along a helix.
@@ -4826,7 +4870,7 @@ Notes:
 - `sketch` is required, and `face_point` with `face_normal` names a face to project onto; `faces = {{point = .., normal = ..}, ...}` lists several, replacing that one.
 - The sketch's curves are carried along its plane's normal, either way, to the faces, landing on the side nearest the sketch: put the sketch beside the faces, not through the solid.
 - `mode` is "Emboss" (the default: the regions the curves enclose stand out by `height`), "Deboss" (they sink in by `height`) or "Split" (the faces are only split along the curves). `height` is 1 mm when left out.
-- `wrap = true` wraps the sketch onto the curved surface the faces lie on instead, its middle landing where the straight projection puts it. On a cylinder or cone it is unrolled, every length kept, its width running round the axis and its height along it, and the sketch's plane must not stand square to the axis. On a sphere, a torus or a free-form face it is laid as a flat sheet: lengths out from its middle are kept, lengths across them stretch with the surface's curvature. Every face must lie on that one surface.
+- `wrap = true` wraps the sketch onto the curved surface the faces lie on instead. Its centre lands on the nearest picked face in either direction along the sketch normal, passing through openings. On a cylinder or cone it is unrolled, every length kept, its width running round the axis and its height along it, and the sketch's plane must not stand square to the axis. On a sphere, a torus or a free-form face it is laid as a flat sheet: lengths out from its middle are kept, lengths across them stretch with the surface's curvature. Every face must lie on that one surface.
 
 See also `pc.doc.rebuild`, `pc.design.set`, `pc.doc.faces`, `pc.sketch.new`.
 
@@ -5254,6 +5298,7 @@ assert(pc.doc.measure{body = tool}.volume > 0, "the tool body keeps its own soli
 
 Notes:
 
+- For a pipe, `certification = 0.001` requests a certified maximum error in mm; `certification = false` clears it. Lua's `nil` leaves the field unchanged. Zero and negative numbers remain certification requests and must be refused at rebuild, not treated as disabling certification.
 - It builds nothing: `pc.doc.rebuild()` builds the change and tells what fails. A misspelt field is refused, naming the fields the feature has.
 - A sketch is not a Design feature and is refused; the `sketch.*` commands change it.
 

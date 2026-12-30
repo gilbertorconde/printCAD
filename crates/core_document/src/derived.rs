@@ -46,6 +46,26 @@ static NO_REFUSAL: kernel_api::EdgeRefusal = kernel_api::EdgeRefusal {
 /// plane there while the sketch is.
 pub type SketchNotePlaced = (crate::NotePlaced, Option<crate::notes::NotePlane>);
 
+/// The inputs of one body's submitted solid build. Invalidated by edits
+/// and by a newer build, even after the dirty flags have been cleared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PipeBuildStamp {
+    body: BodyId,
+    revision: crate::DataRevision,
+    prefix: bool,
+}
+
+impl PipeBuildStamp {
+    /// The result stops at the edited feature; the rest of this same
+    /// input plan still awaits its full build.
+    pub fn for_prefix(self) -> Self {
+        Self {
+            prefix: true,
+            ..self
+        }
+    }
+}
+
 /// A document's derived build state. See the module notes.
 #[derive(Debug, Clone, Default)]
 pub struct Derived {
@@ -79,6 +99,10 @@ pub struct Derived {
     /// The reading of each feature's size limit its last preview build
     /// left to come after it (`SolidBuildResult::size_limit_to_come`).
     pub(crate) size_limits_to_come: HashMap<FeatureId, u64>,
+    /// Achieved certified pipe bounds in millimetres, with their body.
+    pub(crate) pipe_errors: HashMap<FeatureId, (BodyId, f64)>,
+    /// The submitted build whose pipe bounds each body can still accept.
+    pub(crate) pipe_builds: HashMap<BodyId, crate::DataRevision>,
     /// Mesh build measurements and source vertices, keyed by the full plan.
     pub(crate) mesh_results: HashMap<BodyId, rebuild::MeshResult>,
     /// The cosmetic threads the features in the bodies' builds declare,
@@ -175,9 +199,45 @@ impl Derived {
             .map_or(&NO_REFUSAL, |status| &status.refused_edges)
     }
 
+    /// The achieved bound in millimetres from a current certified pipe
+    /// build. Ordinary, stale, failed and unbuilt pipes have no bound.
+    pub fn pipe_error(&self, feature: FeatureId) -> Option<f64> {
+        self.pipe_errors.get(&feature).map(|(_, error)| *error)
+    }
+
+    /// Drop a body's certified bounds and any outstanding build's right
+    /// to replace them.
+    pub fn invalidate_pipe_errors(&mut self, body: BodyId) {
+        self.pipe_builds.remove(&body);
+        self.pipe_errors.retain(|_, (owner, _)| *owner != body);
+    }
+
+    /// Name the current inputs of a body's build when its plan is made.
+    pub fn start_pipe_build(&mut self, body: BodyId) -> PipeBuildStamp {
+        self.invalidate_pipe_errors(body);
+        let revision = crate::DataRevision::default();
+        self.pipe_builds.insert(body, revision);
+        PipeBuildStamp {
+            body,
+            revision,
+            prefix: false,
+        }
+    }
+
+    /// Retire a completed or abandoned request without disturbing a newer
+    /// build's stamp or already landed certified bounds.
+    pub fn finish_pipe_build(&mut self, stamp: PipeBuildStamp) {
+        if self.pipe_builds.get(&stamp.body) == Some(&stamp.revision) {
+            self.pipe_builds.remove(&stamp.body);
+        }
+    }
+
     /// Record (or clear) a recompute error on a feature, which drops the
     /// edges a refused fillet or chamfer kept with it.
     pub fn set_feature_error(&mut self, feature: FeatureId, error: Option<String>) {
+        if error.is_some() {
+            self.pipe_errors.remove(&feature);
+        }
         let status = self.status.entry(feature).or_default();
         status.error = error;
         status.refused_edges = Default::default();
@@ -191,6 +251,7 @@ impl Derived {
         error: String,
         edges: kernel_api::EdgeRefusal,
     ) {
+        self.pipe_errors.remove(&feature);
         let status = self.status.entry(feature).or_default();
         status.error = Some(error);
         status.refused_edges = edges;
@@ -199,6 +260,7 @@ impl Derived {
     /// Clear `feature`'s errors and warnings.
     pub(crate) fn clear_status(&mut self, feature: FeatureId) {
         self.status.remove(&feature);
+        self.pipe_errors.remove(&feature);
     }
 
     /// Keep a build's warnings on the features they are about: an op's on
@@ -443,6 +505,47 @@ pub struct DerivedMut<'a> {
 }
 
 impl<'a> DerivedMut<'a> {
+    /// Keep a successful build's certified pipe bounds only while its
+    /// input stamp holds, mapping operation indices to current features.
+    pub fn store_pipe_errors(
+        &mut self,
+        stamp: PipeBuildStamp,
+        op_features: &[FeatureId],
+        errors: &[(usize, f64)],
+    ) {
+        if self.doc.derived.pipe_builds.get(&stamp.body) != Some(&stamp.revision) {
+            return;
+        }
+        self.doc
+            .derived
+            .pipe_errors
+            .retain(|_, (body, _)| *body != stamp.body);
+        for &(op, error) in errors {
+            let Some(&feature) = op_features.get(op) else {
+                continue;
+            };
+            if !error.is_finite()
+                || error < 0.0
+                || !self.doc.feature_in_build(feature)
+                || self
+                    .doc
+                    .get_feature_meta(feature)
+                    .is_none_or(|node| node.body != Some(stamp.body) || node.dirty)
+            {
+                continue;
+            }
+            self.doc
+                .derived
+                .pipe_errors
+                .entry(feature)
+                .and_modify(|(_, kept)| *kept = kept.max(error))
+                .or_insert((stamp.body, error));
+        }
+        if !stamp.prefix {
+            self.doc.derived.finish_pipe_build(stamp);
+        }
+    }
+
     pub(crate) fn new(doc: &'a mut Document) -> Self {
         debug_assert!(!doc.deriving, "derived_mut taken twice");
         doc.deriving = true;
@@ -452,6 +555,7 @@ impl<'a> DerivedMut<'a> {
     /// Clear recompute errors and warnings on every feature of a body (a
     /// rebuild is starting; its result will flag them again).
     pub fn clear_body_feature_errors(&mut self, body: BodyId) {
+        self.doc.derived.invalidate_pipe_errors(body);
         let ids: Vec<FeatureId> = self
             .doc
             .feature_tree
@@ -570,6 +674,7 @@ impl<'a> DerivedMut<'a> {
     /// Mark `feature` for rebuilding because something it is built from
     /// moved, without marking the document edited.
     pub fn mark_feature_stale(&mut self, feature: FeatureId) {
+        self.doc.invalidate_feature_pipe_errors(feature);
         self.doc.feature_tree.mark_dirty(feature);
     }
 }

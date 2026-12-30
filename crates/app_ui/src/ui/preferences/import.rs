@@ -38,6 +38,10 @@ pub(super) fn import_page(ui: &mut Ui, state: &mut PreferencesState, filter: &st
         "Angular tolerance",
         QtyField::degrees(&mut t.angular_tolerance_deg).range(0.5..=90.0),
     ));
+    rows.extend(crate::ui::edge_limits::rows(
+        &mut t.min_edge,
+        &mut t.max_edge,
+    ));
     rows.push(
         PrefRow::toggle("Weld across faces", &mut t.weld_cross_face)
             .hint("Merge vertices shared by faces with close normals"),

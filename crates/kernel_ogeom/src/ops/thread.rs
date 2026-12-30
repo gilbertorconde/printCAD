@@ -28,6 +28,72 @@ pub fn threaded(
     probe: &FaceProbe,
     form: &FaceThread,
 ) -> Result<Shape, String> {
+    let taper = form.taper;
+    let face = crate::probe::face_for(model, base, probe, crate::probe::Reach::Pick)?;
+    let (on_face, _) = crate::probe::outward_at(model, &face, point(probe.point))?;
+    let (axis, cone) = match crate::probe::round_of(model, &face) {
+        Some(crate::probe::Round::Cylinder { axis, .. }) => (axis, false),
+        Some(crate::probe::Round::Cone { axis, .. }) => (axis, true),
+        None => {
+            return Err(
+                "a thread goes on a cylindrical or conical face: pick a shaft's, a \
+                        bore's or a taper's round face"
+                    .into(),
+            );
+        }
+    };
+    match (taper, cone) {
+        (ThreadTaper::Tapered, false) => {
+            return Err("a tapered thread goes on a conical face, not a cylindrical one".into());
+        }
+        (ThreadTaper::Straight, true) => {
+            return Err(
+                "a straight thread goes on a cylindrical face, not a conical one: a taper \
+                 takes a tapered standard"
+                    .into(),
+            );
+        }
+        _ => {}
+    }
+    let (low, high) = ogeom::algo::extent_along(model, &face, axis, tol())
+        .map_err(|e| format!("measuring the face's length failed: {e}"))?;
+    let span = high - low;
+    if span <= tol().confusion() {
+        return Err("the face has no length along its axis".into());
+    }
+    let picked = (on_face - axis.location).dot(axis.direction.vector());
+    let near_low = (picked - low).abs() <= (high - picked).abs();
+    cut(model, base, &face, form, span, !near_low)
+}
+
+pub(crate) fn bores(
+    model: &mut Model,
+    base: &Shape,
+    mouths: &[[f64; 3]],
+    into: [f64; 3],
+    radius: f64,
+    slope: f64,
+    form: &FaceThread,
+) -> Result<Shape, String> {
+    let mut solid = base.clone();
+    for &mouth in mouths {
+        let (face, entry, span, far) =
+            crate::probe::drilled_wall(model, &solid, mouth, into, radius, slope, form.length)?;
+        let mut local = *form;
+        local.length = form.length.map(|end| end - entry);
+        solid = cut(model, &solid, &face, &local, span, far)?;
+    }
+    Ok(solid)
+}
+
+fn cut(
+    model: &mut Model,
+    base: &Shape,
+    face: &Shape,
+    form: &FaceThread,
+    span: f64,
+    far: bool,
+) -> Result<Shape, String> {
     let FaceThread {
         pitch,
         depth,
@@ -37,7 +103,7 @@ pub fn threaded(
         left_handed,
         chamfer,
         run_out,
-        taper,
+        taper: _,
         far_flank_deg,
         root_radius,
         crest_radius,
@@ -113,40 +179,6 @@ pub fn threaded(
         ));
     }
 
-    let face = crate::probe::face_for(model, base, probe, crate::probe::Reach::Pick)?;
-    let (on_face, _) = crate::probe::outward_at(model, &face, point(probe.point))?;
-    let (axis, cone) = match crate::probe::round_of(model, &face) {
-        Some(crate::probe::Round::Cylinder { axis, .. }) => (axis, false),
-        Some(crate::probe::Round::Cone { axis, .. }) => (axis, true),
-        None => {
-            return Err(
-                "a thread goes on a cylindrical or conical face: pick a shaft's, a \
-                        bore's or a taper's round face"
-                    .into(),
-            );
-        }
-    };
-    match (taper, cone) {
-        (ThreadTaper::Tapered, false) => {
-            return Err("a tapered thread goes on a conical face, not a cylindrical one".into());
-        }
-        (ThreadTaper::Straight, true) => {
-            return Err(
-                "a straight thread goes on a cylindrical face, not a conical one: a taper \
-                 takes a tapered standard"
-                    .into(),
-            );
-        }
-        _ => {}
-    }
-    let (low, high) = ogeom::algo::extent_along(model, &face, axis, tol())
-        .map_err(|e| format!("measuring the face's length failed: {e}"))?;
-    let span = high - low;
-    if span <= tol().confusion() {
-        return Err("the face has no length along its axis".into());
-    }
-    let picked = (on_face - axis.location).dot(axis.direction.vector());
-    let near_low = (picked - low).abs() <= (high - picked).abs();
     let run = length.filter(|l| *l < span);
     let kernel_form = ThreadForm {
         pitch,
@@ -161,11 +193,11 @@ pub fn threaded(
         starts: 1,
         length: run,
         // The kernel's far end is the one the face's axis points to.
-        from_far_end: near_low == from_far_end,
+        from_far_end: far ^ from_far_end,
         run_out: run_out.min(run.unwrap_or(span)),
         chamfer,
     };
-    let built = make_thread(model, base, &face, &kernel_form, tol())
+    let built = make_thread(model, base, face, &kernel_form, tol())
         .map_err(|e| format!("cutting the thread failed: {e}"))?;
     crate::naming::record(&built.history);
     Ok(built.shape)

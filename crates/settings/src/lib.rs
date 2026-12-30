@@ -842,6 +842,11 @@ pub struct RenderingSettings {
     /// triangles. The solid itself is exact whatever this is.
     #[serde(default = "default_curve_step_deg")]
     pub curve_step_deg: f32,
+    /// Optional refinement floor and triangle edge ceiling for built solids, mm.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_edge: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_edge: Option<f32>,
 }
 
 fn default_solid_section_caps() -> bool {
@@ -984,6 +989,8 @@ impl Default for RenderingSettings {
             solid_section_caps: default_solid_section_caps(),
             custom_colors: Vec::new(),
             curve_step_deg: default_curve_step_deg(),
+            min_edge: None,
+            max_edge: None,
         }
     }
 }
@@ -1474,6 +1481,15 @@ mod tests {
         older.as_object_mut().unwrap().remove("curve_step_deg");
         let loaded: RenderingSettings = serde_json::from_value(older).unwrap();
         assert_eq!(loaded.curve_step_deg, 10.0);
+        assert_eq!((loaded.min_edge, loaded.max_edge), (None, None));
+        let mut chosen = loaded;
+        chosen.min_edge = Some(0.05);
+        chosen.max_edge = Some(3.0);
+        let saved = serde_json::to_string(&chosen).unwrap();
+        assert_eq!(
+            serde_json::from_str::<RenderingSettings>(&saved).unwrap(),
+            chosen
+        );
     }
 }
 

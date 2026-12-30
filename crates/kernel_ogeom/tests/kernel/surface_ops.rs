@@ -375,17 +375,20 @@ fn a_mirror_keeps_the_sheet_and_adds_its_image() {
             symmetric: false,
         },
         SurfaceOp::Mirror {
-            origin: [0.0; 3],
-            normal: [1.0, 0.0, 0.0],
+            origin: [30.0, 0.0, 0.0],
+            normal: [2.0, 2.0, 0.0],
         },
     ])
     .unwrap();
     assert_eq!(census(&result), (4, 0));
     let (lo, hi) = bounds(&result);
-    assert!(
-        (lo[0] + 15.0).abs() < 1e-2 && (hi[0] - 15.0).abs() < 1e-2,
-        "{lo:?} {hi:?}"
-    );
+    // The original starts at (0, 0); its image starts at (30, 30).
+    for k in 0..2 {
+        assert!(
+            lo[k].abs() < 1e-2 && (hi[k] - 30.0).abs() < 1e-2,
+            "{lo:?} {hi:?}"
+        );
+    }
 }
 
 /// A step that cannot build says why, at its own index: a sew with no

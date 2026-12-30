@@ -1,14 +1,15 @@
-//! Loft through section profiles and sweep along a sketch spine.
+//! Loft through section profiles and sweep along a sketch spine or two rails.
 
-use kernel_api::{LoftEnd, LoftSection, PipeCorner, PipeFrame, PipePath, Profile};
+use kernel_api::{LoftEnd, LoftSection, PipeCorner, PipeFrame, PipePath, PipeTwist, Profile};
 use ogeom::algo::transformed;
-use ogeom::geom::Curve3d;
+use ogeom::geom::{Curve3d, SurfaceGeometry, Transformable};
 use ogeom::math::{Axis, Direction, Point, Transform, Vector};
 use ogeom::offset::{
-    LoftContact, PipeCorners, PipeLaw, make_loft, make_loft_skinned, make_loft_skinned_closed,
-    make_loft_solid, make_loft_solid_with_contacts, make_pipe_sections, make_pipe_shell_with,
+    LoftContact, PipeCorners, PipeLaw, SpineLaw, make_loft, make_loft_skinned,
+    make_loft_skinned_closed, make_loft_solid, make_loft_solid_with_contacts, make_pipe_sections,
+    make_pipe_shell_with, make_sweep_two_rails_solid,
 };
-use ogeom::topo::{Model, NodeData, Shape};
+use ogeom::topo::{Model, Shape};
 
 use super::{fuse_all, tol};
 use crate::convert::{point, vector};
@@ -377,30 +378,101 @@ fn loft_wires(model: &mut Model, wires: &[Shape], skin: &Skin) -> Result<Shape, 
     }
 }
 
+/// A closed section carried in parallel planes by two ordered rails,
+/// without reorienting or relocating any of the sketch inputs.
+pub fn two_rail_tool(
+    model: &mut Model,
+    prof: &Profile,
+    first_rail: &Profile,
+    second_rail: &Profile,
+) -> Result<Shape, String> {
+    if prof.wires.len() != 1 {
+        return Err("a two-rail solid needs exactly one closed profile wire, without holes".into());
+    }
+    let section = single_region_kept(model, prof, "two-rail profile", true)
+        .map_err(|e| format!("two-rail profile: {e}"))?;
+    let first = solid_rail(model, first_rail, "first")?;
+    let second = solid_rail(model, second_rail, "second")?;
+    let swept = make_sweep_two_rails_solid(model, &section.outer, &first, &second, tol())
+        .map_err(|e| format!("two-rail solid sweep failed: {e}"))?;
+    Ok(traced(swept))
+}
+
+/// One open sketch segment, kept in its drawn direction as a solid's rail.
+fn solid_rail(model: &mut Model, rail: &Profile, which: &str) -> Result<Shape, String> {
+    let wire = match rail.wires.as_slice() {
+        [wire] if wire.segments.len() == 1 => wire,
+        _ => {
+            return Err(format!(
+                "the {which} rail must contain exactly one open segment"
+            ));
+        }
+    };
+    let mut built = profile::build_wire_edges(model, &rail.plane, wire, false)
+        .map_err(|e| format!("two-rail {which} rail: {e}"))?;
+    let edge = built
+        .edges
+        .pop()
+        .ok_or_else(|| format!("the two-rail solid's {which} rail has no edge"))?;
+    let ends = ogeom::algo::edge_vertices(model, &edge)
+        .map_err(|e| format!("two-rail {which} rail endpoints: {e}"))?;
+    if ends.is_none_or(|(start, end)| start.is_same(&end)) {
+        return Err(format!("the two-rail solid's {which} rail must be open"));
+    }
+    Ok(edge)
+}
+
 /// Sweep `prof` down `spine`, the section turning as `frame` says and
 /// turning the path's sharp corners as `corner` says; with further
 /// `sections`, the section changes shape down the path through each, where
 /// the path crosses its plane.
+#[allow(clippy::too_many_arguments)]
 pub fn pipe_tool(
     model: &mut Model,
+    base: Option<&Shape>,
     prof: &Profile,
     spine: &Profile,
     frame: &PipeFrame,
     corner: PipeCorner,
     sections: &[Profile],
-) -> Result<Shape, String> {
+    twist: &PipeTwist,
+    certification: Option<f64>,
+) -> Result<(Shape, Option<f64>), String> {
+    validate_twist(twist, certification)?;
     let built = profile::build_profile(model, prof)?;
     let normal = profile::plane_normal(&prof.plane).map_err(|e| format!("pipe profile: {e}"))?;
-    let spine_wire = spine_of(model, spine)?;
+    let spine_wire = spine_of(model, spine, certification.is_some())?;
     let mut faces = Vec::with_capacity(sections.len());
     for section in sections {
         faces.push(section_face(model, section)?);
     }
-    pipe_from(model, built, normal, spine_wire, frame, corner, faces)
+    pipe_from(
+        model,
+        base,
+        built,
+        normal,
+        (&spine_wire, Anchor::Occurrence),
+        frame,
+        corner,
+        faces,
+        twist,
+        certification,
+    )
+}
+
+fn validate_twist(twist: &PipeTwist, certification: Option<f64>) -> Result<(), String> {
+    twist.validate()?;
+    if !twist.is_zero() && certification.is_none() {
+        return Err("a twisted pipe requires a certification tolerance".into());
+    }
+    Ok(())
 }
 
 /// The wire of a sketch's path.
-fn spine_of(model: &mut Model, spine: &Profile) -> Result<Shape, String> {
+fn spine_of(model: &mut Model, spine: &Profile, certified: bool) -> Result<Shape, String> {
+    if certified && spine.wires.len() != 1 {
+        return Err("a certified pipe needs exactly one spine wire".into());
+    }
     let spine_wire_desc = spine
         .wires
         .first()
@@ -427,10 +499,14 @@ pub fn pipe_through_tool(
     base: Option<&Shape>,
     profile: &LoftSection,
     path: &PipePath,
+    placed_edge_start: bool,
     frame: &PipeFrame,
     corner: PipeCorner,
     sections: &[LoftSection],
-) -> Result<Shape, String> {
+    twist: &PipeTwist,
+    certification: Option<f64>,
+) -> Result<(Shape, Option<f64>), String> {
+    validate_twist(twist, certification)?;
     let (built, normal) = match profile {
         LoftSection::Profile(prof) => (
             profile::build_profile(model, prof)?,
@@ -457,7 +533,7 @@ pub fn pipe_through_tool(
         LoftSection::Point(_) => return Err("a pipe's profile is a region, not a point".into()),
     };
     let spine_wire = match path {
-        PipePath::Profile(spine) => spine_of(model, spine)?,
+        PipePath::Profile(spine) => spine_of(model, spine, certification.is_some())?,
         PipePath::Edges(picks) => {
             let base = base.ok_or("a path along edges needs a solid to take them from")?;
             let edges = super::dressup::picked_edges(model, base, picks)?;
@@ -492,7 +568,23 @@ pub fn pipe_through_tool(
             }
         });
     }
-    pipe_from(model, built, normal, spine_wire, frame, corner, faces)
+    let anchor = if placed_edge_start || matches!(path, PipePath::Profile(_)) {
+        Anchor::Occurrence
+    } else {
+        Anchor::Local
+    };
+    pipe_from(
+        model,
+        base,
+        built,
+        normal,
+        (&spine_wire, anchor),
+        frame,
+        corner,
+        faces,
+        twist,
+        certification,
+    )
 }
 
 /// Edges joined end to end into one wire, in whatever order they come.
@@ -505,17 +597,64 @@ fn edge_wire(model: &mut Model, edges: &[Shape]) -> Result<Shape, String> {
         .map_err(|e| format!("the path's edges do not join end to end: {e}"))
 }
 
+enum Anchor {
+    Local,
+    Occurrence,
+}
+
 /// Sweep the built profile (whose plane's normal is `normal`) down
-/// `spine_wire`, as [`pipe_tool`] says.
+/// `spine`, as [`pipe_tool`] says.
+#[allow(clippy::too_many_arguments)]
 fn pipe_from(
     model: &mut Model,
+    base: Option<&Shape>,
     built: profile::BuiltProfile,
     normal: Direction,
-    spine_wire: Shape,
+    spine: (&Shape, Anchor),
     frame: &PipeFrame,
     corner: PipeCorner,
     section_faces: Vec<Shape>,
-) -> Result<Shape, String> {
+    twist: &PipeTwist,
+    certification: Option<f64>,
+) -> Result<(Shape, Option<f64>), String> {
+    if certification.is_some() {
+        if !section_faces.is_empty() {
+            return Err("certified pipes do not support further sections".into());
+        }
+        if corner != PipeCorner::Transformed {
+            return Err("certified pipes do not support corner transitions".into());
+        }
+    }
+    let support = match frame {
+        PipeFrame::SurfaceNormal { support } | PipeFrame::FaceNormal { support } => {
+            if certification.is_none() {
+                return Err("support-normal pipes require a certification tolerance".into());
+            }
+            if !support
+                .point
+                .iter()
+                .chain(&support.normal)
+                .all(|v| v.is_finite())
+            {
+                return Err("the pipe's support face probe must be finite".into());
+            }
+            let base = base.ok_or("the pipe's support face needs an existing solid")?;
+            Some(
+                crate::probe::face_for(model, base, support, crate::probe::Reach::Pick)
+                    .map_err(|e| format!("the pipe's support face: {e}"))?,
+            )
+        }
+        _ => None,
+    };
+    let surface = if matches!(frame, PipeFrame::SurfaceNormal { .. }) {
+        Some(support_surface(
+            model,
+            support.as_ref().expect("resolved above"),
+        )?)
+    } else {
+        None
+    };
+    let (spine_wire, anchor) = spine;
     // The walls are named after the profile's segments.
     crate::naming::record_profile(&built);
     let guide = match frame {
@@ -544,6 +683,12 @@ fn pipe_from(
         PipeFrame::Auxiliary { .. } => PipeLaw::Auxiliary {
             guide: guide.as_ref().expect("built above"),
         },
+        PipeFrame::SurfaceNormal { .. } => {
+            PipeLaw::SurfaceNormal(surface.as_ref().expect("placed above"))
+        }
+        PipeFrame::FaceNormal { .. } => {
+            PipeLaw::FaceNormal(support.as_ref().expect("resolved above"))
+        }
         PipeFrame::Fixed => PipeLaw::Fixed,
     };
     let corners = match corner {
@@ -552,7 +697,7 @@ fn pipe_from(
         PipeCorner::Round => PipeCorners::Round,
     };
 
-    let (start, tangent) = spine_start(model, &spine_wire)?;
+    let (start, tangent) = spine_start(model, spine_wire, anchor)?;
 
     // The sweep wants the profile sitting at the spine start, square to its
     // tangent. Sketches rarely oblige exactly: rotate the profile's normal
@@ -573,8 +718,8 @@ fn pipe_from(
         ];
         faces.extend(section_faces);
         let frenet = matches!(frame, PipeFrame::Frenet);
-        return make_pipe_sections(model, &faces, &spine_wire, frenet, SKIN_TOLERANCE, tol())
-            .map(traced)
+        return make_pipe_sections(model, &faces, spine_wire, frenet, SKIN_TOLERANCE, tol())
+            .map(|built| (traced(built), None))
             .map_err(|e| format!("pipe sweep failed: {e}"));
     }
 
@@ -582,70 +727,93 @@ fn pipe_from(
     let placed = transformed(model, &faces, place)
         .map(traced)
         .map_err(|e| format!("placing the pipe profile failed: {e}"))?;
+    if let Some(tolerance) = certification {
+        let twist = match twist {
+            PipeTwist::Linear(degrees) => SpineLaw::Linear(degrees.to_radians()),
+            PipeTwist::Through(points) => SpineLaw::Through(
+                points
+                    .iter()
+                    .map(|&(share, degrees)| (share, degrees.to_radians()))
+                    .collect(),
+            ),
+        };
+        let certified = ogeom::offset::make_pipe_shell_certified(
+            model,
+            &placed,
+            spine_wire,
+            &law,
+            &twist,
+            tolerance,
+            tol(),
+        )
+        .map_err(|e| format!("certified pipe sweep failed: {e}"))?;
+        return Ok((traced(certified.built), Some(certified.error)));
+    }
     make_pipe_shell_with(
         model,
         &placed,
-        &spine_wire,
+        spine_wire,
         &law,
         corners,
         SKIN_TOLERANCE,
         tol(),
     )
-    .map(traced)
+    .map(|built| (traced(built), None))
     .map_err(|e| format!("pipe sweep failed: {e}"))
 }
 
+/// The support face's untrimmed carrier, including both geometry and
+/// occurrence placements, in the body's frame.
+fn support_surface(model: &Model, face: &Shape) -> Result<SurfaceGeometry, String> {
+    let data = model
+        .node(face)
+        .and_then(|node| node.data().as_face())
+        .ok_or("the pipe's support is not a face")?;
+    let surface = model
+        .geometry()
+        .surface(data.surface)
+        .ok_or("the pipe's support face has no surface")?;
+    let occurrence = face
+        .transform(model.datums())
+        .map_err(|e| format!("placing the pipe's support face failed: {e}"))?;
+    let geometry = data
+        .location
+        .composed(model.datums())
+        .map_err(|e| format!("placing the pipe's support surface failed: {e}"))?;
+    surface
+        .transformed(&(occurrence * geometry), tol())
+        .map_err(|e| format!("placing the pipe's support surface failed: {e}"))
+}
+
 /// Start point and unit tangent of a wire's first edge.
-fn spine_start(model: &Model, wire: &Shape) -> Result<(Point, Vector), String> {
+fn spine_start(model: &Model, wire: &Shape, anchor: Anchor) -> Result<(Point, Vector), String> {
     let edges = model
         .children_of(wire)
         .map_err(|e| format!("pipe spine wire: {e}"))?;
-    let first = edges
-        .first()
+    let mut first = edges
+        .into_iter()
+        .next()
         .ok_or_else(|| "pipe spine wire has no edges".to_string())?;
-    let node = model
-        .node(first)
-        .ok_or_else(|| "pipe spine edge is not in the model".to_string())?;
-    let NodeData::Edge(data) = node.data() else {
-        return Err("pipe spine child is not an edge".into());
-    };
-    for repr in &data.representations {
-        if let ogeom::topo::EdgeRepr::Curve3d {
-            curve,
-            location,
-            range,
-        } = repr
-        {
-            let Some(geometry) = model.geometry().curve(*curve) else {
-                continue;
-            };
-            // The exact tangent: the sweep reads the profile's lean
-            // against it, and a chord's direction is off on a curve. A
-            // reversed edge starts at its range's end and runs back.
-            let reversed = first.orientation() == ogeom::topo::Orientation::Reversed;
-            let t0 = if reversed { range.1 } else { range.0 };
-            let p0 = geometry
-                .point_at(t0, tol())
-                .map_err(|e| format!("pipe spine start: {e}"))?;
-            let mut d1 = geometry
-                .d1_at(t0, tol())
-                .map_err(|e| format!("pipe spine tangent: {e}"))?;
-            if reversed {
-                d1 = -d1;
-            }
-            let placement = location
-                .composed(model.datums())
-                .map_err(|e| format!("pipe spine placement: {e}"))?;
-            let start = placement.apply(p0);
-            let toward = placement.apply(p0 + d1) - start;
-            let len = toward.magnitude();
-            if len <= 1e-12 {
-                return Err("pipe spine tangent is degenerate".into());
-            }
-            return Ok((start, toward * (1.0 / len)));
-        }
+    if matches!(anchor, Anchor::Local) {
+        first = first.located(ogeom::topo::Location::identity());
     }
-    Err("pipe spine edge carries no 3D curve".into())
+    let (geometry, range) =
+        crate::queries::edge_curve(model, &first).map_err(|e| format!("pipe spine: {e}"))?;
+    // The profile's lean needs the exact tangent in the direction of travel.
+    let reversed = first.orientation() == ogeom::topo::Orientation::Reversed;
+    let t0 = if reversed { range.1 } else { range.0 };
+    let start = geometry
+        .point_at(t0, tol())
+        .map_err(|e| format!("pipe spine start: {e}"))?;
+    let tangent = geometry
+        .d1_at(t0, tol())
+        .map_err(|e| format!("pipe spine tangent: {e}"))?;
+    let len = tangent.magnitude();
+    if len <= 1e-12 {
+        return Err("pipe spine tangent is degenerate".into());
+    }
+    let direction = if reversed { -tangent } else { tangent };
+    Ok((start, direction * (1.0 / len)))
 }
 
 /// Rotation about the profile centroid taking `normal` onto whichever of

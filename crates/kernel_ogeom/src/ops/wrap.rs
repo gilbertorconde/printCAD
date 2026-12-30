@@ -16,17 +16,19 @@
 //! and hangs it as the edge's pcurve on every face of the surface, so a
 //! face split along it reads its trace there exactly.
 
-use ogeom::algo::{SheetMethod, SheetPlacement, SurfaceSheet, approximate_within};
-use ogeom::geom::{
-    BSpline2d, Curve, Curve3d as _, PlanarCurve, Surface as _, SurfaceGeometry, Transformable as _,
-    project_on_surface,
+use ogeom::algo::{
+    CurveHit, Hit, SheetMethod, SheetPlacement, SurfaceSheet, approximate_within, curve_hit,
+    shape_bounds, tight_bounds,
 };
-use ogeom::math::{Direction, Point, Point2, Vector, Weighted};
+use ogeom::geom::{
+    BSpline2d, Curve, Curve3d as _, LineCurve, PlanarCurve, Surface as _, SurfaceGeometry,
+    Transformable as _, project_on_surface,
+};
+use ogeom::math::{Aabb, Axis, Direction, Point, Point2, Vector, Weighted};
 use ogeom::mesh::{Deflection, triangulate_face};
-use ogeom::topo::{EdgeRepr, Model, NodeData, Orientation, Shape};
+use ogeom::topo::{Model, NodeData, Orientation, Shape};
 
 use super::tol;
-use crate::convert::{array, point};
 use crate::profile::BuiltWire;
 
 /// How far the fitted chart curves may stand off the mapped points, mm.
@@ -78,6 +80,7 @@ impl Development {
         wires: &[&BuiltWire],
         along: Direction,
         x_axis: Vector,
+        tight_wrap_bounds: bool,
     ) -> Result<Self, String> {
         let first = faces
             .first()
@@ -89,7 +92,7 @@ impl Development {
                     .into(),
             );
         }
-        let (middle, size) = middle_of(model, wires)?;
+        let (middle, size) = middle_of(model, wires, tight_wrap_bounds)?;
         let n = along.vector();
         let (face, at, normal) = landing(model, faces, middle, along)?;
         let across = x_axis - n * x_axis.dot(n);
@@ -316,59 +319,56 @@ fn landing(
     middle: Point,
     along: Direction,
 ) -> Result<(Shape, Point, Vector), String> {
-    let mut best: Option<(f64, &Shape)> = None;
-    for face in faces {
-        let Ok(drawn) = triangulate_face(model, face, Deflection::default(), tol()) else {
-            continue;
-        };
-        for t in &drawn.triangles {
-            let [a, b, c] = t.map(|i| drawn.positions[i as usize]);
-            if let Some(hit) = super::sweep::ray_triangle(middle, along, a, b, c)
-                && best.is_none_or(|(d, _)| hit.abs() < d.abs())
+    let mut best: Option<CurveHit> = None;
+    let axis = Axis::new(middle, along);
+    // Keep the first pick on ties. Each half includes the sketch plane:
+    // the sketch may already touch the face, or lie inside the solid.
+    'faces: for face in faces {
+        let reach = shape_bounds(model, face, tol())
+            .map_err(|e| format!("bounding a picked face: {e}"))?
+            .with_point(middle)
+            .diagonal()
+            + 1.0;
+        let line = LineCurve::over(axis, -reach, reach).map_err(|e| e.to_string())?;
+        let curve = Curve::Line(line);
+        for (range, which) in [((0.0, reach), Hit::First), ((-reach, 0.0), Hit::Last)] {
+            if let Some(hit) = curve_hit(model, face, &curve, range, which, tol())
+                .map_err(|e| format!("finding where the sketch meets a picked face: {e}"))?
+                && best
+                    .as_ref()
+                    .is_none_or(|b| hit.parameter.abs() < b.parameter.abs())
             {
-                best = Some((hit, face));
+                let touching = hit.parameter == 0.0;
+                best = Some(hit);
+                if touching {
+                    break 'faces;
+                }
             }
         }
     }
-    let Some((hit, face)) = best else {
+    let Some(hit) = best else {
         return Err(
             "the middle of the sketch does not land on the picked faces along its plane's normal"
                 .into(),
         );
     };
-    let surface = placed_surface(model, face)?;
-    let n = along.vector();
-    // From the drawn hit, onto the surface: the line met with the tangent
-    // plane at the surface's nearest point, until it settles.
-    let mut q = middle + n * hit;
-    let mut normal = n;
-    for _ in 0..32 {
-        let found = project_on_surface(&surface, q, 24, tol()).map_err(|e| e.to_string())?;
-        let (u, v) = found.parameters;
-        let (su, sv) = surface.d1_at(u, v, tol()).map_err(|e| e.to_string())?;
-        let cross = su.cross(sv);
-        if cross.magnitude() <= 0.0 {
-            return Err("the middle of the sketch lands on a pole of the face's surface".into());
-        }
-        normal = cross * (1.0 / cross.magnitude());
-        let facing = n.dot(normal);
-        if facing.abs() < 1e-6 {
-            return Err(
-                "the sketch's plane stands square to the face where its middle lands".into(),
-            );
-        }
-        let next = middle + n * ((found.point - middle).dot(normal) / facing);
-        let moved = next.distance(q);
-        q = next;
-        if moved <= tol().confusion() {
-            break;
-        }
+    let surface = placed_surface(model, &hit.face)?;
+    let (u, v) = project_on_surface(&surface, hit.point, 24, tol())
+        .map_err(|e| format!("locating the landing on the surface: {e}"))?
+        .parameters;
+    let mut normal = surface
+        .normal_at(u, v, tol())
+        .map_err(|e| {
+            format!("the middle of the sketch lands on a pole of the face's surface: {e}")
+        })?
+        .vector();
+    if along.vector().dot(normal).abs() < 1e-6 {
+        return Err("the sketch's plane stands square to the face where its middle lands".into());
     }
-    let found = project_on_surface(&surface, q, 24, tol()).map_err(|e| e.to_string())?;
-    if face.orientation() == Orientation::Reversed {
+    if hit.face.orientation() == Orientation::Reversed {
         normal = -normal;
     }
-    Ok((face.clone(), found.point, normal))
+    Ok((hit.face, hit.point, normal))
 }
 
 /// The surface `face` lies on, placed as the face is.
@@ -386,30 +386,24 @@ fn placed_surface(model: &Model, face: &Shape) -> Result<SurfaceGeometry, String
 }
 
 /// The middle of the box around `wires`' curves, and its diagonal.
-fn middle_of(model: &Model, wires: &[&BuiltWire]) -> Result<(Point, f64), String> {
-    let mut low = [f64::INFINITY; 3];
-    let mut high = [f64::NEG_INFINITY; 3];
+fn middle_of(model: &Model, wires: &[&BuiltWire], tight: bool) -> Result<(Point, f64), String> {
+    let mut bounds = Aabb::EMPTY;
     for wire in wires {
-        for edge in &wire.edges {
-            let line = ogeom::mesh::polyline_of_edge(model, edge, Deflection::default(), tol())
-                .map_err(|e| e.to_string())?;
-            for p in line {
-                for (k, c) in array(p).into_iter().enumerate() {
-                    low[k] = low[k].min(c);
-                    high[k] = high[k].max(c);
-                }
+        if tight {
+            let b = tight_bounds(model, &wire.wire, tol())
+                .map_err(|e| format!("bounding a sketch wire: {e}"))?;
+            bounds = bounds.union(&b);
+        } else {
+            // Saved placements measured from chords must keep their origin.
+            for edge in &wire.edges {
+                let line = ogeom::mesh::polyline_of_edge(model, edge, Deflection::default(), tol())
+                    .map_err(|e| e.to_string())?;
+                bounds = bounds.union(&Aabb::of_points(&line));
             }
         }
     }
-    if !low[0].is_finite() {
-        return Err("the sketch has no curves to wrap".into());
-    }
-    let middle = Point::new(
-        (low[0] + high[0]) / 2.0,
-        (low[1] + high[1]) / 2.0,
-        (low[2] + high[2]) / 2.0,
-    );
-    Ok((middle, point(low).distance(point(high))))
+    let middle = bounds.centre().ok_or("the sketch has no curves to wrap")?;
+    Ok((middle, bounds.diagonal()))
 }
 
 /// `curve` over `range` cut where its B-spline's derivative jumps: at a
@@ -452,19 +446,88 @@ fn smooth_stretches(curve: Curve, range: (f64, f64)) -> Vec<(Curve, (f64, f64))>
 
 /// `edge`'s curve, placed, and the range of it the edge covers.
 fn curve_of(model: &Model, edge: &Shape) -> Result<(Curve, (f64, f64)), String> {
-    let Some(NodeData::Edge(data)) = model.node(edge).map(|n| n.data()) else {
-        return Err("a sketch edge holds no edge data".into());
-    };
-    let Some(EdgeRepr::Curve3d { curve, range, .. }) = data.curve3d() else {
-        return Err("a sketch edge has no curve".into());
-    };
-    let range = *range;
-    let placement = edge.transform(model.datums()).map_err(|e| e.to_string())?;
-    let curve = model
-        .geometry()
-        .curve(*curve)
-        .ok_or("a sketch edge's curve is missing")?
-        .transformed(&placement, tol())
-        .map_err(|e| e.to_string())?;
-    Ok((curve, range))
+    crate::queries::edge_curve(model, edge).map_err(|e| format!("a sketch edge: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ogeom::algo::{make_box, make_cylinder, make_sphere};
+    use ogeom::math::Frame;
+    use ogeom::topo::{ShapeType, explore_unique};
+
+    fn wall(model: &Model, shape: &Shape) -> Shape {
+        explore_unique(model, shape, ShapeType::Face)
+            .unwrap()
+            .into_iter()
+            .find(|face| {
+                matches!(
+                    placed_surface(model, face),
+                    Ok(SurfaceGeometry::Cylinder(_))
+                )
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn a_window_in_the_near_wall_leaves_only_the_far_landing() {
+        let mut model = Model::with_tolerances(tol());
+        let drum = make_cylinder(&mut model, Frame::WORLD, 10.0, 20.0, tol())
+            .unwrap()
+            .shape;
+        let frame =
+            Frame::new(Point::new(-2., -12., 8.), Direction::Z, Direction::X, tol()).unwrap();
+        let window = make_box(&mut model, frame, (4., 6., 4.), tol())
+            .unwrap()
+            .shape;
+        let cut = ogeom::boolean::cut(&mut model, &drum, &window, tol())
+            .unwrap()
+            .shape;
+        let side = wall(&model, &cut);
+        let from = Point::new(1., -11., 10.);
+        let expected = Point::new(1., 99_f64.sqrt(), 10.);
+        for direction in [Direction::Y, Direction::Y.reversed()] {
+            let (face, at, normal) =
+                landing(&model, std::slice::from_ref(&side), from, direction).unwrap();
+            assert_eq!(face, side);
+            assert!(at.distance(expected) < 1e-8);
+            assert!(normal.y > 0.99);
+        }
+        let reversed = side.reversed();
+        let (face, at, normal) =
+            landing(&model, &[reversed.clone(), side], expected, Direction::Y).unwrap();
+        assert_eq!(face, reversed);
+        assert!(at.distance(expected) < 1e-8 && normal.y < -0.99);
+    }
+
+    #[test]
+    fn nearest_wall_wins_on_either_side_even_inside_a_display_chord() {
+        let mut model = Model::with_tolerances(tol());
+        let mut sides = Vec::new();
+        for radius in [8., 10.] {
+            let drum = make_cylinder(&mut model, Frame::WORLD, radius, 20., tol())
+                .unwrap()
+                .shape;
+            sides.push(wall(&model, &drum));
+        }
+        for (y, index, expected) in [(-9., 0, -8.), (-9.75, 1, -10.), (8.25, 0, 8.)] {
+            let (face, at, _) =
+                landing(&model, &sides, Point::new(0., y, 10.), Direction::Y).unwrap();
+            assert_eq!(face, sides[index]);
+            assert!((at.y - expected).abs() < 1e-8);
+        }
+        let y = 9.999999;
+        let (_, at, _) = landing(&model, &sides, Point::new(1., y, 10.), Direction::X).unwrap();
+        assert!((at.x - (100.0 - y * y).sqrt()).abs() < 1e-8);
+        for (y, message) in [(10., "square"), (11., "does not land")] {
+            let error = landing(&model, &sides, Point::new(1., y, 10.), Direction::X).unwrap_err();
+            assert!(error.contains(message), "{error}");
+        }
+        let ball = make_sphere(&mut model, Frame::WORLD, 5., tol())
+            .unwrap()
+            .shape;
+        let faces = explore_unique(&model, &ball, ShapeType::Face).unwrap();
+        let error = landing(&model, &faces, Point::new(0., 0., 6.), Direction::Z).unwrap_err();
+        assert!(error.contains("pole"), "{error}");
+    }
 }

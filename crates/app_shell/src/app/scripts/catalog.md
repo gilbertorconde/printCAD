@@ -98,6 +98,10 @@ assert(not list[1].visible, "a pad hides its sketch")
 the feature is built from. A body's id is refused ("is not a feature of this
 document").
 
+`pipe_error_mm` is the achieved geometric error bound in millimetres for a
+successfully rebuilt certified pipe. It is absent without a current result.
+The saved request is `fields.Pipe.certification`, not the achieved bound.
+
 See also: `doc.parameters`, `doc.features`
 
 ### A pad's length, kept and worked out

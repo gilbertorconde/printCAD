@@ -58,6 +58,12 @@ pub fn export_draft(a: &Args, path: &std::path::Path) -> Result<crate::ExportDra
     if let Some(angle) = a.opt_number("angle")? {
         draft.detail.angular_tolerance_deg = angle as f32;
     }
+    draft.detail.min_edge = a.opt_number("min_edge")?.map(|v| v as f32);
+    draft.detail.max_edge = a.opt_number("max_edge")?.map(|v| v as f32);
+    draft
+        .detail
+        .validate_edge_limits()
+        .map_err(CommandError::failed)?;
     if let Some(textures) = a.opt_bool("textures")? {
         draft.textures = textures;
     }
@@ -72,6 +78,12 @@ pub fn export_args(draft: &crate::ExportDraft) -> CommandArgs {
     args.insert("format".into(), json!(format_name(draft.format)));
     args.insert("tolerance".into(), json!(draft.detail.chord_tolerance));
     args.insert("angle".into(), json!(draft.detail.angular_tolerance_deg));
+    if let Some(min) = draft.detail.min_edge {
+        args.insert("min_edge".into(), json!(min));
+    }
+    if let Some(max) = draft.detail.max_edge {
+        args.insert("max_edge".into(), json!(max));
+    }
     args.insert("textures".into(), json!(draft.textures));
     args.insert("layout".into(), json!(draft.layout));
     if draft.per_body {

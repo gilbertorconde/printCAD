@@ -209,6 +209,18 @@ folder it asks for; laid out for printing, each copy gets its own file
 ("Bracket 1", "Bracket 2"). Files of the same name already in the folder
 are replaced, each written whole or not at all, as every export is.
 
+For STL and 3MF, **Minimum edge** stops refinement before a split makes a
+shorter edge. It does not remove short trims. **Maximum edge** limits
+triangle edges in millimetres on exact bodies, including flat faces.
+Both start off. Use positive lengths with the minimum no larger than the
+maximum. If the requested mesh cannot meet its tolerances or close, export
+reports the failure rather than writing a coarser mesh. These controls do
+not remesh imported triangles or replace local refinement for textures.
+
+`pc.file.export{path = "part.stl", min_edge = 0.01, max_edge = 2}` uses
+both limits. The viewport has independent settings under Preferences ›
+Display › Rendering. STEP and IGES use the import dialog's values.
+
 File › Send to slicer (Ctrl+P) writes the visible bodies to a file of
 the slicer's format and opens it in the slicer. **Send selection to
 slicer** (File menu and command palette) sends only the selected bodies;

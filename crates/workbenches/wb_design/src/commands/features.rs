@@ -23,6 +23,10 @@ pub(super) const FEATURES: &[(&str, &str)] = &[
     ("design.subtractive_loft", "Cut a loft through sketches"),
     ("design.pipe", "Sweep a sketch along a path"),
     ("design.subtractive_pipe", "Cut a sketch swept along a path"),
+    (
+        "design.two_rail",
+        "Sweep a closed sketch along two ordered rails",
+    ),
     ("design.helix", "Sweep a sketch along a helix"),
     (
         "design.subtractive_helix",
@@ -164,7 +168,13 @@ fn set(a: &Args, args: &CommandArgs, ctx: &mut WorkbenchRuntimeContext) -> Comma
     let data = if let Ok(mut feature) = DesignFeature::from_json(data) {
         let before = feature.clone();
         apply_fields(&mut feature, &fields).map_err(CommandError::failed)?;
-        deps = Some(feature.dependencies());
+        deps = Some(
+            ctx.document
+                .get_feature_meta(id)
+                .and_then(|node| node.body)
+                .map(|body| feature.dependencies_in(ctx.document, body, Some(id)))
+                .unwrap_or_else(|| feature.dependencies()),
+        );
         let data = feature.to_json();
         split = Some((before, feature));
         data
@@ -460,7 +470,13 @@ pub(super) fn table(t: &mut CommandTable<DesignWorkbench>) {
                     "The fields to change, such as length = 25; a datum takes offset {x, y, z}, \
              rotation and flip as design.datum does",
                 )
-                .returns("nothing"),
+                .returns("nothing")
+                .note(
+                    "For a pipe, `certification = 0.001` requests a certified maximum error in \
+                     mm; `certification = false` clears it. Lua's `nil` leaves the field \
+                     unchanged. Zero and negative numbers remain certification requests and \
+                     must be refused at rebuild, not treated as disabling certification.",
+                ),
         ),
         |args, ctx| set(&Args(args), args, ctx),
     );
@@ -724,6 +740,14 @@ fn make(
                 spine: a.opt_id("spine").ok().flatten().map(FeatureId),
                 sections: lofting
                     && matches!(fields.get("sections"), Some(Value::Array(l)) if !l.is_empty()),
+                rails: if id == "design.two_rail" {
+                    Some([
+                        FeatureId(a.id("first_rail")?),
+                        FeatureId(a.id("second_rail")?),
+                    ])
+                } else {
+                    None
+                },
             },
             |feature| apply_fields(feature, &fields),
         )

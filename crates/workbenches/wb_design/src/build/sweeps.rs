@@ -394,6 +394,20 @@ pub(super) fn pipe_frame(
             PipeFrame::Binormal { direction }
         }
         PipeOrientation::Fixed => PipeFrame::Fixed,
+        PipeOrientation::SurfaceNormal { support } => PipeFrame::SurfaceNormal {
+            support: face_probe(
+                support
+                    .as_ref()
+                    .ok_or("pick a support face for Surface normal")?,
+            ),
+        },
+        PipeOrientation::FaceNormal { support } => PipeFrame::FaceNormal {
+            support: face_probe(
+                support
+                    .as_ref()
+                    .ok_or("pick a support face for Face normal")?,
+            ),
+        },
     })
 }
 
@@ -787,14 +801,30 @@ pub(super) fn plan_sweep(
             spine,
             orientation,
             corner,
+            certification,
+            twist,
             sections,
             subtractive,
             profile_face,
             path_edges,
+            placed_edge_start,
             path_borrowed,
             path_curves,
         } => {
             let frame = pipe_frame(document, orientation).map_err(&fail)?;
+            if orientation.requires_certification() {
+                if certification.is_none() {
+                    return Err(fail(
+                        "support-normal orientation requires certification".into(),
+                    ));
+                }
+                if plan.ops.is_empty() {
+                    return Err(fail(
+                        "support-normal orientation needs a solid to take its support face from"
+                            .into(),
+                    ));
+                }
+            }
             let corner = match corner {
                 PipeCorner::Transformed => kernel_api::PipeCorner::Transformed,
                 PipeCorner::Right => kernel_api::PipeCorner::Right,
@@ -830,6 +860,8 @@ pub(super) fn plan_sweep(
                     spine,
                     frame,
                     corner,
+                    certification: *certification,
+                    twist: twist.clone(),
                     sections: through
                         .into_iter()
                         .filter_map(|s| match s {
@@ -860,8 +892,11 @@ pub(super) fn plan_sweep(
                 plan.ops.push(SolidOp::PipeThrough {
                     profile: section,
                     path,
+                    placed_edge_start: *placed_edge_start,
                     frame,
                     corner,
+                    certification: *certification,
+                    twist: twist.clone(),
                     sections: through,
                     op: shape_boolean(*subtractive),
                 });

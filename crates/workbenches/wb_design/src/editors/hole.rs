@@ -43,6 +43,7 @@ pub(super) fn hole_editor(
         thread,
         threaded,
         modeled_thread,
+        wall_thread: _,
         thread_depth,
         fit,
         clearance,

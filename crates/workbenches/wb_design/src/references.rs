@@ -27,6 +27,7 @@ fn profile_fields(feature: &DesignFeature) -> Option<(&'static [&'static str], b
         DesignFeature::Helix { .. } => Some((&["sketch", "profile_face"], true)),
         DesignFeature::Project { .. } => Some((&["sketch"], false)),
         DesignFeature::Pipe { .. } => Some((&["profile", "profile_face"], true)),
+        DesignFeature::TwoRail { .. } => Some((&["profile"], false)),
         _ => None,
     }
 }
@@ -128,6 +129,7 @@ fn set_profile(feature: &mut DesignFeature, to: Result<FeatureId, FacePick>) -> 
             };
         }
         (DesignFeature::Project { sketch, .. }, Ok(id)) => *sketch = id,
+        (DesignFeature::TwoRail { profile, .. }, Ok(id)) => *profile = id,
         (_, Err(_)) => {
             return Err(
                 "only a pad, pocket, revolution, groove, pipe or helix takes a face as its \
@@ -276,6 +278,7 @@ pub fn retarget_feature_sketch(
         DesignFeature::Hole { sketch, .. } | DesignFeature::Rib { sketch, .. } => {
             *sketch = new_sketch
         }
+        DesignFeature::TwoRail { profile, .. } => *profile = new_sketch,
         _ => return Err("this feature is not sketch-based".into()),
     }
     document

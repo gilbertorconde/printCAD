@@ -3,9 +3,9 @@
 
 use core_document::{
     BodyId, BuildError, BuildPlan, Document, DocumentService, FeatureId, ImportedGeometry,
-    PlanProbe, PlanProjection, RebuildJob,
+    PipeBuildStamp, PlanProbe, PlanProjection, RebuildJob,
 };
-use kernel_api::SolidBuildResult;
+use kernel_api::{SolidBuildResult, SolidOp};
 
 use crate::BuildFailure;
 
@@ -72,21 +72,51 @@ fn refuse(document: &mut Document, error: &BuildError, unbuilt: &[FeatureId]) {
     }
 }
 
-/// Keep what a build of `op_features` found besides its solid: the ops'
-/// warnings, a previewed fillet's size limit, the probes' answers and the
-/// projections.
+/// Capture a certified plan's input identity before it can wait for a
+/// worker. Ordinary builds retain no certification tracking state.
+pub fn pipe_build_stamp(
+    document: &mut Document,
+    body: BodyId,
+    ops: &[SolidOp],
+) -> Option<PipeBuildStamp> {
+    if ops.iter().any(|op| {
+        matches!(
+            op,
+            SolidOp::Pipe {
+                certification: Some(_),
+                ..
+            } | SolidOp::PipeThrough {
+                certification: Some(_),
+                ..
+            }
+        )
+    }) {
+        Some(document.derived_mut().start_pipe_build(body))
+    } else {
+        document.derived_mut().invalidate_pipe_errors(body);
+        None
+    }
+}
+
+/// Keep what a build of `op_features` found besides its solid: warnings,
+/// a previewed fillet's size limit, probes, projections and certified pipe
+/// bounds. Pipe bounds land only while the submitted plan's stamp holds.
 pub fn store_answers(
     document: &mut Document,
     op_features: &[FeatureId],
     probes: &[PlanProbe],
     projections: &[PlanProjection],
     result: &SolidBuildResult,
+    pipe_build: Option<PipeBuildStamp>,
 ) {
     let mut derived = document.derived_mut();
     derived.store_build_warnings(op_features, probes, projections, result);
     derived.store_size_limit(op_features, result);
     derived.store_probe_answers(probes, &result.probes);
     derived.store_projections(projections, &result.projections);
+    if let Some(stamp) = pipe_build {
+        derived.store_pipe_errors(stamp, op_features, &result.pipe_errors);
+    }
 }
 
 /// Keep the size limit read after the build of `feature`'s body, unless a
@@ -146,6 +176,7 @@ pub fn record_failure(document: &mut Document, failure: &BuildFailure) {
 /// The body's first feature failed: nothing of its history builds, and a
 /// shape left from before would be stale. An imported solid stays.
 pub fn clear_unbuilt(document: &mut Document, body: BodyId) {
+    document.derived_mut().invalidate_pipe_errors(body);
     if !document.body_solid_is_imported(body) {
         document.derived_mut().remove_imported_geometry(body);
     }
@@ -262,7 +293,7 @@ mod tests {
         let mut document = Document::new("limits");
         let feature = FeatureId(uuid::Uuid::from_u128(1));
         let land = |document: &mut Document, result: &SolidBuildResult| {
-            store_answers(document, &[feature], &[], &[], result);
+            store_answers(document, &[feature], &[], &[], result, None);
         };
         let known = |document: &Document| document.derived().size_limit(feature).cloned();
 
@@ -282,5 +313,160 @@ mod tests {
         land(&mut document, &found);
         assert!(!store_read_limit(&mut document, feature, 3, limit(3.0)));
         assert_eq!(known(&document), Some(limit(4.0)));
+    }
+
+    fn pipe_document() -> (Document, BodyId, [FeatureId; 2]) {
+        use core_document::{BasePlane, DatumAttachment, DatumFeature, DatumShape};
+        let mut document = Document::new("pipe bounds");
+        let body = document.create_body(None);
+        let features = ["first", "second"].map(|name| {
+            document
+                .add_feature_in_body(
+                    DatumFeature {
+                        shape: DatumShape::Plane { size: 10.0 },
+                        attachment: DatumAttachment::BasePlane(BasePlane::XY),
+                        offset: Default::default(),
+                    },
+                    name.into(),
+                    Some(body),
+                )
+                .unwrap()
+        });
+        for feature in features {
+            document.clear_feature_dirty(feature);
+        }
+        (document, body, features)
+    }
+
+    fn land_pipe_bounds(
+        document: &mut Document,
+        stamp: PipeBuildStamp,
+        features: &[FeatureId],
+        errors: &[(usize, f64)],
+    ) {
+        store_answers(
+            document,
+            features,
+            &[],
+            &[],
+            &SolidBuildResult {
+                pipe_errors: errors.to_vec(),
+                ..SolidBuildResult::default()
+            },
+            Some(stamp),
+        );
+    }
+
+    #[test]
+    fn pipe_bounds_follow_op_owners_and_are_not_persisted() {
+        let (mut document, body, [a, b]) = pipe_document();
+        let stamp = document.derived_mut().start_pipe_build(body);
+        document.mark_clean();
+        let before = document.replicated_projection();
+        land_pipe_bounds(
+            &mut document,
+            stamp,
+            &[a, b, b],
+            &[(0, 0.0002), (1, 0.0003), (2, 0.0004), (3, 9.0)],
+        );
+        assert_eq!(document.derived().pipe_error(a), Some(0.0002));
+        assert_eq!(document.derived().pipe_error(b), Some(0.0004));
+        assert!(!document.metadata().dirty());
+        assert_eq!(document.replicated_projection(), before);
+        assert_eq!(document.clone().derived().pipe_error(b), Some(0.0004));
+        let bytes = document
+            .save_to_bytes(core_document::Compression::None)
+            .unwrap();
+        let loaded = Document::load_from_bytes(bytes).unwrap();
+        assert_eq!(loaded.derived().pipe_error(a), None);
+        assert_eq!(loaded.derived().pipe_error(b), None);
+        assert_eq!(pipe_build_stamp(&mut document, body, &[]), None);
+        assert_eq!(document.derived().pipe_error(a), None);
+        assert_eq!(document.derived().pipe_error(b), None);
+    }
+
+    #[test]
+    fn pipe_bounds_reject_old_builds_after_edits_and_cleared_dirty_flags() {
+        let (mut document, body, features) = pipe_document();
+        let old = document.derived_mut().start_pipe_build(body).for_prefix();
+        land_pipe_bounds(&mut document, old, &features, &[(1, 0.0004)]);
+        let mut changed = document.get_feature_data(features[0]).unwrap().clone();
+        changed["offset"] = 2.0.into();
+        document.update_feature_data(features[0], changed).unwrap();
+        assert_eq!(document.derived().pipe_error(features[1]), None);
+        document.mark_feature_dirty(features[0]);
+        document.clear_feature_dirty(features[0]);
+        land_pipe_bounds(&mut document, old, &features, &[(1, 0.0004)]);
+        assert_eq!(document.derived().pipe_error(features[1]), None);
+
+        let fresh = document.derived_mut().start_pipe_build(body);
+        land_pipe_bounds(&mut document, fresh, &features, &[(1, 0.0001)]);
+        land_pipe_bounds(&mut document, old, &features, &[(1, 0.0004)]);
+        assert_eq!(document.derived().pipe_error(features[1]), Some(0.0001));
+        document.derived_mut().mark_feature_stale(features[1]);
+        document.clear_feature_dirty(features[1]);
+        land_pipe_bounds(&mut document, fresh, &features, &[(1, 0.0001)]);
+        assert_eq!(document.derived().pipe_error(features[1]), None);
+    }
+
+    #[test]
+    fn pipe_bounds_from_a_preview_remain_current_until_its_full_plan_lands() {
+        let (mut document, body, features) = pipe_document();
+        let stamp = document.derived_mut().start_pipe_build(body);
+        land_pipe_bounds(
+            &mut document,
+            stamp.for_prefix(),
+            &features[..1],
+            &[(0, 0.0002)],
+        );
+        assert_eq!(document.derived().pipe_error(features[0]), Some(0.0002));
+        land_pipe_bounds(&mut document, stamp, &features, &[(0, 0.0002), (1, 0.0004)]);
+        assert_eq!(document.derived().pipe_error(features[1]), Some(0.0004));
+        land_pipe_bounds(&mut document, stamp, &features, &[(0, 9.0)]);
+        assert_eq!(document.derived().pipe_error(features[0]), Some(0.0002));
+        assert_eq!(document.derived().pipe_error(features[1]), Some(0.0004));
+    }
+
+    #[test]
+    fn pipe_bounds_clear_for_suppression_history_jumps_rebuilds_and_failures() {
+        let (mut document, body, [a, b]) = pipe_document();
+        let mut journal = core_document::history::OpJournal::new(10);
+        journal.note(&mut document);
+        let stamp = document.derived_mut().start_pipe_build(body);
+        land_pipe_bounds(&mut document, stamp, &[a, b], &[(0, 0.0002), (1, 0.0004)]);
+        document.set_feature_suppressed(b, true);
+        assert_eq!(document.derived().pipe_error(b), None);
+        land_pipe_bounds(&mut document, stamp, &[a, b], &[(1, 0.0004)]);
+        assert_eq!(document.derived().pipe_error(b), None);
+        journal.note(&mut document);
+        journal.undo(&mut document).unwrap();
+        document.clear_feature_dirty(b);
+        land_pipe_bounds(&mut document, stamp, &[a, b], &[(1, 0.0004)]);
+        assert_eq!(document.derived().pipe_error(b), None);
+
+        let stamp = document.derived_mut().start_pipe_build(body);
+        land_pipe_bounds(&mut document, stamp, &[a, b], &[(0, 0.0002), (1, 0.0004)]);
+        record_failure(
+            &mut document,
+            &BuildFailure {
+                feature: Some(b),
+                op_index: 1,
+                error: "pipe refused".into(),
+                unbuilt: Vec::new(),
+                edges: Default::default(),
+            },
+        );
+        assert_eq!(document.derived().pipe_error(a), Some(0.0002));
+        assert_eq!(document.derived().pipe_error(b), None);
+        document.derived_mut().clear_body_feature_errors(body);
+        assert_eq!(document.derived().pipe_error(a), None);
+        land_pipe_bounds(&mut document, stamp, &[a, b], &[(0, 0.0002)]);
+        assert_eq!(document.derived().pipe_error(a), None);
+        let stamp = document.derived_mut().start_pipe_build(body);
+        land_pipe_bounds(&mut document, stamp, &[a, b], &[(1, 0.0004)]);
+        document.set_body_tip(body, Some(a));
+        assert_eq!(document.derived().pipe_error(b), None);
+        land_pipe_bounds(&mut document, stamp, &[a, b], &[(1, 0.0004)]);
+        assert_eq!(document.derived().pipe_error(b), None);
     }
 }

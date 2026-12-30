@@ -18,9 +18,9 @@ pub(super) fn table(t: &mut CommandTable<SketchWorkbench>) {
     t.add(
         placing(CommandSpec::new(
             "sketch.import_dxf",
-            "Make a sketch of a DXF drawing: its lines, arcs, circles, ellipses and polylines \
-             as sketch curves, splines as lines through points on them, hidden ones as \
-             construction, ends that meet sharing one point",
+            "Make a sketch of a DXF drawing: import lines, arcs, circles, ellipses, polylines \
+             and B-splines as sketch curves, join fit-only points with lines, and mark hidden \
+             curves as construction. Ends that meet share one point",
         ))
         .param("path", ParamKind::String, "The DXF file")
         .optional(
@@ -130,6 +130,33 @@ fn import_dxf(a: &Args, ctx: &mut WorkbenchRuntimeContext) -> CommandResult {
     // The scale given, else the drawing's own unit, else millimetres.
     let scale = given_scale.or(drawing.unit_mm).unwrap_or(1.0);
     let mut sketch = Sketch::new(name);
+    for curve in &drawing.curves {
+        if let kernel_api::DrawingShape::BSpline {
+            degree,
+            points,
+            knots,
+            weights,
+            closed,
+        } = &curve.shape
+            && (!(1..=crate::spline::MAX_DEGREE as usize).contains(degree)
+                || points.len() <= *degree
+                || knots.len() != points.len() + degree + 1
+                || knots.iter().any(|k| !k.is_finite())
+                || knots.windows(2).any(|k| k[0] > k[1])
+                || knots[*degree] >= knots[points.len()]
+                || (*closed
+                    && (points.first() != points.last()
+                        || knots[0] != knots[*degree]
+                        || knots[points.len()] != knots[knots.len() - 1]))
+                || weights.as_ref().is_some_and(|w| {
+                    w.len() != points.len() || w.iter().any(|v| *v <= 0.0 || !v.is_finite())
+                }))
+        {
+            return Err(CommandError::failed(
+                "the DXF spline has an unsupported degree, knots or weights",
+            ));
+        }
+    }
     let added = crate::dxf::add_drawing(&mut sketch, &drawing, scale);
     if added.curves() == 0 {
         return Err(CommandError::failed(
@@ -143,6 +170,7 @@ fn import_dxf(a: &Args, ctx: &mut WorkbenchRuntimeContext) -> CommandResult {
         (added.arcs, "arcs"),
         (added.circles, "circles"),
         (added.ellipses, "ellipses"),
+        (added.splines, "splines"),
     ]
     .iter()
     .filter(|(n, _)| *n > 0)
@@ -151,8 +179,11 @@ fn import_dxf(a: &Args, ctx: &mut WorkbenchRuntimeContext) -> CommandResult {
     if added.construction > 0 {
         parts.push(format!("{} of them construction", added.construction));
     }
-    if added.splines > 0 {
-        parts.push(format!("{} spline(s) as lines through them", added.splines));
+    if added.fit_splines > 0 {
+        parts.push(format!(
+            "{} spline(s) as lines through fit points",
+            added.fit_splines
+        ));
     }
     ctx.log_info(format!(
         "Imported {} at {scale} mm a unit: {}",
@@ -255,7 +286,7 @@ fn import_svg(a: &Args, ctx: &mut WorkbenchRuntimeContext) -> CommandResult {
             "arcs": added.arcs,
             "circles": added.circles,
             "ellipses": added.ellipses,
-            "splines": added.beziers,
+            "splines": added.splines,
             "construction": added.construction,
             "skipped": drawing.skipped,
         })
@@ -273,7 +304,7 @@ fn import_svg(a: &Args, ctx: &mut WorkbenchRuntimeContext) -> CommandResult {
         (added.arcs, "arcs"),
         (added.circles, "circles"),
         (added.ellipses, "ellipses"),
-        (added.beziers, "splines"),
+        (added.splines, "splines"),
     ]
     .into_iter()
     .filter(|(n, _)| *n > 0)

@@ -113,6 +113,7 @@ pub fn draw_step_import_modal(
                             .range(0.5..=90.0)
                             .show(ui);
                     });
+                    super::edge_limits::dialog(ui, draft);
                     check_row(ui, &mut draft.weld_cross_face, "Weld across faces")
                         .on_hover_text("Merge coplanar-adjacent vertices");
                     if draft.weld_cross_face {

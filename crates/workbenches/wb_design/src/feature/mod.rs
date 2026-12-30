@@ -65,6 +65,11 @@ macro_rules! fuse_settings {
                 boolean_tolerance: $tolerance,
                 ..
             }
+            | DesignFeature::TwoRail {
+                refine: $refine,
+                boolean_tolerance: $tolerance,
+                ..
+            }
             | DesignFeature::Helix {
                 refine: $refine,
                 boolean_tolerance: $tolerance,
@@ -492,6 +497,21 @@ pub enum DesignFeature {
         #[walk(with = crate::params::boolean_tolerance)]
         boolean_tolerance: Option<f32>,
     },
+    /// Sweep one closed profile along two ordered, single-segment open rails.
+    TwoRail {
+        profile: FeatureId,
+        first_rail: FeatureId,
+        second_rail: FeatureId,
+        #[serde(default)]
+        #[walk(setting)]
+        subtractive: bool,
+        #[serde(default)]
+        #[walk(setting)]
+        refine: bool,
+        #[serde(default)]
+        #[walk(with = crate::params::boolean_tolerance)]
+        boolean_tolerance: Option<f32>,
+    },
     /// Sweep a profile sketch (or a flat face of the solid) along a spine
     /// sketch's path.
     Pipe {
@@ -517,6 +537,16 @@ pub enum DesignFeature {
         #[serde(default)]
         #[walk(setting)]
         corner: PipeCorner,
+        /// Request a certified sweep with this maximum geometric error in
+        /// mm. `None` uses an ordinary sweep; unsupported or invalid
+        /// requests fail rather than falling back to an ordinary sweep.
+        #[serde(default)]
+        #[walk(setting)]
+        certification: Option<f64>,
+        /// Rotation in degrees about the tangent, relative to the orientation.
+        #[serde(default)]
+        #[walk(setting)]
+        twist: kernel_api::PipeTwist,
         /// Further section sketches the pipe passes through down its path,
         /// in order, after the profile; the last may be a datum point or a
         /// sketch of a single point, where the pipe closes to it.
@@ -539,6 +569,11 @@ pub enum DesignFeature {
         /// Edges of the solid, picked, as the path in place of `spine`.
         #[serde(default)]
         path_edges: Vec<EdgePick>,
+        /// Place the profile at the edge occurrence, rather than at the
+        /// curve in its local frame. Kept per pipe for saved geometry.
+        #[serde(default)]
+        #[walk(setting)]
+        placed_edge_start: bool,
         /// Edges another body lends, as the path in place of `spine`.
         #[serde(default)]
         path_borrowed: Vec<BorrowedRef>,
@@ -653,6 +688,11 @@ pub enum DesignFeature {
         #[serde(default)]
         #[walk(setting)]
         modeled_thread: bool,
+        /// Start the groove at the drilled wall and end it square at depth.
+        /// A hole without this setting carries its swept tooth and end phase.
+        #[serde(default)]
+        #[walk(setting)]
+        wall_thread: bool,
         /// How far down a modeled thread runs, mm.
         #[serde(default)]
         #[walk(length("thread_depth", "Thread depth"))]
@@ -1006,6 +1046,10 @@ pub enum DesignFeature {
         #[serde(default)]
         #[walk(setting)]
         wrap: bool,
+        /// Anchor the wrap at the centre of the curves' tight bounds.
+        #[serde(default)]
+        #[walk(setting)]
+        tight_wrap_bounds: bool,
     },
     /// Text on faces of the solid, written in a sketch of its own (hidden,
     /// standing off the face it was put on) that the feature keeps in step
@@ -1026,6 +1070,10 @@ pub enum DesignFeature {
         #[serde(default)]
         #[walk(setting)]
         wrap: bool,
+        /// As for Project, keep the centre used to place the lettering.
+        #[serde(default)]
+        #[walk(setting)]
+        tight_wrap_bounds: bool,
         /// What it says; `{formula}` shows a formula's value.
         #[walk(setting)]
         text: String,
@@ -1449,6 +1497,7 @@ mod tests {
             mode: kernel_api::ProjectMode::Emboss,
             height: 0.6,
             wrap: true,
+            tight_wrap_bounds: true,
         };
         assert_eq!(
             DesignFeature::from_json(&embossed.to_json()).unwrap(),
@@ -1646,6 +1695,9 @@ mod tests {
             let DesignFeature::Pipe {
                 orientation: read,
                 corner,
+                placed_edge_start,
+                certification,
+                twist,
                 sections,
                 ..
             } = &feature
@@ -1654,6 +1706,9 @@ mod tests {
             };
             assert_eq!(*read, orientation);
             assert_eq!(*corner, PipeCorner::Transformed);
+            assert_eq!(*certification, None);
+            assert_eq!(*twist, kernel_api::PipeTwist::Linear(0.0));
+            assert!(!placed_edge_start);
             assert!(sections.is_empty());
             // Written again, it carries the orientation and reads back.
             let again = DesignFeature::from_json(&feature.to_json()).unwrap();
@@ -1668,6 +1723,7 @@ mod tests {
             path_borrowed: Vec::new(),
             path_curves: Vec::new(),
             path_edges: Vec::new(),
+            placed_edge_start: true,
             profile_face: None,
             refine: false,
             boolean_tolerance: None,
@@ -1679,6 +1735,8 @@ mod tests {
                 z: 1.0,
             },
             corner: PipeCorner::Round,
+            certification: Some(0.000_000_000_123_456_789),
+            twist: kernel_api::PipeTwist::Through(vec![(0.375, -45.0), (1.0, 720.0)]),
             sections: vec![FeatureId::new()],
             subtractive: true,
         };
@@ -1686,6 +1744,23 @@ mod tests {
             DesignFeature::from_json(&feature.to_json()).unwrap(),
             feature
         );
+        let support = FacePick {
+            point: [3.0, 4.0, 5.0],
+            normal: [0.0, 1.0, 0.0],
+            name: 712,
+        };
+        for kind in ["SurfaceNormal", "FaceNormal"] {
+            for picked in [None, Some(support)] {
+                let mut saved = feature.to_json();
+                saved["Pipe"]["orientation"] = serde_json::json!({kind: {"support": picked}});
+                let read = DesignFeature::from_json(&saved).unwrap();
+                assert_eq!(read.to_json(), saved);
+                assert_eq!(
+                    read.placing_faces(),
+                    picked.as_ref().into_iter().collect::<Vec<_>>()
+                );
+            }
+        }
     }
 
     #[test]
@@ -1701,6 +1776,7 @@ mod tests {
             path_borrowed: Vec::new(),
             path_curves: Vec::new(),
             path_edges: Vec::new(),
+            placed_edge_start: true,
             profile_face: None,
             refine: false,
             boolean_tolerance: None,
@@ -1708,6 +1784,8 @@ mod tests {
             spine: b,
             orientation,
             corner: PipeCorner::Transformed,
+            certification: None,
+            twist: Default::default(),
             sections,
             subtractive: false,
         };

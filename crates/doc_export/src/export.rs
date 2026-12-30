@@ -1212,12 +1212,18 @@ mod tests {
         };
         draft.detail.chord_tolerance = 0.05;
         draft.detail.angular_tolerance_deg = 12.0;
+        draft.detail.min_edge = Some(0.02);
+        draft.detail.max_edge = Some(1.5);
         let args = crate::export_args(&draft);
         let back = crate::export_draft(&core_document::Args(&args), Path::new("a.step")).unwrap();
         assert_eq!(back.format, ExportFormat::StepNurbs);
         assert!(!back.textures && back.layout);
         assert_eq!(back.detail.chord_tolerance, 0.05);
         assert_eq!(back.detail.angular_tolerance_deg, 12.0);
+        assert_eq!(
+            (back.detail.min_edge, back.detail.max_edge),
+            (Some(0.02), Some(1.5))
+        );
         let script = every_configuration_script("/t/a", &draft, None);
         assert!(script.contains(&lua_table(&args)), "{script}");
         assert!(script.contains("format = \"step_nurbs\""), "{script}");

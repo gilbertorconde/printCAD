@@ -50,7 +50,7 @@ pub(crate) fn doc_commands() -> Vec<CommandSpec> {
         CommandSpec::new("doc.feature", "A feature with its fields")
             .param("id", ParamKind::Id, "")
             .returns(
-                "{id, name, kind, body, visible, suppressed, error, warning, fields, unset, values}: \
+                "{id, name, kind, body, visible, suppressed, error, warning, pipe_error_mm, fields, unset, values}: \
                  unset names the fields holding no value, which fields leaves out; values \
                  is the data as the feature is built now (formulas worked out, a plane \
                  following what it stands on), given when it differs from fields; the face \
@@ -923,6 +923,16 @@ pub(crate) fn export_options(spec: CommandSpec) -> CommandSpec {
         "angle",
         ParamKind::Number,
         "The mesh formats' largest turn between facets, degrees (5)",
+    )
+    .optional(
+        "min_edge",
+        ParamKind::Number,
+        "Stop mesh refinement before a split would make a shorter edge, mm",
+    )
+    .optional(
+        "max_edge",
+        ParamKind::Number,
+        "Maximum mesh edge length on exact bodies, mm",
     )
     .optional(
         "textures",

@@ -24,7 +24,7 @@ use ogeom::offset::{make_prism_until_tapered, make_revolution_until};
 use ogeom::topo::{Model, NodeData, Shape};
 
 use super::tol;
-use crate::convert::{array, point, vector};
+use crate::convert::{point, vector};
 use crate::profile::{self, BuiltProfile};
 use crate::tess;
 
@@ -916,24 +916,6 @@ pub fn face_plane(model: &Model, face: &Shape) -> Option<(Point, Direction)> {
         .apply_frame(&plane_surface.plane().frame(), tol())
         .ok()?;
     Some((frame.origin(), frame.z()))
-}
-
-/// The ray parameter where the ray crosses triangle `abc`, behind the
-/// origin as well as ahead (`kernel_api::ray::ray_triangle`).
-pub(crate) fn ray_triangle(
-    origin: Point,
-    dir: Direction,
-    a: Point,
-    b: Point,
-    c: Point,
-) -> Option<f64> {
-    kernel_api::ray::ray_triangle(
-        array(origin),
-        array(dir.vector()),
-        array(a),
-        array(b),
-        array(c),
-    )
 }
 
 #[expect(clippy::too_many_arguments)]

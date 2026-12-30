@@ -17,6 +17,13 @@ impl DesignFeature {
                     "Additive Loft"
                 }
             }
+            DesignFeature::TwoRail { subtractive, .. } => {
+                if *subtractive {
+                    "Subtractive Two-rail"
+                } else {
+                    "Two-rail"
+                }
+            }
             DesignFeature::Pipe { subtractive, .. } => {
                 if *subtractive {
                     "Subtractive Pipe"
@@ -85,7 +92,8 @@ impl DesignFeature {
                     "additive-loft"
                 }
             }
-            DesignFeature::Pipe { subtractive, .. } => {
+            DesignFeature::Pipe { subtractive, .. }
+            | DesignFeature::TwoRail { subtractive, .. } => {
                 if *subtractive {
                     "subtractive-pipe"
                 } else {

@@ -404,6 +404,12 @@ pub enum PipeFrame {
     /// The section keeps a fixed binormal: the world-space direction square
     /// to the path that the section's frame holds all the way.
     Binormal { direction: [f64; 3] },
+    /// Keep the normal of the picked face's placed, untrimmed carrier as
+    /// the section's first axis. The face belongs to the running solid.
+    /// Requires a certified pipe without further sections.
+    SurfaceNormal { support: FaceProbe },
+    /// As `SurfaceNormal`, restricted to the actual trimmed support face.
+    FaceNormal { support: FaceProbe },
     /// The section keeps its orientation in space: carried along the path
     /// without ever turning, as it is drawn.
     Fixed,
@@ -435,6 +441,54 @@ where
         Stored::Flag(frenet) => PipeFrame::from_frenet(frenet),
         Stored::Frame(frame) => frame,
     })
+}
+
+/// Additional right-handed rotation about the direction of travel, in
+/// degrees from the chosen frame. The section starts at zero degrees.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum PipeTwist {
+    /// Turn uniformly per unit length up to this angle.
+    Linear(f64),
+    /// Absolute angles at increasing shares of arc length, ending at one.
+    Through(Vec<(f64, f64)>),
+}
+
+impl Default for PipeTwist {
+    fn default() -> Self {
+        Self::Linear(0.0)
+    }
+}
+
+impl PipeTwist {
+    /// Only the default needs no certificate. A station law is an explicit
+    /// request even if all its angles are zero.
+    pub fn is_zero(&self) -> bool {
+        matches!(self, Self::Linear(0.0))
+    }
+
+    pub fn validate(&self) -> Result<(), &'static str> {
+        let angle_error = "pipe twist angles must be finite";
+        match self {
+            Self::Linear(angle) if !angle.is_finite() => return Err(angle_error),
+            Self::Linear(_) => {}
+            Self::Through(stations) => {
+                let mut last = 0.0;
+                for &(share, angle) in stations {
+                    if !(last < share && share <= 1.0) {
+                        return Err("pipe twist shares must increase strictly from 0 to 1");
+                    }
+                    if !angle.is_finite() {
+                        return Err(angle_error);
+                    }
+                    last = share;
+                }
+                if last != 1.0 {
+                    return Err("the last pipe twist station must be at share 1");
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 /// How a pipe's section turns a sharp corner of its path.
@@ -895,6 +949,16 @@ pub enum SolidOp {
         kind: SweepKind,
         op: BooleanOp,
     },
+    /// Sweep one closed profile wire between two ordered rails, each one
+    /// open segment starting in the profile plane. At matching fractions
+    /// of their curve parameters the rails advance at equal heights; the
+    /// profile turns and scales uniformly in parallel planes between them.
+    SweepTwoRails {
+        profile: Profile,
+        first_rail: Profile,
+        second_rail: Profile,
+        op: BooleanOp,
+    },
     /// Extrude a flat face of the running solid: its outer and inner
     /// boundaries are the profile and its outward normal the sketch
     /// normal. `kind` is an `Extrude`.
@@ -973,6 +1037,11 @@ pub enum SolidOp {
         corner: PipeCorner,
         #[serde(default)]
         sections: Vec<Profile>,
+        /// Requested whole-span sweep error bound in millimetres.
+        #[serde(default)]
+        certification: Option<f64>,
+        #[serde(default)]
+        twist: PipeTwist,
         op: BooleanOp,
     },
     /// A pipe whose profile may be a flat face of the running solid, whose
@@ -981,12 +1050,20 @@ pub enum SolidOp {
     PipeThrough {
         profile: LoftSection,
         path: PipePath,
+        /// Anchor the section on the placed occurrence of a picked edge.
+        /// A local anchor preserves the position of saved sweeps.
+        #[serde(default)]
+        placed_edge_start: bool,
         #[serde(default)]
         frame: PipeFrame,
         #[serde(default)]
         corner: PipeCorner,
         #[serde(default)]
         sections: Vec<LoftSection>,
+        #[serde(default)]
+        certification: Option<f64>,
+        #[serde(default)]
+        twist: PipeTwist,
         op: BooleanOp,
     },
     Primitive {
@@ -1190,6 +1267,10 @@ pub enum SolidOp {
         faces: Vec<FaceProbe>,
         mode: ProjectMode,
         height: f64,
+        /// Centre on the exact sketch bounds. A saved chord-based centre
+        /// keeps its placement when a curve's extreme falls between samples.
+        #[serde(default)]
+        tight_wrap_bounds: bool,
     },
     /// Keep the running solid's material on one side of a plane: the side
     /// `normal` points to from `origin`. A plane that leaves nothing on
@@ -1218,6 +1299,18 @@ pub enum SolidOp {
     /// wire of `profile`, not closed) and joined to the running solid, as
     /// [`RibForm`] says.
     Rib { profile: Profile, form: RibForm },
+    /// Internal threads on the round walls left by the preceding `drill_ops`
+    /// cuts. Each mouth is on the drilling plane: `radius` there changes by
+    /// `slope` per mm along `into`, and `form.length` ends at that depth
+    /// from the plane, including any recessed seat above the wall.
+    BoreThread {
+        mouths: Vec<[f64; 3]>,
+        into: [f64; 3],
+        radius: f64,
+        slope: f64,
+        drill_ops: usize,
+        form: FaceThread,
+    },
 }
 
 /// The thread a [`SolidOp::Thread`] cuts. The groove is the tooth space
@@ -1736,6 +1829,7 @@ impl SolidOp {
     pub fn boolean_op(&self) -> Option<BooleanOp> {
         match self.inner() {
             SolidOp::Sweep { op, .. }
+            | SolidOp::SweepTwoRails { op, .. }
             | SolidOp::SweepFace { op, .. }
             | SolidOp::SweepFaceAbout { op, .. }
             | SolidOp::SweepFaceOf { op, .. }
