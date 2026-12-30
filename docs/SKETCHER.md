@@ -704,6 +704,10 @@ projections between the two. New projections follow the construction
 mode: guides in it, counting out of it. Projected geometry is never
 dragged.
 
+Adding an edge reuses the projections of unchanged edges when checking for
+lost references. Moving the sketch plane or replacing the source shape
+causes those references to be checked again.
+
 Projected geometry follows its source: when the solid, sketch or datum
 changes, the projection is brought up to it without the sketch being
 opened, including edges of the sketch's own body, keeping the constraints
