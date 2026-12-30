@@ -72,17 +72,12 @@ fn cosmetic_m6(sketch: FeatureId, edit: impl FnOnce(&mut HoleFields)) -> DesignF
     })
 }
 
-/// The height of the thread's helix: its length and one pitch.
+/// The requested end, measured from the drilling plane.
 fn thread_run(ops: &[SolidOp]) -> f64 {
-    ops.iter()
-        .find_map(|op| match op {
-            SolidOp::Sweep {
-                kind: SweepKind::Helix { height, .. },
-                ..
-            } => Some(*height),
-            _ => None,
-        })
-        .expect("a thread")
+    let Some(SolidOp::BoreThread { form, .. }) = ops.last() else {
+        panic!("a bore thread")
+    };
+    form.length.expect("a blind hole")
 }
 
 #[test]
@@ -92,9 +87,9 @@ fn a_modeled_thread_runs_as_long_as_asked() {
     let given = thread_run(&m6_hole(true, ThreadLength::Given, None).1);
     let whole = thread_run(&m6_hole(true, ThreadLength::HoleDepth, None).1);
     let run_out = thread_run(&m6_hole(true, ThreadLength::RunOut, None).1);
-    assert!((given - 5.0).abs() < 1e-9, "{given}");
-    assert!((whole - 11.0).abs() < 1e-9, "{whole}");
-    assert!((run_out - 8.0).abs() < 1e-9, "{run_out}");
+    assert!((given - 4.0).abs() < 1e-9, "{given}");
+    assert!((whole - 10.0).abs() < 1e-9, "{whole}");
+    assert!((run_out - 7.0).abs() < 1e-9, "{run_out}");
 }
 
 /// A threaded metric hole drills the table's tap size, a clearance hole
@@ -516,6 +511,21 @@ fn a_modeled_thread_takes_its_standards_form_hand_and_taper() {
             *h.thread_depth = 4.0;
         })
         .unwrap();
+        if let Some(SolidOp::BoreThread {
+            radius,
+            slope,
+            form,
+            ..
+        }) = ops.last()
+        {
+            return (
+                form.pitch,
+                form.left_handed,
+                slope.atan().to_degrees(),
+                radius + form.depth,
+                form.flank_deg / 2.0,
+            );
+        }
         let Some(SolidOp::Sweep {
             profile,
             kind:
@@ -556,6 +566,11 @@ fn a_modeled_thread_takes_its_standards_form_hand_and_taper() {
     assert!((pitch - 25.4 / 20.0).abs() < 1e-9 && left);
     assert!((flank - 27.5).abs() < 1e-6, "55° Whitworth form: {flank}");
 
+    let (_, _, cone, major, flank) = thread(ThreadSpec::new(ThreadStandard::BspTaper, "1/4"));
+    assert!((cone + crate::hole_tables::pipe_taper_deg()).abs() < 1e-9);
+    assert!((major - 13.157 * 0.5).abs() < 1e-9 && (flank - 27.5).abs() < 1e-6);
+
+    // NPT's depth and flanks leave less than a pitch's eighth for the flat.
     let (_, _, cone, major, _) = thread(ThreadSpec::new(ThreadStandard::Npt, "1/2"));
     let taper = crate::hole_tables::pipe_taper_deg();
     assert!((cone + taper).abs() < 1e-9, "narrows 1:16: {cone}");

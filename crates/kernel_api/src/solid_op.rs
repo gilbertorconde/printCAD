@@ -1218,6 +1218,18 @@ pub enum SolidOp {
     /// wire of `profile`, not closed) and joined to the running solid, as
     /// [`RibForm`] says.
     Rib { profile: Profile, form: RibForm },
+    /// Internal threads on the round walls left by the preceding `drill_ops`
+    /// cuts. Each mouth is on the drilling plane: `radius` there changes by
+    /// `slope` per mm along `into`, and `form.length` ends at that depth
+    /// from the plane, including any recessed seat above the wall.
+    BoreThread {
+        mouths: Vec<[f64; 3]>,
+        into: [f64; 3],
+        radius: f64,
+        slope: f64,
+        drill_ops: usize,
+        form: FaceThread,
+    },
 }
 
 /// The thread a [`SolidOp::Thread`] cuts. The groove is the tooth space

@@ -653,6 +653,11 @@ pub enum DesignFeature {
         #[serde(default)]
         #[walk(setting)]
         modeled_thread: bool,
+        /// Start the groove at the drilled wall and end it square at depth.
+        /// A hole without this setting carries its swept tooth and end phase.
+        #[serde(default)]
+        #[walk(setting)]
+        wall_thread: bool,
         /// How far down a modeled thread runs, mm.
         #[serde(default)]
         #[walk(length("thread_depth", "Thread depth"))]

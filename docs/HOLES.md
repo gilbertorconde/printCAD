@@ -51,6 +51,21 @@ leaves at the bottom. A through hole threaded its whole length (or less
 the run-out, which a through hole has none of) runs as far as the solid
 reaches along the hole's axis, out past the far side.
 
+For round holes, thread depth is measured from the drilling plane, not
+from the bottom of a seat. A 4 mm thread under a 1 mm counterbore has
+3 mm of threaded wall. The groove follows the actual cylinder or cone
+and stops square at the requested depth or the end of the wall. A depth
+that does not reach the wall cannot cut a thread. **Less the run-out**
+leaves three pitches unthreaded; it does not fade the groove.
+
+Holes saved with a swept tooth retain its end shape and angular position.
+Pointed print outlines and forms with too little land for a flat one
+eighth of a pitch wide also use the swept tooth. For example, on a 1:16
+NPT bore, give `make_thread` one pitch of 1 mm, depth 0.8 mm, two 30°
+flanks and a 0.125 mm root. Even with no crest these span 1.049 mm:
+the form cannot close one pitch. Narrowing the flat would cut a different
+groove.
+
 **Cosmetic thread** (on a threaded hole that is not modeled) keeps the
 bore at its tap drill and shows the thread instead: a helix of the
 thread's pitch down the bore, as far as the hole goes (a through hole's

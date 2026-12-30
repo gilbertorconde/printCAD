@@ -160,11 +160,7 @@ pub(crate) fn threaded_bores(
     let (plane, into) = hole_plane(document, feature, &sketch_feature).ok()?;
     let mouths = hole_centers(&sketch_feature.sketch)
         .into_iter()
-        .map(|centre| {
-            std::array::from_fn(|k| {
-                plane.origin[k] + plane.x_axis[k] * centre[0] + plane.y_axis[k] * centre[1]
-            })
-        })
+        .map(|centre| mouth(&plane, centre))
         .collect();
     Some(ThreadedBores {
         mouths,
@@ -173,6 +169,12 @@ pub(crate) fn threaded_bores(
         radius: f64::from(hole_diameter(feature)) * 0.5,
         pitch: size.pitch,
         left_handed: spec.left_handed,
+    })
+}
+
+fn mouth(plane: &kernel_api::ProfilePlane, centre: [f64; 2]) -> [f64; 3] {
+    std::array::from_fn(|k| {
+        plane.origin[k] + plane.x_axis[k] * centre[0] + plane.y_axis[k] * centre[1]
     })
 }
 
@@ -503,6 +505,7 @@ pub(super) fn hole_ops(
         thread,
         threaded,
         modeled_thread,
+        wall_thread,
         thread_depth,
         thread_length,
         drill_point,
@@ -833,8 +836,33 @@ pub(super) fn hole_ops(
             taper_deg: taper,
             left_handed: spec.left_handed,
         };
-        for center in &centers {
-            ops.push(thread_cut(&plane, *center, into, &form));
+        // A pitch's eighth of flat must fit between the flanks without
+        // narrowing it. A pointed print outline has no full round wall.
+        let radial = form.major - radius;
+        let flank_width = 2.0 * radial * (form.flank_deg * 0.5).to_radians().tan();
+        if *wall_thread && outline == Outline::Round && flank_width < (0.875 - 1e-6) * size.pitch {
+            ops.push(SolidOp::BoreThread {
+                mouths: centers
+                    .into_iter()
+                    .map(|center| mouth(&plane, center))
+                    .collect(),
+                into,
+                radius,
+                slope: -tan_taper,
+                drill_ops: ops.len(),
+                form: kernel_api::FaceThread {
+                    pitch: size.pitch,
+                    depth: radial,
+                    flank_deg: form.flank_deg,
+                    length,
+                    left_handed: spec.left_handed,
+                    ..Default::default()
+                },
+            });
+        } else {
+            for center in centers {
+                ops.push(thread_cut(&plane, center, into, &form));
+            }
         }
     }
     Ok(ops)
@@ -1143,7 +1171,6 @@ fn thread_cut(
     form: &ThreadForm,
 ) -> SolidOp {
     let pitch = form.pitch;
-    let at = |k: usize| plane.origin[k] + plane.x_axis[k] * center[0] + plane.y_axis[k] * center[1];
     let x = plane.x_axis;
     let normal = [
         x[1] * into[2] - x[2] * into[1],
@@ -1153,7 +1180,7 @@ fn thread_cut(
     // The section, in a plane through the hole's axis: x out from the
     // axis, y down it.
     let section = kernel_api::ProfilePlane {
-        origin: [at(0), at(1), at(2)],
+        origin: mouth(plane, center),
         x_axis: x,
         y_axis: into,
         normal,

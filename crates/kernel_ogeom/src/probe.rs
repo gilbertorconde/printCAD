@@ -237,6 +237,57 @@ fn round_face(model: &mut Model, root: &Shape, probe: &FaceProbe) -> Result<Prob
     })
 }
 
+/// The inward-facing wall the drill left, its entry depth and which end
+/// of its support is at the entry. A seat or a drill point can share the
+/// axis, but not the drill's radius at both ends of the face.
+pub(crate) fn drilled_wall(
+    model: &Model,
+    root: &Shape,
+    mouth: [f64; 3],
+    into: [f64; 3],
+    radius: f64,
+    slope: f64,
+    end: Option<f64>,
+) -> Result<(Shape, f64, f64, bool), String> {
+    let tol = tess::tolerances();
+    let direction = ogeom::math::Direction::new(vector(into), tol)
+        .map_err(|_| "the bore's axis has no direction".to_string())?;
+    let line = Axis::new(point(mouth), direction);
+    let slack = 10.0 * tol.confusion();
+    let mut wall = None;
+    for face in explore_unique(model, root, ShapeType::Face).map_err(|e| e.to_string())? {
+        let Some(round) = round_of(model, &face) else {
+            continue;
+        };
+        if !coaxial(line, round.axis(), slack) {
+            continue;
+        }
+        let (lo, hi) = extent_along(model, &face, line, tol).map_err(|e| e.to_string())?;
+        if hi <= slack
+            || lo < -slack
+            || end.is_some_and(|d| lo >= d - slack)
+            || [lo, hi]
+                .iter()
+                .any(|&t| (round.radius_along(line, t) - (radius + slope * t)).abs() > slack)
+        {
+            continue;
+        }
+        let mid = (lo + hi) * 0.5;
+        let near =
+            line.point_at(mid) + direction.any_perpendicular().vector() * (radius + slope * mid);
+        let (on, normal) = outward_at(model, &face, near)?;
+        if normal.dot(on - line.project(on)) >= 0.0 {
+            continue;
+        }
+        if wall.is_some() {
+            return Err("the thread crosses more than one drilled wall".into());
+        }
+        let far = direction.vector().dot(round.axis().direction.vector()) < 0.0;
+        wall = Some((face, lo, hi - lo, far));
+    }
+    wall.ok_or_else(|| "the thread does not reach a matching drilled wall".into())
+}
+
 fn bore(
     model: &mut Model,
     root: &Shape,
