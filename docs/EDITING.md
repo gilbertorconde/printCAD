@@ -649,7 +649,9 @@ gaps must add up to it, or the pattern is refused. A path pattern spreads
 its occurrences over the whole path (evenly round a closed one) or spaces
 them a distance apart along it; the original stands for the path's start,
 or its end with From the path's end, and each copy moves from there to its
-place, turned as the path turns with Turn with the path. An edge is found
+place. With **Turn with the path**, each copy takes its position and
+orientation from the same path frame. At a sharp corner the copy follows
+the outgoing leg. Without it the copies move without rotating. An edge is found
 again on the solid as it stands where the pattern does in the history, so
 the copies follow the edge when the features before it change. Spacing
 uses the edge's length at its placed scale. **Multi
