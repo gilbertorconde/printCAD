@@ -321,6 +321,13 @@ or a later boolean operation. Omit the request for an ordinary pipe.
 To turn it off on an existing pipe, use
 `pc.design.set{feature = pipe, certification = false}`.
 
+For a certified pipe, `orientation = {SurfaceNormal = {support = {point =
+{5, 5, 10}, normal = {0, 0, 1}}}}` uses the plane or cylinder carrying a
+picked face of the body. Use `FaceNormal` instead of `SurfaceNormal` to
+require the path to stay within that particular face's boundaries. The
+point and outward normal are in the body's frame. The profile keeps its
+initial angle to the support normal. Neither choice falls back to Standard.
+
 `path_curves`, ids of the path sketch's curves, makes the path of those alone,
 one chain; left out, the path is every curve the sketch draws. The toolbar's
 Pipe with curves of a sketch picked in the view takes that sketch's picked

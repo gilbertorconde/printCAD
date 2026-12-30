@@ -108,12 +108,12 @@ pub(crate) fn record_task(
                 return;
             }
             let fields = inner(&node.data);
+            let sketch_field = match command {
+                "design.two_rail" | "design.pipe" | "design.subtractive_pipe" => "profile",
+                _ => "sketch",
+            };
             let sketch = fields
-                .get(if command == "design.two_rail" {
-                    "profile"
-                } else {
-                    "sketch"
-                })
+                .get(sketch_field)
                 .and_then(Value::as_str)
                 .and_then(|s| uuid::Uuid::parse_str(s).ok())
                 .map(FeatureId);
@@ -144,9 +144,7 @@ pub(crate) fn record_task(
             }
             let default_fields = default.as_ref().map(inner).unwrap_or_default();
             for (name, value) in fields {
-                let own_arg = name == "sketch"
-                    || (command == "design.two_rail" && name == "profile")
-                    || (name == "profile_face" && picked.is_some());
+                let own_arg = name == sketch_field || (name == "profile_face" && picked.is_some());
                 if !own_arg && default_fields.get(&name) != Some(&value) {
                     args.insert(name, value);
                 }
@@ -889,6 +887,102 @@ mod tests {
         )
         .unwrap();
         assert_eq!(s.fields(&pipe)["Pipe"]["certification"], Value::Null);
+    }
+
+    #[test]
+    fn pipe_support_commands_preserve_the_request_and_require_explicit_certification() {
+        for kind in ["SurfaceNormal", "FaceNormal"] {
+            let mut s = Session::new();
+            let (_, profile) = s.sketch();
+            let (_, path) = s.sketch();
+            let orientation = json!({kind: {"support": {
+                "point": [1.0, 2.0, 3.0], "normal": [0.0, 0.0, 1.0]
+            }}});
+            let pipe = s
+                .run(
+                    "design.pipe",
+                    json!({
+                        "sketch": profile, "spine": path, "orientation": orientation
+                    }),
+                )
+                .unwrap();
+            assert_eq!(s.fields(&pipe)["Pipe"]["orientation"], orientation);
+            assert!(s.fields(&pipe)["Pipe"]["certification"].is_null());
+            s.run(
+                "design.set",
+                json!({
+                    "feature": pipe, "certification": 0.000_000_000_123_456_789
+                }),
+            )
+            .unwrap();
+            assert_eq!(
+                s.fields(&pipe)["Pipe"]["certification"],
+                json!(0.000_000_000_123_456_789)
+            );
+            s.run("design.set", json!({
+                "feature": pipe, "orientation": {kind: {"support": null}}, "certification": false
+            })).unwrap();
+            assert!(s.fields(&pipe)["Pipe"]["orientation"][kind]["support"].is_null());
+            assert!(s.fields(&pipe)["Pipe"]["certification"].is_null());
+            assert!(
+                s.run(
+                    "design.set",
+                    json!({
+                        "feature": pipe, "orientation": "UnknownSupport"
+                    })
+                )
+                .is_err()
+            );
+        }
+    }
+
+    #[cfg(feature = "egui")]
+    #[test]
+    fn pipe_support_creation_and_repick_record_and_replay_exactly() {
+        for kind in ["SurfaceNormal", "FaceNormal"] {
+            let mut s = Session::new();
+            let (body, profile) = s.sketch();
+            s.sketch_in(body, "path");
+            let before = s.doc.clone();
+            let id = {
+                let mut ctx = core_document::testing::ctx(&mut s.doc);
+                ctx.active_document_object = Some(profile);
+                ctx.selected_body_id = Some(body.0);
+                s.bench.insert_feature(&mut ctx, "design.pipe");
+                ctx.active_document_object.unwrap()
+            };
+            assert_ne!(id, profile);
+            let recorded = open_and_accept(&mut s.bench, &mut s.doc, id, |doc| {
+                let mut data = doc.get_feature_data(id).unwrap().clone();
+                data["Pipe"]["orientation"] = json!({kind: {"support": {
+                    "point": [1.0, 2.0, 3.0], "normal": [0.0, 1.0, 0.0], "name": 901
+                }}});
+                data["Pipe"]["certification"] = json!(0.000_000_000_123_456_789);
+                doc.update_feature_data(id, data).unwrap();
+            });
+            let [call] = &recorded[..] else {
+                panic!("{recorded:?}")
+            };
+            assert_eq!(call.id, "design.pipe");
+            assert_eq!(call.args["orientation"][kind]["support"]["name"], 901);
+            replays_as(&mut before.clone(), call, &s.doc, id);
+            let opened = s.doc.clone();
+            let mut bench = DesignWorkbench::default();
+            bench.edit_feature(&mut core_document::testing::ctx(&mut s.doc), id);
+            let recorded = open_and_accept(&mut bench, &mut s.doc, id, |doc| {
+                let mut data = doc.get_feature_data(id).unwrap().clone();
+                data["Pipe"]["orientation"][kind]["support"]["point"] = json!([4.0, 5.0, 6.0]);
+                data["Pipe"]["orientation"][kind]["support"]["name"] = json!(902);
+                doc.update_feature_data(id, data).unwrap();
+            });
+            let [call] = &recorded[..] else {
+                panic!("{recorded:?}")
+            };
+            assert_eq!(call.id, "design.set");
+            let mut replay = opened;
+            call_on(&mut replay, &call.id, Value::Object(call.args.clone())).unwrap();
+            assert_eq!(replay.get_feature_data(id), s.doc.get_feature_data(id));
+        }
     }
 
     /// A shape the primitive tools do not offer is refused, naming the

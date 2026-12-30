@@ -369,6 +369,12 @@ faces of the solid clicked in the view are what a sweep takes:
   swept geometry, not mesh quality or the accuracy of a later cut or fuse.
   An unsupported frame, extra section or unattainable tolerance stops the
   build. Leave certification off for an ordinary or multi-section pipe.
+  To orient a certified pipe against a plane or cylinder, pick a face of
+  the body as support. **Surface normal** follows the underlying surface;
+  **Face normal** also requires the path to stay inside that face's trim.
+  The profile keeps the angle it makes with the support normal at the
+  start. A path leaving the support is refused, even if the maximum
+  sweep error is larger than the gap.
 - A **revolution**, **groove** or **helix** turns the picked face about an
   edge of the solid picked with it (Ctrl+click), or a datum line selected
   in the tree. Its axis list offers only those, the body's axes and

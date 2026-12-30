@@ -168,7 +168,13 @@ fn set(a: &Args, args: &CommandArgs, ctx: &mut WorkbenchRuntimeContext) -> Comma
     let data = if let Ok(mut feature) = DesignFeature::from_json(data) {
         let before = feature.clone();
         apply_fields(&mut feature, &fields).map_err(CommandError::failed)?;
-        deps = Some(feature.dependencies());
+        deps = Some(
+            ctx.document
+                .get_feature_meta(id)
+                .and_then(|node| node.body)
+                .map(|body| feature.dependencies_in(ctx.document, body, Some(id)))
+                .unwrap_or_else(|| feature.dependencies()),
+        );
         let data = feature.to_json();
         split = Some((before, feature));
         data

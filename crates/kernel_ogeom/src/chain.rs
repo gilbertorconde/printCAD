@@ -21,8 +21,8 @@ use crate::{progress, tess};
 struct ToolSnapshot {
     op: SolidOp,
     subtractive: bool,
-    /// The tool itself, for an op a pattern cannot re-run elsewhere: one
-    /// that sweeps a face of the solid it was built on.
+    /// The tool itself, for an op a pattern cannot re-run elsewhere:
+    /// one that reads a face of the solid it was built on.
     solid: Option<Shape>,
 }
 
@@ -1073,6 +1073,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 let building = naming::ToolBuild::start();
                 let (tool, error) = ops::loft_pipe::pipe_tool(
                     &mut model,
+                    base.as_ref(),
                     profile,
                     spine,
                     frame,
@@ -1093,7 +1094,13 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                     &built,
                     naming::Walls::Along,
                 ));
-                tool_snapshot = ToolSnapshot::of(solid_op, *op, None);
+                let solid = matches!(
+                    frame,
+                    kernel_api::PipeFrame::SurfaceNormal { .. }
+                        | kernel_api::PipeFrame::FaceNormal { .. }
+                )
+                .then(|| tool.clone());
+                tool_snapshot = ToolSnapshot::of(solid_op, *op, solid);
                 keep(&tool, *op);
 
                 combine(&mut model, base.as_ref(), tool, *op, withheld[index]).map_err(&err)?
