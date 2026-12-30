@@ -47,6 +47,7 @@ fn the_bench_and_every_feature_family_name_an_icon_in_the_set() {
         mode: kernel_api::ProjectMode::Emboss,
         height: 1.0,
         wrap: false,
+        tight_wrap_bounds: true,
     };
     assert!(ui_kit::icon::exists(projection.icon()));
 }

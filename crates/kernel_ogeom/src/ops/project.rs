@@ -30,6 +30,11 @@ pub struct Projected {
     pub slabs: Option<NameMap>,
 }
 
+pub enum Mapping {
+    Straight,
+    Wrap { tight_wrap_bounds: bool },
+}
+
 /// `sketch` carried onto `faces` of `base` as `mode` says, by the feature
 /// tagged `tag`: the slabs' faces are named from the kernel's record of
 /// how they were built ([`naming::slab_names`]).
@@ -41,7 +46,7 @@ pub fn apply(
     faces: &[FaceProbe],
     mode: ProjectMode,
     height: f64,
-    wrap: bool,
+    mapping: Mapping,
     tag: TopoName,
 ) -> Result<Projected, String> {
     if faces.is_empty() {
@@ -67,7 +72,7 @@ pub fn apply(
     // Each edge the faces are split along, with the sketch's wire and
     // segment it was laid from.
     let mut segment_of: HashMap<SameKey, (usize, usize)> = HashMap::new();
-    let (development, entries, projection) = if wrap {
+    let (development, entries, projection) = if let Mapping::Wrap { tight_wrap_bounds } = mapping {
         let picked = faces
             .iter()
             .map(|pick| super::surface::picked_face(model, base, pick))
@@ -78,6 +83,7 @@ pub fn apply(
             &wires,
             along,
             crate::convert::vector(sketch.plane.x_axis),
+            tight_wrap_bounds,
         )?;
         let laid = development.edges(model, &wires)?;
         for (w, edges) in laid.iter().enumerate() {
@@ -165,7 +171,7 @@ pub fn apply(
         cut_any = true;
     }
     if !cut_any {
-        return Err(if wrap {
+        return Err(if development.is_some() {
             "the wrapped sketch's curves do not land on the picked faces".into()
         } else {
             "the sketch's curves do not land on the picked faces along its plane's normal".into()

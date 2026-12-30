@@ -289,6 +289,7 @@ fn wrap_onto(
             faces,
             mode,
             height,
+            tight_wrap_bounds: true,
         },
     ])
 }

@@ -668,6 +668,7 @@ impl DesignWorkbench {
                         mode: kernel_api::ProjectMode::Emboss,
                         height: 1.0,
                         wrap: false,
+                        tight_wrap_bounds: true,
                     },
                     "Project",
                 )
@@ -682,6 +683,7 @@ impl DesignWorkbench {
                         mode: kernel_api::ProjectMode::Emboss,
                         height: 0.6,
                         wrap: false,
+                        tight_wrap_bounds: true,
                         text: "Text".to_string(),
                         font: sketch_model::text::DEFAULT_FONT.to_string(),
                         size: 5.0,

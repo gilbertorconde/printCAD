@@ -1181,6 +1181,7 @@ fn features_placed_by_a_picked_face_follow_it() {
                     mode: kernel_api::ProjectMode::Emboss,
                     height: 1.0,
                     wrap: false,
+                    tight_wrap_bounds: true,
                 };
                 doc.add_in(body, "Project", raised);
                 body
@@ -4502,6 +4503,7 @@ fn sketch_projected_onto(
             mode,
             height,
             wrap,
+            tight_wrap_bounds: true,
         },
     );
     let ops = wb_design::body_build_ops(&doc, body).unwrap().ops;

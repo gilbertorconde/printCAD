@@ -606,8 +606,10 @@ its look from in front, but on the wall its widths stretch toward the
 sides.
 
 Tick **Wrap onto the curved surface** to wrap the sketch onto the
-surface instead. The sketch's middle lands where the straight projection
-would put it, and the rest is laid onto the surface from there.
+surface instead. The centre of the sketch's bounding box lands on the
+nearest picked face along the sketch normal, in either direction. An
+opening in a face lets the line through. If the centre already lies on
+a picked face, it stays there. The rest of the sketch wraps from there.
 
 On a cylinder or cone the sketch is unrolled, as a paper label goes on a
 can: every length in the sketch is the same length on the wall. Its width
