@@ -443,6 +443,54 @@ where
     })
 }
 
+/// Additional right-handed rotation about the direction of travel, in
+/// degrees from the chosen frame. The section starts at zero degrees.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum PipeTwist {
+    /// Turn uniformly per unit length up to this angle.
+    Linear(f64),
+    /// Absolute angles at increasing shares of arc length, ending at one.
+    Through(Vec<(f64, f64)>),
+}
+
+impl Default for PipeTwist {
+    fn default() -> Self {
+        Self::Linear(0.0)
+    }
+}
+
+impl PipeTwist {
+    /// Only the default needs no certificate. A station law is an explicit
+    /// request even if all its angles are zero.
+    pub fn is_zero(&self) -> bool {
+        matches!(self, Self::Linear(0.0))
+    }
+
+    pub fn validate(&self) -> Result<(), &'static str> {
+        let angle_error = "pipe twist angles must be finite";
+        match self {
+            Self::Linear(angle) if !angle.is_finite() => return Err(angle_error),
+            Self::Linear(_) => {}
+            Self::Through(stations) => {
+                let mut last = 0.0;
+                for &(share, angle) in stations {
+                    if !(last < share && share <= 1.0) {
+                        return Err("pipe twist shares must increase strictly from 0 to 1");
+                    }
+                    if !angle.is_finite() {
+                        return Err(angle_error);
+                    }
+                    last = share;
+                }
+                if last != 1.0 {
+                    return Err("the last pipe twist station must be at share 1");
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 /// How a pipe's section turns a sharp corner of its path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum PipeCorner {
@@ -992,6 +1040,8 @@ pub enum SolidOp {
         /// Requested whole-span sweep error bound in millimetres.
         #[serde(default)]
         certification: Option<f64>,
+        #[serde(default)]
+        twist: PipeTwist,
         op: BooleanOp,
     },
     /// A pipe whose profile may be a flat face of the running solid, whose
@@ -1012,6 +1062,8 @@ pub enum SolidOp {
         sections: Vec<LoftSection>,
         #[serde(default)]
         certification: Option<f64>,
+        #[serde(default)]
+        twist: PipeTwist,
         op: BooleanOp,
     },
     Primitive {

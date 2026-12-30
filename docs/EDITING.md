@@ -372,9 +372,16 @@ faces of the solid clicked in the view are what a sweep takes:
   To orient a certified pipe against a plane or cylinder, pick a face of
   the body as support. **Surface normal** follows the underlying surface;
   **Face normal** also requires the path to stay inside that face's trim.
-  The profile keeps the angle it makes with the support normal at the
-  start. A path leaving the support is refused, even if the maximum
-  sweep error is larger than the gap.
+  A path leaving the support is refused, even if the maximum sweep error
+  is larger than the gap.
+  **Twist** turns the section relative to this or any other certified
+  frame, without resizing it. Positive angles follow the right-hand rule
+  about the direction of travel. A linear turn of 90° adds 45° halfway
+  along the path. For a variable turn, enter the angle at each fraction
+  of the path's length, not the change from the preceding angle. Start at
+  0° (implicit), increase the fractions strictly and finish at 1. The
+  smooth turn between stations stays between their angles. Pipes without
+  a twist setting keep their original orientation.
 - A **revolution**, **groove** or **helix** turns the picked face about an
   edge of the solid picked with it (Ctrl+click), or a datum line selected
   in the tree. Its axis list offers only those, the body's axes and

@@ -45,6 +45,8 @@ pub(crate) struct TaskState {
     /// The sketch the tool closed for the feature: the notice that says
     /// so undoes it, as Cancel does.
     pub repaired: Option<crate::profile_repair::SketchRepair>,
+    /// Non-finite numeric input cannot be stored in the feature's JSON.
+    pub twist_input_error: Option<&'static str>,
 }
 
 /// The Name field of the task panel.
@@ -151,6 +153,7 @@ impl DesignWorkbench {
             repaired: created.as_ref().and_then(|m| m.repaired.clone()),
             made_by: created.map(|m| (m.tool, m.body)),
             name_draft: None,
+            twist_input_error: None,
         });
     }
 
@@ -467,12 +470,36 @@ impl DesignWorkbench {
             }
         }
         if changed {
-            self.apply_part_edit(ctx, feature_id, &deps_before, sketch_before, &feature);
+            let finite_twist = match &feature {
+                DesignFeature::Pipe { twist, .. } => match twist {
+                    kernel_api::PipeTwist::Linear(angle) => angle.is_finite(),
+                    kernel_api::PipeTwist::Through(stations) => stations
+                        .iter()
+                        .all(|(share, angle)| share.is_finite() && angle.is_finite()),
+                },
+                _ => true,
+            };
+            if let Some(task) = self.tab.task.as_mut() {
+                task.twist_input_error = (!finite_twist).then_some(
+                    "Twist shares and angles must be finite. The input was not applied.",
+                );
+            }
+            if finite_twist {
+                self.apply_part_edit(ctx, feature_id, &deps_before, sketch_before, &feature);
+            }
         } else if formulas_set
             && matches!(feature, DesignFeature::Text { .. })
             && let Err(why) = crate::text_feature::sync(ctx.document, feature_id)
         {
             ctx.log_warn(why);
+        }
+        if let Some(reason) = self
+            .tab
+            .task
+            .as_ref()
+            .and_then(|task| task.twist_input_error)
+        {
+            f.note(NoteKind::Error, Some("Invalid twist input"), reason);
         }
 
         // The header's pill says it is rebuilding or previewing; a failure
@@ -1081,6 +1108,188 @@ mod tests {
                 matches!(widget, Widget::Caption(c) if c.text.starts_with("Achieved bound: "))
             })
         );
+    }
+
+    #[test]
+    fn pipe_twist_task_edits_stations_preserves_errors_and_cancel_restores_settings() {
+        use kernel_api::PipeTwist;
+
+        fn send(
+            wb: &mut DesignWorkbench,
+            ctx: &mut WorkbenchRuntimeContext,
+            id: FeatureId,
+            label: &str,
+            event: impl FnOnce(String) -> PanelEvent,
+        ) {
+            let widgets = wb.task_widgets(ctx, id);
+            let field = widget_id(&widgets, label).unwrap_or_else(|| panic!("no {label}"));
+            wb.task_event(ctx, id, &event(field));
+        }
+
+        for certification in [None, Some(0.000_02)] {
+            let Scene {
+                mut doc,
+                first,
+                second,
+                ..
+            } = scene();
+            let body = doc.get_feature_meta(first).unwrap().body;
+            let feature = DesignFeature::from_json(&serde_json::json!({"Pipe": {
+                "profile": first, "spine": second, "subtractive": false,
+                "certification": certification
+            }}))
+            .unwrap();
+            let id = doc
+                .add_feature_in_body(feature, "Pipe".into(), body)
+                .unwrap();
+            let original = doc.get_feature_data(id).unwrap().clone();
+            let current =
+                |doc: &Document| match DesignFeature::from_json(doc.get_feature_data(id).unwrap())
+                    .unwrap()
+                {
+                    DesignFeature::Pipe {
+                        twist,
+                        certification,
+                        ..
+                    } => (twist, certification),
+                    _ => panic!("a pipe"),
+                };
+            let mut wb = DesignWorkbench::default();
+            let panel = panel();
+            open(&mut wb, &panel, &mut doc, id);
+            core_document::history::assert_cancel_takes_back(&mut doc, |doc| {
+                let mut ctx = core_document::testing::ctx(doc);
+                ctx.active_document_object = Some(id);
+                ctx.document.clear_feature_dirty(id);
+                let tolerance = certification.or(Some(0.001));
+                send(&mut wb, &mut ctx, id, "End twist", |id| {
+                    PanelEvent::Number { id, value: -720.0 }
+                });
+                assert_eq!(
+                    current(ctx.document),
+                    (PipeTwist::Linear(-720.0), tolerance)
+                );
+                assert!(ctx.document.get_feature_meta(id).unwrap().dirty);
+                send(&mut wb, &mut ctx, id, "Twist", |id| PanelEvent::Choice {
+                    id,
+                    index: 1,
+                });
+                send(&mut wb, &mut ctx, id, "Add twist station", |id| {
+                    PanelEvent::Button { id }
+                });
+                assert_eq!(
+                    current(ctx.document),
+                    (
+                        PipeTwist::Through(vec![(0.5, -360.0), (1.0, -720.0)]),
+                        tolerance
+                    )
+                );
+                for (label, value) in [("Twist share 1", 0.25), ("Twist angle 1", -450.0)] {
+                    send(&mut wb, &mut ctx, id, label, |id| PanelEvent::Number {
+                        id,
+                        value,
+                    });
+                }
+                send(&mut wb, &mut ctx, id, "Add twist station", |id| {
+                    PanelEvent::Button { id }
+                });
+                assert_eq!(
+                    current(ctx.document).0,
+                    PipeTwist::Through(vec![(0.25, -450.0), (0.625, -585.0), (1.0, -720.0)])
+                );
+                send(&mut wb, &mut ctx, id, "Remove twist station 2", |id| {
+                    PanelEvent::Button { id }
+                });
+                let stations = PipeTwist::Through(vec![(0.25, -450.0), (1.0, -720.0)]);
+                assert_eq!(current(ctx.document), (stations.clone(), tolerance));
+                for (label, value) in [
+                    ("Twist share 1", f64::NAN),
+                    ("Twist angle 2", f64::INFINITY),
+                ] {
+                    send(&mut wb, &mut ctx, id, label, |id| PanelEvent::Number {
+                        id,
+                        value,
+                    });
+                    assert_eq!(current(ctx.document), (stations.clone(), tolerance));
+                    let widgets = wb.task_widgets(&mut ctx, id);
+                    assert!(bench_api::walk_widgets(&widgets).into_iter().any(|widget| {
+                        matches!(widget, Widget::Note { kind: NoteKind::Error, title: Some(title), .. } if title == "Invalid twist input")
+                    }));
+                }
+                for (label, value, expected, invalid) in [
+                    (
+                        "Twist share 1",
+                        1.25,
+                        vec![(1.25, -450.0), (1.0, -720.0)],
+                        true,
+                    ),
+                    (
+                        "Twist share 1",
+                        0.25,
+                        vec![(0.25, -450.0), (1.0, -720.0)],
+                        false,
+                    ),
+                    (
+                        "Twist share 2",
+                        0.9,
+                        vec![(0.25, -450.0), (0.9, -720.0)],
+                        true,
+                    ),
+                ] {
+                    send(&mut wb, &mut ctx, id, label, |id| PanelEvent::Number {
+                        id,
+                        value,
+                    });
+                    let expected = PipeTwist::Through(expected);
+                    assert_eq!(current(ctx.document), (expected, tolerance));
+                    let widgets = wb.task_widgets(&mut ctx, id);
+                    assert_eq!(
+                        bench_api::walk_widgets(&widgets).into_iter().any(|widget| {
+                            matches!(widget, Widget::Note { kind: NoteKind::Error, title: Some(title), .. } if title == "Invalid twist")
+                        }),
+                        invalid
+                    );
+                }
+                send(&mut wb, &mut ctx, id, "Twist", |id| PanelEvent::Choice {
+                    id,
+                    index: 0,
+                });
+                assert_eq!(
+                    current(ctx.document),
+                    (PipeTwist::Linear(-720.0), tolerance)
+                );
+                send(&mut wb, &mut ctx, id, "End twist", |id| {
+                    PanelEvent::Number { id, value: 90.0 }
+                });
+                send(&mut wb, &mut ctx, id, "Reset twist", |id| {
+                    PanelEvent::Button { id }
+                });
+                assert_eq!(current(ctx.document), (PipeTwist::default(), tolerance));
+                send(&mut wb, &mut ctx, id, "Certify sweep", |id| {
+                    PanelEvent::Toggle { id, on: false }
+                });
+                assert_eq!(current(ctx.document), (PipeTwist::default(), None));
+                send(&mut wb, &mut ctx, id, "Twist", |id| PanelEvent::Choice {
+                    id,
+                    index: 1,
+                });
+                assert_eq!(
+                    current(ctx.document),
+                    (PipeTwist::Through(vec![(1.0, 0.0)]), Some(0.001)),
+                    "explicit stations require certification even with zero angles"
+                );
+                send(&mut wb, &mut ctx, id, "Twist angle 1", |id| {
+                    PanelEvent::Number { id, value: 1080.0 }
+                });
+                drop(ctx);
+                assert_eq!(
+                    frame(&mut wb, &panel, doc, Some(id), CANCEL, vec![]),
+                    TaskOutcome::Cancelled
+                );
+            });
+            assert_eq!(doc.get_feature_data(id), Some(&original));
+            assert_eq!(current(&doc), (PipeTwist::default(), certification));
+        }
     }
 
     #[test]

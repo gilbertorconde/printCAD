@@ -4,7 +4,7 @@
 
 use bench_api::{Dim, NoteKind, Quantity, Select};
 use core_document::{BodyId, FeatureId, WorkbenchRuntimeContext};
-use kernel_api::LoftEnd;
+use kernel_api::{LoftEnd, PipeTwist};
 
 use crate::feature::{
     DesignFeature, EdgePick, FacePick, HelixMode, PipeCorner, PipeOrientation, RevolveAxis,
@@ -283,6 +283,7 @@ pub(super) fn sweep_editor(
             profile,
             spine,
             orientation,
+            twist,
             corner,
             certification,
             sections,
@@ -303,13 +304,14 @@ pub(super) fn sweep_editor(
             );
             let orientation_changed =
                 pipe_orientation_editor(f, ctx, fx, (body, feature_id), *spine, orientation);
-            if orientation_changed
-                && orientation.requires_certification()
+            let twist_changed = pipe_twist_editor(f, twist);
+            if ((orientation_changed && orientation.requires_certification())
+                || (twist_changed && !twist.is_zero()))
                 && certification.is_none()
             {
                 *certification = Some(0.001);
             }
-            changed |= orientation_changed;
+            changed |= orientation_changed || twist_changed;
             changed |= pick(f, "Corners", &PipeCorner::ALL, corner, |candidate| {
                 candidate.label()
             });
@@ -928,6 +930,133 @@ fn loft_end_number(f: &mut Form, label: &str, value: &mut f64, hint: &str) -> bo
         }
         None => false,
     }
+}
+
+/// Signed, unwrapped offsets from the pipe's selected orientation frame.
+fn pipe_twist_editor(f: &mut Form, twist: &mut PipeTwist) -> bool {
+    let mut changed = false;
+    let selected = match twist {
+        PipeTwist::Linear(_) => 0,
+        PipeTwist::Through(_) => 1,
+    };
+    if let Some(index) = f.select_hinted(
+        "Twist",
+        Select {
+            label: "Twist".into(),
+            options: vec!["Linear".into(), "Variable stations".into()],
+            selected,
+            width: Some(CHOICE_WIDTH),
+            ..Default::default()
+        },
+        "Linear varies from 0° to the end angle. Switching modes keeps the last angle (0° for an empty station list); Reset twist clears it.",
+    ) && index != selected
+    {
+        *twist = match twist {
+            PipeTwist::Linear(angle) => PipeTwist::Through(vec![(1.0, *angle)]),
+            PipeTwist::Through(stations) => match stations.last() {
+                Some((_, angle)) => PipeTwist::Linear(*angle),
+                None => PipeTwist::default(),
+            },
+        };
+        changed = true;
+    }
+    f.note(
+        NoteKind::Info,
+        None,
+        "Positive angles follow the right-hand rule around the direction of travel.",
+    );
+    let validation = twist.validate();
+    match twist {
+        PipeTwist::Linear(angle) => {
+            if let Some(value) = f.quantity_hinted(
+                quantity("End twist", *angle, Kind::Degrees, 1.0),
+                "Turn uniformly per unit length from 0° to this angle relative to the selected frame. 720° is two turns.",
+            ) {
+                *angle = value;
+                changed = true;
+            }
+        }
+        PipeTwist::Through(stations) => {
+            f.note(
+                NoteKind::Info,
+                None,
+                "Share is the fraction of path length; (0, 0°) is implicit. Variable angles use shape-preserving cubic interpolation.",
+            );
+            let mut remove = None;
+            for (i, (share, angle)) in stations.iter_mut().enumerate() {
+                if let Some(value) = f.quantity_hinted(
+                    Quantity {
+                        label: format!("Twist share {}", i + 1),
+                        value: *share,
+                        dim: Dim::Number,
+                        decimals: 6,
+                        speed: Some(0.01),
+                        drag_min: Some(0.000_001),
+                        drag_max: Some(1.0),
+                        ..Default::default()
+                    },
+                    "Shares must increase strictly in (0, 1], with the last exactly 1. Typed values are kept, never sorted or clamped; invalid requests fail.",
+                ) {
+                    *share = value;
+                    changed = true;
+                }
+                if let Some(value) = f.quantity_hinted(
+                    quantity(&format!("Twist angle {}", i + 1), *angle, Kind::Degrees, 1.0),
+                    "Absolute offset from the selected frame, not added to previous angles. Unwrapped degrees: 720° is two turns. Shape-preserving cubic interpolation joins the stations.",
+                ) {
+                    *angle = value;
+                    changed = true;
+                }
+                if small_button(f, &format!("Remove twist station {}", i + 1), "") {
+                    remove = Some(i);
+                }
+            }
+            if let Some(i) = remove {
+                stations.remove(i);
+                changed = true;
+            }
+            let insertion = if stations.is_empty() {
+                Some((0, (1.0, 0.0)))
+            } else if validation.is_ok() {
+                let last = stations.len() - 1;
+                let (share, angle) = stations[last];
+                let (before_share, before_angle) = if last == 0 {
+                    (0.0, 0.0)
+                } else {
+                    stations[last - 1]
+                };
+                let midpoint = before_share.midpoint(share);
+                (midpoint > before_share && midpoint < share)
+                    .then_some((last, (midpoint, before_angle.midpoint(angle))))
+            } else {
+                None
+            };
+            if f.button(
+                "Add twist station",
+                bench_api::ButtonStyle::Small,
+                insertion.is_some(),
+                "Insert halfway through the last interval using the mean of its endpoint angles. An empty list starts at the end station.",
+            ) && let Some((index, station)) = insertion
+            {
+                stations.insert(index, station);
+                changed = true;
+            }
+        }
+    }
+    if let Err(reason) = validation {
+        f.note(NoteKind::Error, Some("Invalid twist"), reason);
+    }
+    if !twist.is_zero()
+        && small_button(
+            f,
+            "Reset twist",
+            "Restore the default linear 0° twist. Certification and its tolerance are kept; turn Certify sweep off for an ordinary sweep.",
+        )
+    {
+        *twist = PipeTwist::default();
+        changed = true;
+    }
+    changed
 }
 
 /// A pipe's orientation: which kind, and the path or direction it takes.

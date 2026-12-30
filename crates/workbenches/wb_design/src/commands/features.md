@@ -325,8 +325,17 @@ For a certified pipe, `orientation = {SurfaceNormal = {support = {point =
 {5, 5, 10}, normal = {0, 0, 1}}}}` uses the plane or cylinder carrying a
 picked face of the body. Use `FaceNormal` instead of `SurfaceNormal` to
 require the path to stay within that particular face's boundaries. The
-point and outward normal are in the body's frame. The profile keeps its
-initial angle to the support normal. Neither choice falls back to Standard.
+point and outward normal are in the body's frame. Neither choice falls back
+to Standard.
+
+On a certified pipe, `twist = {Linear = -90}` turns the section uniformly
+per unit length. `twist = {Through = {{0.5, 45}, {1, -90}}}` reaches 45°
+halfway along the path and ends at −90°. Angles are absolute offsets in
+degrees from the chosen frame, positive by the right-hand rule about the
+direction of travel. They add to the frame without scaling the section.
+The start is always 0° at share 0; omit that station. Shares must increase
+strictly and end at 1. The cubic between stations stays between their
+angles. Omit twist for zero or reset it with `twist = {Linear = 0}`.
 
 `path_curves`, ids of the path sketch's curves, makes the path of those alone,
 one chain; left out, the path is every curve the sketch draws. The toolbar's
@@ -391,7 +400,8 @@ pc.sketch.rect{sketch = profile, x = -2, y = -1, width = 4, height = 2}
 local body = pc.doc.feature{id = profile}.body
 local path = pc.sketch.new{body = body, plane = "XZ"}
 pc.sketch.line{sketch = path, x1 = 0, y1 = 0, x2 = 0, y2 = 20}
-local pipe = pc.design.pipe{sketch = profile, spine = path, certification = 0.001}
+local pipe = pc.design.pipe{sketch = profile, spine = path, certification = 0.001,
+    twist = {Through = {{0.5, 30}, {1, -15}}}}
 assert(#pc.doc.rebuild() == 0)
 local bound = pc.doc.feature{id = pipe}.pipe_error_mm
 assert(bound >= 0 and bound <= 0.001, bound)

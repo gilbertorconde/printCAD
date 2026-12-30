@@ -958,6 +958,7 @@ mod tests {
                     "point": [1.0, 2.0, 3.0], "normal": [0.0, 1.0, 0.0], "name": 901
                 }}});
                 data["Pipe"]["certification"] = json!(0.000_000_000_123_456_789);
+                data["Pipe"]["twist"] = json!({"Through": [[0.25, -30.5], [1.0, 90.0]]});
                 doc.update_feature_data(id, data).unwrap();
             });
             let [call] = &recorded[..] else {
@@ -973,6 +974,7 @@ mod tests {
                 let mut data = doc.get_feature_data(id).unwrap().clone();
                 data["Pipe"]["orientation"][kind]["support"]["point"] = json!([4.0, 5.0, 6.0]);
                 data["Pipe"]["orientation"][kind]["support"]["name"] = json!(902);
+                data["Pipe"]["twist"] = json!({"Linear": -45.0});
                 doc.update_feature_data(id, data).unwrap();
             });
             let [call] = &recorded[..] else {

@@ -451,6 +451,7 @@ fn a_pipe_hands_its_orientation_corners_and_sections_to_the_kernel() {
         orientation,
         corner: PipeCorner::Round,
         certification: None,
+        twist: Default::default(),
         sections: vec![section],
         subtractive: false,
     };
@@ -513,13 +514,16 @@ fn a_pipe_hands_its_orientation_corners_and_sections_to_the_kernel() {
             Some(f64::INFINITY),
         ] {
             let mut feature = pipe(PipeOrientation::Standard);
+            let turn = kernel_api::PipeTwist::Linear(if requested.is_some() { -75. } else { 0. });
             if let DesignFeature::Pipe {
                 certification,
+                twist,
                 path_edges,
                 ..
             } = &mut feature
             {
                 *certification = requested;
+                *twist = turn.clone();
                 if through {
                     path_edges.push(crate::feature::EdgePick {
                         point: [0.0; 3],
@@ -540,12 +544,21 @@ fn a_pipe_hands_its_orientation_corners_and_sections_to_the_kernel() {
                 &feature,
             )
             .unwrap();
-            let actual = match plan.ops.into_iter().next().unwrap() {
-                SolidOp::Pipe { certification, .. } if !through => certification,
-                SolidOp::PipeThrough { certification, .. } if through => certification,
+            let (actual, twist) = match plan.ops.into_iter().next().unwrap() {
+                SolidOp::Pipe {
+                    certification,
+                    twist,
+                    ..
+                } if !through => (certification, twist),
+                SolidOp::PipeThrough {
+                    certification,
+                    twist,
+                    ..
+                } if through => (certification, twist),
                 other => panic!("unexpected pipe op: {other:?}"),
             };
             assert_eq!(actual.map(f64::to_bits), requested.map(f64::to_bits));
+            assert_eq!(twist, turn);
         }
     }
 

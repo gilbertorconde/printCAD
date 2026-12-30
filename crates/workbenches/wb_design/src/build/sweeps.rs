@@ -802,6 +802,7 @@ pub(super) fn plan_sweep(
             orientation,
             corner,
             certification,
+            twist,
             sections,
             subtractive,
             profile_face,
@@ -860,6 +861,7 @@ pub(super) fn plan_sweep(
                     frame,
                     corner,
                     certification: *certification,
+                    twist: twist.clone(),
                     sections: through
                         .into_iter()
                         .filter_map(|s| match s {
@@ -894,6 +896,7 @@ pub(super) fn plan_sweep(
                     frame,
                     corner,
                     certification: *certification,
+                    twist: twist.clone(),
                     sections: through,
                     op: shape_boolean(*subtractive),
                 });
