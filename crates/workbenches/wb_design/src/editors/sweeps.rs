@@ -2,7 +2,7 @@
 //! turned about, the sections lofted through, the path swept along and
 //! how the profile turns on it.
 
-use bench_api::{NoteKind, Select};
+use bench_api::{Dim, NoteKind, Quantity, Select};
 use core_document::{BodyId, FeatureId, WorkbenchRuntimeContext};
 use kernel_api::LoftEnd;
 
@@ -284,6 +284,7 @@ pub(super) fn sweep_editor(
             spine,
             orientation,
             corner,
+            certification,
             sections,
             subtractive,
             profile_face,
@@ -304,6 +305,45 @@ pub(super) fn sweep_editor(
             changed |= pick(f, "Corners", &PipeCorner::ALL, corner, |candidate| {
                 candidate.label()
             });
+            let mut certified = certification.is_some();
+            if f.check(
+                &mut certified,
+                "Certify sweep",
+                "Require a geometric error bound; unsupported requests fail instead of using an ordinary sweep",
+            ) {
+                *certification = certified.then_some(0.001);
+                changed = true;
+            }
+            if let Some(requested) = certification {
+                if let Some(value) = f.quantity(Quantity {
+                    label: "Maximum error".into(),
+                    value: *requested,
+                    dim: Dim::Length,
+                    unit: Some("mm".into()),
+                    decimals: 9,
+                    speed: Some(0.0001),
+                    drag_min: Some(f64::MIN_POSITIVE),
+                    ..Default::default()
+                }) {
+                    *requested = value;
+                    changed = true;
+                }
+                if !changed
+                    && ctx
+                        .document
+                        .get_feature_meta(feature_id)
+                        .is_some_and(|node| !node.dirty)
+                    && ctx.document.derived().error(feature_id).is_none()
+                    && let Some(error) = ctx.document.derived().pipe_error(feature_id)
+                {
+                    mono_value(f, &format!("Achieved bound: {error:e} mm"), true);
+                }
+                f.note(
+                    NoteKind::Info,
+                    None,
+                    "The kernel must certify this maximum error in mm. Unsupported or invalid requests fail; they do not use an ordinary sweep.",
+                );
+            }
             label_row(f, "Sections along the path (in order)");
             let mut remove = None;
             for (i, section) in sections.iter().enumerate() {

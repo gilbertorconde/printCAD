@@ -537,6 +537,12 @@ pub enum DesignFeature {
         #[serde(default)]
         #[walk(setting)]
         corner: PipeCorner,
+        /// Request a certified sweep with this maximum geometric error in
+        /// mm. `None` uses an ordinary sweep; unsupported or invalid
+        /// requests fail rather than falling back to an ordinary sweep.
+        #[serde(default)]
+        #[walk(setting)]
+        certification: Option<f64>,
         /// Further section sketches the pipe passes through down its path,
         /// in order, after the profile; the last may be a datum point or a
         /// sketch of a single point, where the pipe closes to it.
@@ -1686,6 +1692,7 @@ mod tests {
                 orientation: read,
                 corner,
                 placed_edge_start,
+                certification,
                 sections,
                 ..
             } = &feature
@@ -1694,6 +1701,7 @@ mod tests {
             };
             assert_eq!(*read, orientation);
             assert_eq!(*corner, PipeCorner::Transformed);
+            assert_eq!(*certification, None);
             assert!(!placed_edge_start);
             assert!(sections.is_empty());
             // Written again, it carries the orientation and reads back.
@@ -1721,6 +1729,7 @@ mod tests {
                 z: 1.0,
             },
             corner: PipeCorner::Round,
+            certification: Some(0.000_000_000_123_456_789),
             sections: vec![FeatureId::new()],
             subtractive: true,
         };
@@ -1751,6 +1760,7 @@ mod tests {
             spine: b,
             orientation,
             corner: PipeCorner::Transformed,
+            certification: None,
             sections,
             subtractive: false,
         };

@@ -2995,6 +2995,7 @@ fn a_two_rail_solid_refuses_crossing_rails_and_incompatible_heights() {
 
 fn pipe_along(profile: ProfileWire, spine: Vec<ProfileSegment>) -> SolidOp {
     SolidOp::Pipe {
+        certification: None,
         profile: Profile {
             plane: xy_plane(),
             wires: vec![profile],
@@ -3010,6 +3011,101 @@ fn pipe_along(profile: ProfileWire, spine: Vec<ProfileSegment>) -> SolidOp {
         corner: kernel_api::PipeCorner::Transformed,
         sections: Vec::new(),
         op: BooleanOp::NewSolid,
+    }
+}
+
+#[test]
+fn certified_pipe_reports_the_bound_for_the_current_sweep_only() {
+    let mut cache = kernel_ogeom::ChainCache::keeping_every_edit();
+    let detail = TessellationSettings::default();
+    let mut section = rect_wire(-2., -1., 2., 1.);
+    section.names = vec![21, 22, 23, 24];
+    let mut build = |length, request| {
+        let mut op = pipe_along(
+            section.clone(),
+            vec![ProfileSegment::Line {
+                start: [0., 0.],
+                end: [0., length],
+            }],
+        );
+        let SolidOp::Pipe { certification, .. } = &mut op else {
+            unreachable!()
+        };
+        *certification = request;
+        new_kernel()
+            .execute_solid_chain(
+                kernel_ogeom::ChainRequest::new(&[op], &detail)
+                    .tags(&[137])
+                    .cache(Some(&mut cache))
+                    .preview(Some(0..1)),
+            )
+            .unwrap()
+    };
+    let first = build(20., Some(0.001));
+    for (length, tolerance) in [(20., 0.001), (15., 0.0001)] {
+        let built = build(length, Some(tolerance));
+        let [(0, bound)] = built.pipe_errors.as_slice() else {
+            panic!("{:?}", built.pipe_errors)
+        };
+        assert!((0.0..=tolerance).contains(bound));
+        assert!((volume(&built.brep_blob) - 8. * length).abs() < 1e-5);
+        let preview = built.preview.unwrap();
+        let (lo, hi) = preview.tool.bounds().unwrap();
+        assert_eq!(lo, [-2., -1., 0.]);
+        assert_eq!(hi, [2., 1., length as f32]);
+        assert_eq!(built.mesh.face_names, first.mesh.face_names);
+        assert_eq!(
+            built
+                .mesh
+                .face_names
+                .iter()
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            6
+        );
+    }
+    assert!(build(15., None).pipe_errors.is_empty());
+}
+
+#[test]
+fn a_certified_pipe_never_falls_back_to_an_ordinary_sweep() {
+    let straight = ProfileSegment::Line {
+        start: [0., 0.],
+        end: [0., 20.],
+    };
+    let square = rect_wire(-1., -1., 1., 1.);
+    let ellipse = ProfileWire::new(vec![ProfileSegment::Ellipse {
+        center: [0., 0.],
+        major: [2., 0.],
+        ratio: 0.5,
+    }]);
+    let mut gap = square.clone();
+    let ProfileSegment::Line { start, .. } = &mut gap.segments[1] else {
+        unreachable!()
+    };
+    start[0] += 1e-5;
+    for (profile, spine, tolerance) in [
+        (
+            square,
+            vec![
+                straight.clone(),
+                ProfileSegment::Line {
+                    start: [0., 20.],
+                    end: [10., 20.],
+                },
+            ],
+            0.01,
+        ),
+        (ellipse, vec![straight.clone()], 0.01),
+        (gap, vec![straight], 1e-9),
+    ] {
+        let mut op = pipe_along(profile, spine);
+        let SolidOp::Pipe { certification, .. } = &mut op else {
+            unreachable!()
+        };
+        *certification = Some(tolerance);
+        let error = try_chain(&[op]).unwrap_err();
+        assert!(error.message.contains("certif"), "{}", error.message);
     }
 }
 

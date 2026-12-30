@@ -211,6 +211,7 @@ fn a_straight_tube_has_a_straight_centre_line_its_length() {
 fn a_bent_tube_has_a_centre_line_along_its_bend() {
     // A ring swept a quarter turn round (0, 20): the spine is 10π long.
     let blob = solid(&[SolidOp::Pipe {
+        certification: None,
         profile: Profile {
             plane: ring_plane_at_origin_facing_x(),
             wires: vec![circle(3.0), circle(2.0)],

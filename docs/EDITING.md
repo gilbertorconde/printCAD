@@ -363,6 +363,12 @@ faces of the solid clicked in the view are what a sweep takes:
   solid instead. New pipes start at the picked edge's position in the
   solid. Pipes saved with a local start keep it when rebuilt; recreate
   one to use the placed edge instead.
+  For a polygonal or circular section on a single regular path edge,
+  request a certified sweep and enter the maximum error in millimetres.
+  The task reports the achieved bound after the build. This measures the
+  swept geometry, not mesh quality or the accuracy of a later cut or fuse.
+  An unsupported frame, extra section or unattainable tolerance stops the
+  build. Leave certification off for an ordinary or multi-section pipe.
 - A **revolution**, **groove** or **helix** turns the picked face about an
   edge of the solid picked with it (Ctrl+click), or a datum line selected
   in the tree. Its axis list offers only those, the body's axes and

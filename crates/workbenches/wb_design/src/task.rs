@@ -979,6 +979,105 @@ mod tests {
         assert_eq!(doc.get_feature_meta(id).unwrap().name, "Boss");
     }
 
+    #[test]
+    fn a_pipe_task_enables_edits_and_disables_certification_in_mm() {
+        let Scene {
+            mut doc,
+            first,
+            second,
+            ..
+        } = scene();
+        let body = doc.get_feature_meta(first).unwrap().body;
+        let feature = DesignFeature::from_json(&serde_json::json!({"Pipe": {
+            "profile": first, "spine": second, "subtractive": false
+        }}))
+        .unwrap();
+        let id = doc
+            .add_feature_in_body(feature, "Pipe".into(), body)
+            .unwrap();
+        let mut wb = DesignWorkbench::default();
+        let panel = panel();
+        open(&mut wb, &panel, &mut doc, id);
+        let mut ctx = core_document::testing::ctx(&mut doc);
+        ctx.active_document_object = Some(id);
+        let widgets = wb.task_widgets(&mut ctx, id);
+        assert!(widget_id(&widgets, "Maximum error").is_none());
+        let enable = widget_id(&widgets, "Certify sweep").unwrap();
+        wb.task_event(
+            &mut ctx,
+            id,
+            &PanelEvent::Toggle {
+                id: enable,
+                on: true,
+            },
+        );
+        assert_eq!(
+            ctx.document.get_feature_data(id).unwrap()["Pipe"]["certification"],
+            0.001
+        );
+        let widgets = wb.task_widgets(&mut ctx, id);
+        let quantity = bench_api::walk_widgets(&widgets)
+            .into_iter()
+            .find_map(|widget| match widget {
+                Widget::Quantity(q) if q.label == "Maximum error" => Some(q),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(quantity.dim, bench_api::Dim::Length);
+        assert_eq!(quantity.unit.as_deref(), Some("mm"));
+        let value = 0.000_000_000_123_456_789;
+        wb.task_event(
+            &mut ctx,
+            id,
+            &PanelEvent::Number {
+                id: quantity.id.clone(),
+                value,
+            },
+        );
+        assert_eq!(
+            ctx.document.get_feature_data(id).unwrap()["Pipe"]["certification"],
+            value
+        );
+        let stored = ctx.document.get_feature_data(id).unwrap().clone();
+        ctx.document.clear_feature_dirty(id);
+        let stamp = ctx.document.derived_mut().start_pipe_build(body.unwrap());
+        let achieved = 1.234_567_890_123_456e-120;
+        ctx.document
+            .derived_mut()
+            .store_pipe_errors(stamp, &[id], &[(0, achieved)]);
+        let widgets = wb.task_widgets(&mut ctx, id);
+        let reading = bench_api::walk_widgets(&widgets)
+            .into_iter()
+            .find_map(|widget| match widget {
+                Widget::Caption(c) => c
+                    .text
+                    .strip_prefix("Achieved bound: ")
+                    .and_then(|text| text.strip_suffix(" mm")),
+                _ => None,
+            })
+            .expect("the task shows the computed bound in mm");
+        assert_eq!(reading.parse::<f64>().unwrap(), achieved);
+        assert_eq!(ctx.document.get_feature_data(id).unwrap(), &stored);
+        let widgets = wb.task_widgets(&mut ctx, id);
+        let disable = widget_id(&widgets, "Certify sweep").unwrap();
+        wb.task_event(
+            &mut ctx,
+            id,
+            &PanelEvent::Toggle {
+                id: disable,
+                on: false,
+            },
+        );
+        assert!(ctx.document.get_feature_data(id).unwrap()["Pipe"]["certification"].is_null());
+        let widgets = wb.task_widgets(&mut ctx, id);
+        assert!(widget_id(&widgets, "Maximum error").is_none());
+        assert!(
+            !bench_api::walk_widgets(&widgets).into_iter().any(|widget| {
+                matches!(widget, Widget::Caption(c) if c.text.starts_with("Achieved bound: "))
+            })
+        );
+    }
+
     /// A formula typed into a field goes to the feature and leaves its
     /// number; a number typed over a formula takes the formula away; the
     /// pointer on a failing edge's row lights that edge.

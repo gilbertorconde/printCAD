@@ -464,7 +464,13 @@ pub(super) fn table(t: &mut CommandTable<DesignWorkbench>) {
                     "The fields to change, such as length = 25; a datum takes offset {x, y, z}, \
              rotation and flip as design.datum does",
                 )
-                .returns("nothing"),
+                .returns("nothing")
+                .note(
+                    "For a pipe, `certification = 0.001` requests a certified maximum error in \
+                     mm; `certification = false` clears it. Lua's `nil` leaves the field \
+                     unchanged. Zero and negative numbers remain certification requests and \
+                     must be refused at rebuild, not treated as disabling certification.",
+                ),
         ),
         |args, ctx| set(&Args(args), args, ctx),
     );

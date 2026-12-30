@@ -129,12 +129,13 @@ fn build_body(
     plan: &core_document::BuildPlan,
     detail: &TessellationSettings,
 ) -> KernelStep {
+    let pipe_build = crate::pipe_build_stamp(document, body, &plan.ops);
     let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         crate::build_until_failure(Chain::of_plan(plan, detail), |chain| {
             crate::execute(kernel, &chain, None)
         })
     }));
-    match built {
+    let step = match built {
         Ok(Built::Whole(result)) => {
             crate::store_answers(
                 document,
@@ -142,6 +143,7 @@ fn build_body(
                 &plan.probes,
                 &plan.projections,
                 &result,
+                pipe_build,
             );
             crate::store_solid(document, body, result);
             KernelStep::Built
@@ -159,6 +161,7 @@ fn build_body(
                 &probes,
                 &projections,
                 &result,
+                pipe_build,
             );
             crate::store_solid(document, body, result);
             crate::record_failure(document, &failure);
@@ -182,7 +185,11 @@ fn build_body(
             }
         }
         Err(panic) => KernelStep::Panicked(panic_message(&panic)),
+    };
+    if let Some(stamp) = pipe_build {
+        document.derived_mut().finish_pipe_build(stamp);
     }
+    step
 }
 
 fn panic_message(panic: &Box<dyn std::any::Any + Send>) -> String {

@@ -2787,6 +2787,7 @@ fn pipe_of(
     sections: Vec<FeatureId>,
 ) -> DesignFeature {
     DesignFeature::Pipe {
+        certification: None,
         keep_inside: false,
         path_borrowed: Vec::new(),
         path_curves: Vec::new(),

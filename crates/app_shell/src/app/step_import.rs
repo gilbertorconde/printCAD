@@ -132,6 +132,7 @@ impl PrintCadApp {
         // feature it previews and whether a newer plan waits behind it,
         // read before the next build goes and says so of itself.
         let mut partial = false;
+        let mut pipe_build = None;
         let mut landed = crate::app::recompute::BuildLanded {
             built_for: None,
             outrun: false,
@@ -139,6 +140,12 @@ impl PrintCadApp {
         if let KernelResponse::SolidBuilt { body_id, .. }
         | KernelResponse::SolidFailed { body_id, .. } = &response
         {
+            pipe_build = self.session.builds.pipe_builds.remove(body_id);
+            if matches!(&response, KernelResponse::SolidFailed { .. })
+                && let Some(stamp) = pipe_build
+            {
+                self.session.document.derived_mut().finish_pipe_build(stamp);
+            }
             partial = self.session.builds.partial_out.remove(body_id);
             let dropped = self.session.builds.dropped.remove(body_id);
             if dropped
@@ -154,6 +161,9 @@ impl PrintCadApp {
             landed = self.build_landed(*body_id);
             // Built from a history that is not the body's current one.
             if stale {
+                if let Some(stamp) = pipe_build {
+                    self.session.document.derived_mut().finish_pipe_build(stamp);
+                }
                 return;
             }
         }
@@ -220,7 +230,13 @@ impl PrintCadApp {
                         &probes,
                         &projections,
                         &result,
+                        pipe_build.filter(|_| !landed.outrun),
                     );
+                    if (failed.is_some() || landed.outrun)
+                        && let Some(stamp) = pipe_build
+                    {
+                        self.session.document.derived_mut().finish_pipe_build(stamp);
+                    }
                     let mut result = *result;
                     let complete = !partial;
                     let landing = crate::app::recompute::preview_landing(

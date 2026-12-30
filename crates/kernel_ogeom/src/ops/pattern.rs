@@ -164,8 +164,18 @@ pub(crate) fn build_tool_op(
             frame,
             corner,
             sections,
+            certification,
             ..
-        } => super::loft_pipe::pipe_tool(model, profile, spine, frame, *corner, sections),
+        } => super::loft_pipe::pipe_tool(
+            model,
+            profile,
+            spine,
+            frame,
+            *corner,
+            sections,
+            *certification,
+        )
+        .map(|(shape, _)| shape),
         SolidOp::PipeThrough {
             profile,
             path,
@@ -173,6 +183,7 @@ pub(crate) fn build_tool_op(
             frame,
             corner,
             sections,
+            certification,
             ..
         } => super::loft_pipe::pipe_through_tool(
             model,
@@ -183,7 +194,9 @@ pub(crate) fn build_tool_op(
             frame,
             *corner,
             sections,
-        ),
+            *certification,
+        )
+        .map(|(shape, _)| shape),
         _ => Err("pattern references an op that produces no tool solid".into()),
     }
 }
@@ -458,6 +471,7 @@ fn transformed_op(op: &SolidOp, m: &[[f64; 4]; 4]) -> SolidOp {
             frame,
             corner,
             sections,
+            certification,
             op,
         } => SolidOp::Pipe {
             profile: map_profile(m, profile),
@@ -473,6 +487,7 @@ fn transformed_op(op: &SolidOp, m: &[[f64; 4]; 4]) -> SolidOp {
             },
             corner: *corner,
             sections: sections.iter().map(|s| map_profile(m, s)).collect(),
+            certification: *certification,
             op: *op,
         },
         // What lies on the solid is looked for where the transform puts
@@ -484,6 +499,7 @@ fn transformed_op(op: &SolidOp, m: &[[f64; 4]; 4]) -> SolidOp {
             frame,
             corner,
             sections,
+            certification,
             op,
         } => SolidOp::PipeThrough {
             profile: map_section(m, profile),
@@ -516,6 +532,7 @@ fn transformed_op(op: &SolidOp, m: &[[f64; 4]; 4]) -> SolidOp {
             },
             corner: *corner,
             sections: sections.iter().map(|s| map_section(m, s)).collect(),
+            certification: *certification,
             op: *op,
         },
         other => other.clone(),

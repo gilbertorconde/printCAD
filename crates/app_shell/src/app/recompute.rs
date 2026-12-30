@@ -19,6 +19,9 @@ impl PrintCadApp {
         // what waits for it goes now.
         if self.kernel_worker.in_flight() == 0 && !self.session.builds.out.is_empty() {
             self.session.builds.stale.clear();
+            for (_, stamp) in self.session.builds.pipe_builds.drain() {
+                self.session.document.derived_mut().finish_pipe_build(stamp);
+            }
             for (body, next) in self.session.builds.out.take_all() {
                 if let Some(next) = next {
                     self.submit_build(body, next);
@@ -55,6 +58,11 @@ impl PrintCadApp {
                         .filter(|f| plan.op_features.contains(f))
                         .map(|f| f.0);
                     let mut build = QueuedBuild {
+                        pipe_build: build_driver::pipe_build_stamp(
+                            &mut self.session.document,
+                            body_id,
+                            &plan.ops,
+                        ),
                         ops: plan.ops,
                         op_features: plan.op_features,
                         preview,
@@ -229,6 +237,7 @@ const SETTLE: std::time::Duration = std::time::Duration::from_millis(300);
 pub(crate) struct QueuedBuild {
     ops: Vec<kernel_api::SolidOp>,
     op_features: Vec<FeatureId>,
+    pipe_build: Option<core_document::PipeBuildStamp>,
     preview: Option<uuid::Uuid>,
     probes: Vec<core_document::PlanProbe>,
     projections: Vec<core_document::PlanProjection>,
@@ -245,6 +254,9 @@ impl QueuedBuild {
         (end < self.ops.len()).then(|| QueuedBuild {
             ops: self.ops[..end].to_vec(),
             op_features: self.op_features[..end].to_vec(),
+            pipe_build: self
+                .pipe_build
+                .map(core_document::PipeBuildStamp::for_prefix),
             preview: self.preview,
             probes: self
                 .probes
@@ -276,6 +288,9 @@ impl PrintCadApp {
     }
 
     fn submit_build(&mut self, body: uuid::Uuid, build: QueuedBuild) {
+        if let Some(stamp) = build.pipe_build {
+            self.session.builds.pipe_builds.insert(body, stamp);
+        }
         self.session.builds.out.sent(body, build.preview);
         // A moving body is meshed coarse, and its plan kept to build again
         // finely once it settles.
@@ -1347,6 +1362,7 @@ mod tests {
                 op(BooleanOp::Cut),
             ],
             op_features: [a, b, b, c].map(FeatureId).to_vec(),
+            pipe_build: None,
             preview,
             probes: Vec::new(),
             projections: Vec::new(),

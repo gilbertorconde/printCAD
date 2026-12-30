@@ -194,6 +194,15 @@ pub(crate) fn record_task(
             args.insert("feature".into(), id.clone());
             for (name, value) in after {
                 if before.get(&name) != Some(&value) {
+                    let value = if matches!(kind, crate::task::TaskKind::Part)
+                        && node.data.get("Pipe").is_some()
+                        && name == "certification"
+                        && value.is_null()
+                    {
+                        Value::Bool(false)
+                    } else {
+                        value
+                    };
                     args.insert(name, value);
                 }
             }
@@ -476,7 +485,11 @@ fn apply_fields(feature: &mut DesignFeature, fields: &Map<String, Value>) -> Res
                 known.join(", ")
             ));
         }
-        let value = as_field(&own[name], field);
+        let value = if kind == "Pipe" && name == "certification" && field == &Value::Bool(false) {
+            Value::Null
+        } else {
+            as_field(&own[name], field)
+        };
         own.insert(name.clone(), value);
     }
     let kind = kind.clone();
@@ -834,6 +847,48 @@ mod tests {
             .unwrap();
         assert_eq!(s.fields(&made)["Pipe"]["spine"], json!(path));
         assert_eq!(s.fields(&made)["Pipe"]["placed_edge_start"], true);
+        assert_eq!(s.fields(&made)["Pipe"]["certification"], Value::Null);
+    }
+
+    #[test]
+    fn a_pipe_certification_is_a_number_in_mm_and_false_explicitly_clears_it() {
+        let mut s = Session::new();
+        let (_, profile) = s.sketch();
+        let (_, path) = s.sketch();
+        let pipe = s
+            .run(
+                "design.pipe",
+                json!({"sketch": profile, "spine": path, "certification": 0.001}),
+            )
+            .unwrap();
+        assert_eq!(s.fields(&pipe)["Pipe"]["certification"], json!(0.001));
+        for request in [0.000_000_000_123_456_789, 0.0, -0.001] {
+            s.run(
+                "design.set",
+                json!({"feature": pipe, "certification": request}),
+            )
+            .unwrap();
+            assert_eq!(s.fields(&pipe)["Pipe"]["certification"], json!(request));
+        }
+        s.run("design.set", json!({"feature": pipe})).unwrap();
+        assert_eq!(s.fields(&pipe)["Pipe"]["certification"], json!(-0.001));
+        s.run(
+            "design.set",
+            json!({"feature": pipe, "certification": false}),
+        )
+        .unwrap();
+        assert_eq!(s.fields(&pipe)["Pipe"]["certification"], Value::Null);
+        s.run(
+            "design.set",
+            json!({"feature": pipe, "certification": 0.002}),
+        )
+        .unwrap();
+        s.run(
+            "design.set",
+            json!({"feature": pipe, "certification": null}),
+        )
+        .unwrap();
+        assert_eq!(s.fields(&pipe)["Pipe"]["certification"], Value::Null);
     }
 
     /// A shape the primitive tools do not offer is refused, naming the
@@ -1554,6 +1609,40 @@ mod tests {
             "the feature and the one field: {:?}",
             edit[0].args
         );
+    }
+
+    #[cfg(feature = "egui")]
+    #[test]
+    fn editing_a_pipe_records_the_request_and_an_explicit_disable() {
+        let mut s = Session::new();
+        let (_, profile) = s.sketch();
+        let (_, path) = s.sketch();
+        let pipe = made_id(
+            &s.run("design.pipe", json!({"sketch": profile, "spine": path}))
+                .unwrap(),
+        );
+        for request in [Some(0.000_000_000_123_456_789), None] {
+            let mut replay = s.doc.clone();
+            {
+                let mut ctx = core_document::testing::ctx(&mut s.doc);
+                s.bench.edit_feature(&mut ctx, pipe);
+            }
+            let recorded = open_and_accept(&mut s.bench, &mut s.doc, pipe, |doc| {
+                let mut data = doc.get_feature_data(pipe).unwrap().clone();
+                data["Pipe"]["certification"] = json!(request);
+                doc.update_feature_data(pipe, data).unwrap();
+            });
+            let [call] = &recorded[..] else {
+                panic!("{recorded:?}");
+            };
+            assert_eq!(call.id, "design.set");
+            assert_eq!(
+                call.args["certification"],
+                request.map_or(Value::Bool(false), |value| json!(value))
+            );
+            call_on(&mut replay, &call.id, Value::Object(call.args.clone())).unwrap();
+            assert_eq!(replay.get_feature_data(pipe), s.doc.get_feature_data(pipe));
+        }
     }
 
     /// A held edge pick changed in a fillet's task: the plan built while

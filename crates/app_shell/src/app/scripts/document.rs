@@ -304,6 +304,7 @@ pub(crate) fn document_command(
                 "suppressed": node.suppressed,
                 "error": document.derived().error(node.id),
                 "warning": registry.feature_warning(document, None, node.id, node),
+                "pipe_error_mm": document.derived().pipe_error(node.id),
                 "fields": fields,
                 "unset": unset_fields(&node.data),
                 // What it is built from now, where that is not what is kept:
