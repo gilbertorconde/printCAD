@@ -2182,7 +2182,7 @@ assert(pc.doc.feature{id = side}.body == body)
 assert(#pc.doc.bodies() == 1, "both sketches went in the one body")
 ```
 
-`pc.sketch.import_dxf`: Make a sketch of a DXF drawing: its lines, arcs, circles, ellipses and polylines as sketch curves, splines as lines through points on them, hidden ones as construction, ends that meet sharing one point.
+`pc.sketch.import_dxf`: Make a sketch of a DXF drawing: import lines, arcs, circles, ellipses, polylines and B-splines as sketch curves, join fit-only points with lines, and mark hidden curves as construction. Ends that meet share one point.
 
 - `body` (id, optional): The body it belongs to; the selected body, else a new one
 - `plane` (string, optional): XY (the default), XZ or YZ
@@ -2495,7 +2495,7 @@ assert(m.min[1] > -1e-6, "counter-clockwise from -90 to 90 is the right half")
 
 Notes:
 
-- At true scale, R2000, the unit declared. Lines, circles and arcs are written as themselves, other curves as polylines within 0.01 mm, on layer ELEMENTS, construction and projected guides dashed on CONSTRUCTION. The pictures' edges, thinned to 0.01 mm, go dashed on PICTURE_EDGES; text blocks as TEXT on NOTES, with a traceability line under the drawing: the scale, each picture's mm per pixel and where it came from, and the sketch's frame. Points are left out.
+- At true scale, R2000, the unit declared. Lines, circles, arcs and B-splines are written as themselves, other curves as polylines within 0.01 mm, on layer ELEMENTS, construction and projected guides dashed on CONSTRUCTION. The pictures' edges, thinned to 0.01 mm, go dashed on PICTURE_EDGES; text blocks as TEXT on NOTES, with a traceability line under the drawing: the scale, each picture's mm per pixel and where it came from, and the sketch's frame. Points are left out.
 
 See also `pc.sketch.export_csv`, `pc.sketch.import_dxf`.
 

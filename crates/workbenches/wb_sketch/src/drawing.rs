@@ -91,7 +91,7 @@ fn is_guide(sketch: &Sketch, id: uuid::Uuid) -> bool {
 }
 
 /// The sketch as a layered drawing, in millimetres or `inches`: lines,
-/// circles and arcs as themselves and other curves as polylines within
+/// circles, arcs and B-splines as themselves and other curves as polylines within
 /// [`CHORD_MM`] on [`LAYER_ELEMENTS`] or [`LAYER_CONSTRUCTION`], every
 /// picture's edges thinned to [`CHORD_MM`] on [`LAYER_EDGES`], and on
 /// [`LAYER_NOTES`] the text blocks as text and `trace` under the drawing.
@@ -131,7 +131,7 @@ pub(crate) fn sheet(sketch: &Sketch, pictures: &[Picture], trace: &str, inches: 
             },
             GeometryElement::Ellipse(e) => sampled(e.points(sketch, 256), k),
             GeometryElement::Conic(c) => sampled(c.points(sketch, 256), k),
-            GeometryElement::BSpline(b) => sampled(b.polyline(sketch, 256), k),
+            GeometryElement::BSpline(b) => spline_shape(sketch, b, k),
         };
         if let Some(shape) = shape {
             let hidden = is_guide(sketch, g.id());
@@ -206,6 +206,37 @@ pub(crate) fn sheet(sketch: &Sketch, pictures: &[Picture], trace: &str, inches: 
     }
 }
 
+fn spline_shape(
+    sketch: &Sketch,
+    spline: &crate::sketch::BSpline,
+    scale: f64,
+) -> Option<DrawingShape> {
+    let basis = crate::spline::basis_of(spline)?;
+    let control = spline.control_positions(sketch)?;
+    let (mut points, knots, weights) = if spline.periodic {
+        // DXF closure needs a clamped turn with exactly coincident ends.
+        let (lo, hi) = basis.domain();
+        let mut turn = basis.piece(&control, lo, hi)?;
+        let first = turn.control[0];
+        *turn.control.last_mut()? = first;
+        (turn.control, turn.knots, turn.weights)
+    } else {
+        (control, basis.knots().to_vec(), basis.weights().to_vec())
+    };
+    if scale != 1.0 {
+        for point in &mut points {
+            *point = point.map(|v| v * scale);
+        }
+    }
+    Some(DrawingShape::BSpline {
+        degree: basis.degree(),
+        knots,
+        closed: points.first() == points.last(),
+        points,
+        weights: (!weights.is_empty()).then_some(weights),
+    })
+}
+
 fn sampled(points: Option<Vec<Vec2D>>, k: f64) -> Option<DrawingShape> {
     let points = points.filter(|p| p.len() > 1)?;
     Some(DrawingShape::Polyline {
@@ -227,7 +258,9 @@ fn bounds(curves: &[DrawingCurve]) -> Option<([f64; 2], [f64; 2])> {
     };
     for curve in curves {
         match &curve.shape {
-            DrawingShape::Polyline { points, .. } | DrawingShape::Spline { points, .. } => {
+            DrawingShape::Polyline { points, .. }
+            | DrawingShape::Spline { points, .. }
+            | DrawingShape::BSpline { points, .. } => {
                 points.iter().copied().for_each(&mut grow);
             }
             DrawingShape::Circle { centre, radius } | DrawingShape::Arc { centre, radius, .. } => {
@@ -537,6 +570,27 @@ pub(crate) fn svg(drawn: &[Vec<[f64; 2]>], guides: &[Vec<[f64; 2]>], trace: &str
 mod tests {
     use super::*;
     use crate::sketch::{Circle, Line, Point};
+
+    #[test]
+    fn a_periodic_spline_returns_from_a_sheet_as_one_closed_turn() {
+        let mut s = Sketch::new("ring");
+        let ids = [(1.0, 2.0), (4.0, 7.0), (8.0, 3.0), (6.0, -1.0)]
+            .into_iter()
+            .map(|(x, y)| s.add_geometry(GeometryElement::Point(Point::new(Vec2D::new(x, y)))))
+            .collect();
+        let ring = crate::sketch::BSpline::new(ids, true);
+        let expected = ring.points(&s, 24).unwrap();
+        s.add_geometry(GeometryElement::BSpline(ring));
+        let mut back = Sketch::new("back");
+        crate::dxf::add_drawing(&mut back, &sheet(&s, &[], "", true), MM_PER_INCH);
+        let GeometryElement::BSpline(turn) = back.geometry.last().unwrap() else {
+            panic!("a spline")
+        };
+        assert_eq!(turn.control_points.first(), turn.control_points.last());
+        for (p, q) in expected.iter().zip(turn.points(&back, 24).unwrap()) {
+            assert!((p.x - q.x).hypot(p.y - q.y) < 1e-10, "{p:?} vs {q:?}");
+        }
+    }
 
     /// A circle of radius 10 writes as a polyline within the chord
     /// tolerance of it, a construction line dashed apart, and the SVG is a

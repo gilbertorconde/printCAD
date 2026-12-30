@@ -171,9 +171,17 @@ pub enum DrawingShape {
         start_param: f64,
         end_param: f64,
     },
-    /// A spline, as points along the exact curve.
+    /// A cubic spline specified by fit points alone.
     Spline {
         points: Vec<[f64; 2]>,
+        closed: bool,
+    },
+    /// A B-spline with its defining control polygon and knot vector.
+    BSpline {
+        degree: usize,
+        knots: Vec<f64>,
+        points: Vec<[f64; 2]>,
+        weights: Option<Vec<f64>>,
         closed: bool,
     },
 }
