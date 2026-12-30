@@ -576,7 +576,26 @@ impl DesignWorkbench {
             }
             // A new profile is consumed like the first: it hides, and
             // the one it replaced shows again.
-            if sketch_before != feature.sketch() {
+            if let Some(before @ DesignFeature::TwoRail { .. }) = &before {
+                let old = before.sketches();
+                let new = feature.sketches();
+                for removed in old.iter().filter(|id| !new.contains(id)) {
+                    crate::references::swap_consumed_sketch(
+                        ctx.document,
+                        feature_id,
+                        Some(*removed),
+                        None,
+                    );
+                }
+                for added in new.iter().filter(|id| !old.contains(id)) {
+                    crate::references::swap_consumed_sketch(
+                        ctx.document,
+                        feature_id,
+                        None,
+                        Some(*added),
+                    );
+                }
+            } else if sketch_before != feature.sketch() {
                 crate::references::swap_consumed_sketch(
                     ctx.document,
                     feature_id,
@@ -779,6 +798,115 @@ mod tests {
                 Widget::Button { id, label, .. } if label == named => Some(id.clone()),
                 _ => None,
             })
+    }
+
+    #[test]
+    fn two_rail_task_edits_each_input_previews_and_cancel_restores_consumed_sketches() {
+        let (mut doc, body, inputs) = crate::test_support::two_rail_inputs();
+        let replacements = [
+            (crate::test_support::rect_sketch(8.0, 4.0), "new_profile"),
+            (
+                crate::test_support::rail_sketch(1.0, 0.0, 20.0),
+                "new_first",
+            ),
+            (
+                crate::test_support::rail_sketch(9.0, 0.0, 20.0),
+                "new_second",
+            ),
+        ]
+        .map(|(sketch, name)| {
+            doc.add_feature_in_body(sketch, name.into(), Some(body))
+                .unwrap()
+        });
+        let feature = DesignFeature::TwoRail {
+            profile: inputs[0],
+            first_rail: inputs[1],
+            second_rail: inputs[2],
+            subtractive: false,
+            refine: false,
+            boolean_tolerance: None,
+        };
+        let id = doc
+            .add_feature_in_body(feature, "sweep".into(), Some(body))
+            .unwrap();
+        for input in inputs {
+            doc.set_feature_visible(input, false);
+        }
+        let original = doc.get_feature_data(id).unwrap().clone();
+        let mut wb = DesignWorkbench::default();
+        let panel = panel();
+        open(&mut wb, &panel, &mut doc, id);
+        core_document::history::assert_cancel_takes_back(&mut doc, |doc| {
+            let mut expected = inputs;
+            for (slot, label) in ["Profile", "First rail", "Second rail"]
+                .into_iter()
+                .enumerate()
+            {
+                doc.clear_feature_dirty(id);
+                let mut ctx = core_document::testing::ctx(doc);
+                ctx.active_document_object = Some(id);
+                let widgets = wb.task_widgets(&mut ctx, id);
+                let choices = bench_api::walk_widgets(&widgets)
+                    .into_iter()
+                    .find_map(|widget| match widget {
+                        Widget::Select(select) if select.label == label => Some(select),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("no {label} choice"));
+                let name = &ctx
+                    .document
+                    .get_feature_meta(replacements[slot])
+                    .unwrap()
+                    .name;
+                let index = choices
+                    .options
+                    .iter()
+                    .position(|option| option == name)
+                    .unwrap();
+                wb.task_event(
+                    &mut ctx,
+                    id,
+                    &PanelEvent::Choice {
+                        id: choices.id.clone(),
+                        index,
+                    },
+                );
+                expected[slot] = replacements[slot];
+                assert_eq!(ctx.document.feature_tree().dependencies(id), expected);
+                assert!(
+                    ctx.document.get_feature_meta(id).unwrap().dirty,
+                    "{label} previews"
+                );
+                assert!(ctx.document.get_feature_meta(inputs[slot]).unwrap().visible);
+                assert!(
+                    !ctx.document
+                        .get_feature_meta(replacements[slot])
+                        .unwrap()
+                        .visible
+                );
+            }
+            let preview = crate::build::body_build_ops(doc, body).unwrap();
+            assert!(matches!(
+                preview.ops[0],
+                kernel_api::SolidOp::SweepTwoRails { .. }
+            ));
+            assert_eq!(
+                frame(&mut wb, &panel, doc, Some(id), CANCEL, vec![]),
+                TaskOutcome::Cancelled
+            );
+        });
+        assert_eq!(doc.get_feature_data(id), Some(&original));
+        assert_eq!(doc.feature_tree().dependencies(id), inputs);
+        assert!(
+            inputs
+                .iter()
+                .all(|input| !doc.get_feature_meta(*input).unwrap().visible)
+        );
+        assert!(
+            replacements
+                .iter()
+                .all(|input| doc.get_feature_meta(*input).unwrap().visible)
+        );
     }
 
     /// Each kind of control the editors declare edits the feature through

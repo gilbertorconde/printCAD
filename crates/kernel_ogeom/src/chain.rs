@@ -848,6 +848,29 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
 
                 combine(&mut model, base.as_ref(), tool, *op, withheld[index]).map_err(&err)?
             }
+            SolidOp::SweepTwoRails {
+                profile,
+                first_rail,
+                second_rail,
+                op,
+            } => {
+                let building = naming::ToolBuild::start();
+                let tool =
+                    ops::loft_pipe::two_rail_tool(&mut model, profile, first_rail, second_rail)
+                        .map_err(&err)?;
+                tool_names = Some(naming::tool_names(
+                    &model,
+                    &tool,
+                    tag,
+                    &naming::Swept::of(profile),
+                    &building.take(),
+                    naming::Walls::Along,
+                ));
+                tool_snapshot = ToolSnapshot::of(solid_op, *op, None);
+                keep(&tool, *op);
+
+                combine(&mut model, base.as_ref(), tool, *op, withheld[index]).map_err(&err)?
+            }
             SolidOp::SweepFace { face, kind, op } => {
                 let building = naming::ToolBuild::start();
                 let tool = ops::sweep::build_face_tool(&mut model, base.as_ref(), face, kind)

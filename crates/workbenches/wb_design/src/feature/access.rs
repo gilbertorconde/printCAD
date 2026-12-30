@@ -17,6 +17,7 @@ impl DesignFeature {
             | DesignFeature::Rib { sketch, .. }
             | DesignFeature::Text { sketch, .. } => Some(*sketch),
             DesignFeature::Pipe { profile, .. } => *profile,
+            DesignFeature::TwoRail { profile, .. } => Some(*profile),
             _ => None,
         }
     }
@@ -37,6 +38,14 @@ impl DesignFeature {
     /// Every sketch referenced by this feature.
     pub fn sketches(&self) -> Vec<FeatureId> {
         match self {
+            DesignFeature::TwoRail {
+                profile,
+                first_rail,
+                second_rail,
+                ..
+            } => {
+                vec![*profile, *first_rail, *second_rail]
+            }
             DesignFeature::Loft { sections, .. } => {
                 sections.iter().filter_map(LoftSection::feature).collect()
             }
@@ -361,6 +370,7 @@ impl DesignFeature {
             | DesignFeature::Thread { .. } => true,
             DesignFeature::Loft { subtractive, .. }
             | DesignFeature::Pipe { subtractive, .. }
+            | DesignFeature::TwoRail { subtractive, .. }
             | DesignFeature::Helix { subtractive, .. }
             | DesignFeature::Primitive { subtractive, .. } => *subtractive,
             _ => false,

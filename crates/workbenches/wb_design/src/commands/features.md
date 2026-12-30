@@ -318,6 +318,35 @@ Pipe with curves of a sketch picked in the view takes that sketch's picked
 curves as the path, and as the profile a flat face of the solid picked with
 them, else the body's latest other sketch.
 
+## design.two_rail
+
+`sketch` supplies one closed profile. `first_rail` and `second_rail` are
+sketches, each with one open curve drawn from the profile plane. The starts
+mark two reference points, not necessarily corners. The section stays
+parallel to its starting plane, turning and scaling uniformly so the two
+points follow the rails. The rails must advance to matching heights at equal
+fractions of their curve parameters, not equal distances, and never meet.
+
+See also: `design.pipe`, `surface.sweep`
+
+### A rectangular transition that doubles in width and height
+
+```lua
+local profile = pc.sketch.new{plane = "XY"}
+pc.sketch.rect{sketch = profile, x = 0, y = 0, width = 4, height = 2}
+local body = pc.doc.feature{id = profile}.body
+local function rail(x, finish)
+  local s = pc.sketch.new{body = body, plane = "XZ"}
+  pc.sketch.line{sketch = s, x1 = x, y1 = 0, x2 = finish, y2 = 12}
+  return s
+end
+local a, b = rail(0, 0), rail(4, 8)
+pc.design.two_rail{sketch = profile, first_rail = a, second_rail = b}
+assert(#pc.doc.rebuild() == 0, "the transition builds")
+local volume = pc.doc.measure{body = body}.volume
+assert(math.abs(volume - 224) < 1e-4, volume)
+```
+
 ## design.pipe
 
 See also: `design.subtractive_pipe`, `sketch.polyline`

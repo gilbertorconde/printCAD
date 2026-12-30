@@ -4198,6 +4198,41 @@ local volume = pc.doc.measure{body = body}.volume
 assert(math.abs(volume - (2000 - math.pi * 4 * 20 / 2)) < 1e-3, volume)
 ```
 
+`pc.design.two_rail`: Sweep a closed sketch along two ordered rails.
+
+- `sketch` (id, optional): The sketch it uses
+- `body` (id, optional): The body it goes in; the sketch's body when left out
+- `name` (string, optional): Its name in the tree
+- `face_point` (list, optional): A face it takes as the viewport's picked face (a thickness's opening, a draft's neutral plane, a mirror's plane, the profile of a pad, pocket, revolution, groove, pipe or helix or a loft's section, a thread's round face, or a hole's place, given no sketch): a point of it, {x, y, z}, in the body's own frame
+- `face_normal` (list, optional): With face_point: the face's outward normal, {x, y, z}
+- Other arguments: Any field of the feature, such as length = 20 or reversed = true; the agents' `describe` and the console's `help("design.two_rail")` list every one, with its kind, default and forms
+- Returns the feature's id
+
+Notes:
+
+- It makes the feature and builds nothing: a feature that cannot build is told by `pc.doc.rebuild()`, in the list it returns, and its body stays the solid before it. A misspelt field is refused here, naming the fields the feature has.
+- `sketch` supplies one closed profile. `first_rail` and `second_rail` are sketches, each with one open curve drawn from the profile plane. The starts mark two reference points, not necessarily corners. The section stays parallel to its starting plane, turning and scaling uniformly so the two points follow the rails. The rails must advance to matching heights at equal fractions of their curve parameters, not equal distances, and never meet.
+
+See also `pc.doc.rebuild`, `pc.design.set`, `pc.design.pipe`, `pc.surface.sweep`.
+
+Example: A rectangular transition that doubles in width and height.
+
+```lua
+local profile = pc.sketch.new{plane = "XY"}
+pc.sketch.rect{sketch = profile, x = 0, y = 0, width = 4, height = 2}
+local body = pc.doc.feature{id = profile}.body
+local function rail(x, finish)
+  local s = pc.sketch.new{body = body, plane = "XZ"}
+  pc.sketch.line{sketch = s, x1 = x, y1 = 0, x2 = finish, y2 = 12}
+  return s
+end
+local a, b = rail(0, 0), rail(4, 8)
+pc.design.two_rail{sketch = profile, first_rail = a, second_rail = b}
+assert(#pc.doc.rebuild() == 0, "the transition builds")
+local volume = pc.doc.measure{body = body}.volume
+assert(math.abs(volume - 224) < 1e-4, volume)
+```
+
 `pc.design.helix`: Sweep a sketch along a helix.
 
 - `sketch` (id, optional): The sketch it uses

@@ -65,6 +65,11 @@ macro_rules! fuse_settings {
                 boolean_tolerance: $tolerance,
                 ..
             }
+            | DesignFeature::TwoRail {
+                refine: $refine,
+                boolean_tolerance: $tolerance,
+                ..
+            }
             | DesignFeature::Helix {
                 refine: $refine,
                 boolean_tolerance: $tolerance,
@@ -488,6 +493,21 @@ pub enum DesignFeature {
         refine: bool,
         /// The tolerance its fuse or cut runs at, in mm: faces within it
         /// of touching are joined. `None` or zero leaves it to the kernel.
+        #[serde(default)]
+        #[walk(with = crate::params::boolean_tolerance)]
+        boolean_tolerance: Option<f32>,
+    },
+    /// Sweep one closed profile along two ordered, single-segment open rails.
+    TwoRail {
+        profile: FeatureId,
+        first_rail: FeatureId,
+        second_rail: FeatureId,
+        #[serde(default)]
+        #[walk(setting)]
+        subtractive: bool,
+        #[serde(default)]
+        #[walk(setting)]
+        refine: bool,
         #[serde(default)]
         #[walk(with = crate::params::boolean_tolerance)]
         boolean_tolerance: Option<f32>,

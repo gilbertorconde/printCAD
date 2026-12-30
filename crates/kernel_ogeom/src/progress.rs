@@ -76,6 +76,7 @@ pub fn op_label(op: &SolidOp) -> &'static str {
             SweepKind::Revolve { .. } => "Revolution",
             SweepKind::Helix { .. } | SweepKind::HelixNormal { .. } => "Helix",
         },
+        SolidOp::SweepTwoRails { .. } => "Two-rail sweep",
         SolidOp::RevolveToFaceOf { .. } if subtractive => "Groove",
         SolidOp::RevolveToFaceOf { .. } => "Revolution",
         SolidOp::SweepFaceAbout { kind, .. } => match kind {

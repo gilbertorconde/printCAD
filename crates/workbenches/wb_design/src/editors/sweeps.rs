@@ -32,6 +32,33 @@ pub(super) fn sweep_editor(
 ) -> bool {
     let mut changed = false;
     match feature {
+        DesignFeature::TwoRail {
+            profile,
+            first_rail,
+            second_rail,
+            subtractive,
+            ..
+        } => {
+            for (label, input) in [
+                ("Profile:", profile),
+                ("First rail:", first_rail),
+                ("Second rail:", second_rail),
+            ] {
+                if let Some(new) = sketch_combo(f, ctx, body, feature_id, Some(*input), label) {
+                    *input = new;
+                    changed = true;
+                }
+            }
+            if !first_feature || *subtractive {
+                changed |= f.check(
+                    subtractive,
+                    "Subtractive",
+                    "Cut the sweep out of the existing solid",
+                );
+            }
+            f.note(NoteKind::Info, None,
+                "Use one complete closed profile and one open segment per rail. Rails keep their drawn start and order, start in the profile plane and advance together at matching heights.");
+        }
         DesignFeature::Revolution {
             refine: _,
             boolean_tolerance: _,
