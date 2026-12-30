@@ -706,6 +706,8 @@ dragged.
 
 When you bring in several edges at once, each solid is read once for the
 batch. Edges are added in pick order, skipping projections already present.
+Adjacent projections keep separate endpoints even when they meet, so each
+edge can follow its own source.
 
 Adding an edge reuses the projections of unchanged edges when checking for
 lost references. Moving the sketch plane or replacing the source shape
