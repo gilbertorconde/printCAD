@@ -667,8 +667,7 @@ impl BenchBuild for SketchWorkbench {
             .filter_map(|(source, group)| {
                 let answered = (node.body == Some(BodyId(source.body)))
                     .then(|| built?.answer(&feature::projection_probe(&feature.plane, &source)))
-                    .flatten()
-                    .cloned();
+                    .flatten();
                 if answered.is_none() && solid_built_from(document, node.id, BodyId(source.body)) {
                     return None;
                 }
@@ -682,8 +681,10 @@ impl BenchBuild for SketchWorkbench {
         let Ok(mut cache) = self.tab.solid_projections.lock() else {
             return false;
         };
-        let known = cache.remove(&node.id).unwrap_or_default();
-        let mut kept = HashMap::new();
+        let mut known = kernel
+            .and_then(|_| cache.remove(&node.id))
+            .unwrap_or_default();
+        let mut kept = Projections::with_capacity(known.len());
         let mut moved = false;
         for (source, group, answered) in groups {
             let projected = match answered {
@@ -692,15 +693,10 @@ impl BenchBuild for SketchWorkbench {
                     let Some(kernel) = kernel else {
                         continue;
                     };
-                    let key = projection_key(document, &plane, &source);
-                    let projected = known.get(&key).cloned().unwrap_or_else(|| {
-                        project_source_in(document, Some(kernel), &plane, &source)
-                    });
-                    kept.insert(key, projected.clone());
-                    projected
+                    cached_projection(&mut known, &mut kept, document, kernel, &plane, &source)
                 }
             };
-            if let Ok(curves) = &projected
+            if let Ok(curves) = projected
                 && !external::already_holds(&feature.sketch, &group, curves)
             {
                 let was = feature.sketch.geometry.clone();
@@ -711,7 +707,9 @@ impl BenchBuild for SketchWorkbench {
                 }
             }
         }
-        cache.insert(node.id, kept);
+        if kernel.is_some() {
+            cache.insert(node.id, kept);
+        }
         if moved {
             *values = Cow::Owned(feature.to_json());
         }

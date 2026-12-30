@@ -405,7 +405,7 @@ impl SketchWorkbench {
         kernel: Option<&dyn kernel_api::KernelQueries>,
         id: FeatureId,
     ) -> Vec<Uuid> {
-        let Some(stamp) = external_stamp(document, id) else {
+        let Some(stamp) = external_stamp(document, id, kernel.is_some()) else {
             return Vec::new();
         };
         let Ok(mut cache) = self.tab.lost_external.lock() else {
@@ -416,7 +416,10 @@ impl SketchWorkbench {
         {
             return lost.clone();
         }
-        let lost = lost_external_elements(document, kernel, id);
+        let Ok(mut projections) = self.tab.solid_projections.lock() else {
+            return Vec::new();
+        };
+        let lost = lost_external_elements(document, kernel, id, projections.entry(id).or_default());
         cache.insert(id, (stamp, lost.clone()));
         lost
     }
@@ -1044,6 +1047,95 @@ mod external_geometry {
     }
 
     static FLAT: FlatKernel = FlatKernel;
+
+    #[test]
+    fn appending_a_rim_edge_only_checks_the_new_projection_for_warnings() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct Count(AtomicUsize);
+        impl KernelQueries for Count {
+            fn project_edge(
+                &self,
+                brep: &[u8],
+                near: [f64; 3],
+                plane: &ProfilePlane,
+            ) -> KernelResult<ProjectedEdge> {
+                self.0.fetch_add(1, Ordering::Relaxed);
+                kernel_ogeom::QUERIES.project_edge(brep, near, plane)
+            }
+        }
+
+        // An open corrugated strip: 900 faces with three edges per fold.
+        let mut strip = kernel_api::TriMesh::default();
+        for i in 0..=900_u32 {
+            for y in [0.0, 10.0] {
+                strip.positions.push([i as f32, y, (i % 2) as f32]);
+            }
+            if i > 0 {
+                let a = 2 * i - 2;
+                strip.indices.extend([a, a + 2, a + 1, a + 1, a + 2, a + 3]);
+            }
+        }
+        let shell = kernel_ogeom::OgeomKernel::new()
+            .mesh_to_solid(&strip, &Default::default())
+            .unwrap();
+        let mut doc = Document::new("rim");
+        let body = doc.create_body(None);
+        doc.derived_mut()
+            .set_imported_brep_data(body, shell.brep_blob, Vec::new());
+        let id = add_sketch(
+            &mut doc,
+            Sketch::new("s"),
+            SketchPlane::xy(),
+            "s",
+            Some(body),
+        );
+        let mut wb = SketchWorkbench::default();
+        wb.tab.active_sketch_id = Some(id);
+        let kernel = Count(AtomicUsize::new(0));
+        let mut ctx = core_document::testing::ctx(&mut doc);
+        ctx.active_document_object = Some(id);
+        ctx.kernel = Some(&kernel_ogeom::QUERIES);
+        for x in [2.0, 4.0, 6.0] {
+            ctx.selected_edges = vec![EdgeRef {
+                body: body.0,
+                point: [x, 5.0, 0.0],
+                direction: [0.0, 1.0, 0.0],
+                length_mm: 10.0,
+                faces: [0, 0],
+                circle: None,
+            }];
+            wb.take_external_picks(&mut ctx);
+            let before = kernel.0.load(Ordering::Relaxed);
+            assert_eq!(wb.feature_warning(ctx.document, Some(&kernel), id), None);
+            assert!(kernel.0.load(Ordering::Relaxed) - before <= 1);
+        }
+        let feature = stored_sketch(ctx.document, id).unwrap();
+        assert_eq!(feature.sketch.external.len(), 3);
+        let source = feature.sketch.external.values().next().unwrap();
+        let ask = core_document::PlanProjection {
+            feature: id,
+            projection: kernel_api::ChainProjection {
+                after_op: 1,
+                probe: feature::projection_probe(&feature.plane, source),
+            },
+        };
+        ctx.document
+            .derived_mut()
+            .store_projections(&[ask], &[Err("edge removed".into())]);
+        assert_eq!(wb.lost_external(ctx.document, ctx.kernel, id).len(), 1);
+        ctx.document
+            .derived_mut()
+            .store_projections(&[ask], &[Ok(Vec::new())]);
+        assert!(wb.lost_external(ctx.document, ctx.kernel, id).is_empty());
+        ctx.document
+            .derived_mut()
+            .set_imported_brep_data(body, Vec::new(), Vec::new());
+        // The historical answer still takes precedence over the current shell.
+        assert_eq!(wb.lost_external(ctx.document, ctx.kernel, id).len(), 2);
+        assert!(wb.lost_external(ctx.document, None, id).is_empty());
+        assert_eq!(wb.lost_external(ctx.document, ctx.kernel, id).len(), 2);
+    }
 
     #[test]
     fn a_picked_face_brings_in_where_it_crosses_the_plane_once_and_records_it() {

@@ -21,9 +21,7 @@ mod external_follow;
 mod external_ref;
 mod node_edit;
 mod notes;
-use external_follow::{
-    Projection, follow_references, project_source_in, projection_key, solid_built_from,
-};
+use external_follow::{Projections, cached_projection, follow_references, solid_built_from};
 pub(crate) use external_follow::{project_source, with_edge_names};
 mod frame_memo;
 mod generator;
@@ -671,10 +669,8 @@ struct Tab {
     /// Each sketch's external elements whose edge, face, element or datum
     /// could not be found, with what that was worked out for.
     lost_external: std::sync::Mutex<HashMap<FeatureId, (u64, Vec<Uuid>)>>,
-    /// What each sketch's solid edges and faces came to when evaluation
-    /// last projected them, by what they were projected from
-    /// (`projection_key`).
-    solid_projections: std::sync::Mutex<HashMap<FeatureId, HashMap<u64, Projection>>>,
+    /// Solid projections shared by geometry evaluation and reference warnings.
+    solid_projections: std::sync::Mutex<HashMap<FeatureId, Projections>>,
     /// A picture being calibrated from two points picked on it.
     calibrating: Option<Calibrating>,
     /// On-view parameter capture for the active drawing tool.

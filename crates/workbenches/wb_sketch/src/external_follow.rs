@@ -7,6 +7,7 @@ use crate::{
 };
 use core_document::{BodyId, FeatureId, WorkbenchRuntimeContext};
 use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Weak};
 use uuid::Uuid;
 
 /// What `source` comes to on the sketch plane `plane` (as the scene has
@@ -123,24 +124,75 @@ fn outline_point_near(
 /// comes to, or why it could not be projected.
 pub(super) type Projection = Result<Vec<kernel_api::ProjectedEdge>, String>;
 
-/// What projecting `source` onto `plane` (where the sketch's body sits)
-/// gives depends on: the source, the plane, and the source's solid and
-/// where its body sits.
-pub(super) fn projection_key(
+pub(super) struct CachedProjection {
+    // The shape snapshot can change independently of the display mesh.
+    snapshot: Option<Weak<Vec<u8>>>,
+    answer: Projection,
+}
+
+pub(super) type Projections = HashMap<u64, CachedProjection>;
+
+/// Evaluation and warnings share the same projections. Carry forward only
+/// sources used by this pass, including failures on unchanged inputs.
+pub(super) fn cached_projection<'a>(
+    previous: &mut Projections,
+    current: &'a mut Projections,
+    document: &core_document::Document,
+    kernel: &dyn kernel_api::KernelQueries,
+    plane: &SketchPlane,
+    source: &sketch::ExternalSource,
+) -> &'a Projection {
+    let key = projection_key(document, plane, source);
+    let entry = current.entry(key).or_insert_with(|| {
+        let blob = document
+            .derived()
+            .imported_brep_blob_arc(BodyId(source.body));
+        let snapshot = blob.as_ref().map(Arc::downgrade);
+        if let Some(known) = previous.remove(&key)
+            && match (&known.snapshot, &snapshot) {
+                (None, None) => true,
+                (Some(a), Some(b)) => Weak::ptr_eq(a, b),
+                _ => false,
+            }
+        {
+            return known;
+        }
+        CachedProjection {
+            snapshot,
+            answer: project_source_in(document, Some(kernel), plane, source),
+        }
+    });
+    &entry.answer
+}
+
+fn projection_key(
     document: &core_document::Document,
     plane: &SketchPlane,
     source: &sketch::ExternalSource,
 ) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    format!("{source:?} {plane:?}").hash(&mut hasher);
+    source.body.hash(&mut hasher);
+    source.faces.hash(&mut hasher);
+    source.section.hash(&mut hasher);
+    for v in [
+        source.point,
+        plane.origin,
+        plane.normal,
+        plane.x_axis,
+        plane.y_axis,
+    ] {
+        v.map(f64::to_bits).hash(&mut hasher);
+    }
     let body = BodyId(source.body);
     document
         .derived()
         .imported_geometry(body)
         .map(|g| g.revision)
         .hash(&mut hasher);
-    format!("{:?}", document.body_placement(body)).hash(&mut hasher);
+    let placement = document.body_placement(body);
+    placement.translation.map(f32::to_bits).hash(&mut hasher);
+    placement.rotation.map(f32::to_bits).hash(&mut hasher);
     hasher.finish()
 }
 
@@ -176,47 +228,30 @@ pub(super) fn solid_built_from(
     false
 }
 
-/// What sketch `id`'s lost external elements were worked out from: its
-/// plane, its external elements' sources and where its body sits, the
-/// solids they were projected from as they stand, what its body's build
-/// projected for it, and for elements from other sketches or datums the
-/// document's edit count. `None` when it has no external geometry.
-pub(super) fn external_stamp(document: &core_document::Document, id: FeatureId) -> Option<u64> {
+/// Edits and derived answers advance the document sequence. Include the
+/// evaluated inputs too: formulas may change them within one evaluation.
+pub(super) fn external_stamp(
+    document: &core_document::Document,
+    id: FeatureId,
+    has_kernel: bool,
+) -> Option<u64> {
     use std::hash::{Hash, Hasher};
     let values = document.feature_values(id)?;
     let external = values.get("sketch")?.get("external")?;
-    let sources: HashMap<Uuid, sketch::ExternalSource> =
-        serde_json::from_value(external.clone()).ok()?;
-    if sources.is_empty() {
+    if external.as_object()?.is_empty() {
         return None;
     }
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    document.mutation_seq().hash(&mut hasher);
+    has_kernel.hash(&mut hasher);
     core_document::data_revision(external).hash(&mut hasher);
     values
         .get("plane")
         .map(core_document::data_revision)
         .hash(&mut hasher);
-    format!("{:?}", sketch_placement(document, id)).hash(&mut hasher);
-    let mut bodies: Vec<Uuid> = sources
-        .values()
-        .filter(|s| s.reference.is_none())
-        .map(|s| s.body)
-        .collect();
-    bodies.sort();
-    bodies.dedup();
-    for body in bodies {
-        let body = BodyId(body);
-        document
-            .derived()
-            .imported_geometry(body)
-            .map(|g| g.revision)
-            .hash(&mut hasher);
-        format!("{:?}", document.body_placement(body)).hash(&mut hasher);
-    }
-    if sources.values().any(|s| s.reference.is_some()) {
-        document.mutation_seq().hash(&mut hasher);
-    }
-    format!("{:?}", document.derived().projected_references(id)).hash(&mut hasher);
+    let placement = sketch_placement(document, id);
+    placement.translation.map(f32::to_bits).hash(&mut hasher);
+    placement.rotation.map(f32::to_bits).hash(&mut hasher);
     Some(hasher.finish())
 }
 
@@ -227,6 +262,7 @@ pub(super) fn lost_external_elements(
     document: &core_document::Document,
     kernel: Option<&dyn kernel_api::KernelQueries>,
     id: FeatureId,
+    projections: &mut Projections,
 ) -> Vec<Uuid> {
     let Some(feature) = stored_sketch(document, id) else {
         return Vec::new();
@@ -234,6 +270,11 @@ pub(super) fn lost_external_elements(
     let plane = placed_plane(&feature.plane, &sketch_placement(document, id));
     let own_body = document.get_feature_meta(id).and_then(|n| n.body);
     let built = document.derived().projected_references(id);
+    let mut previous = if kernel.is_some() {
+        std::mem::replace(projections, Projections::with_capacity(projections.len()))
+    } else {
+        Projections::new()
+    };
     crate::sketch::external_groups(&feature.sketch)
         .into_iter()
         .filter(|(source, _)| {
@@ -248,8 +289,13 @@ pub(super) fn lost_external_elements(
                     return false;
                 }
             }
-            (source.reference.is_some() || kernel.is_some())
-                && project_source_in(document, kernel, &plane, source).is_err()
+            if source.reference.is_some() {
+                return project_source_in(document, kernel, &plane, source).is_err();
+            }
+            kernel.is_some_and(|kernel| {
+                cached_projection(&mut previous, projections, document, kernel, &plane, source)
+                    .is_err()
+            })
         })
         .flat_map(|(_, group)| group)
         .collect()
