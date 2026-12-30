@@ -1,4 +1,4 @@
-//! Loft through section profiles and sweep along a sketch spine.
+//! Loft through section profiles and sweep along a sketch spine or two rails.
 
 use kernel_api::{LoftEnd, LoftSection, PipeCorner, PipeFrame, PipePath, Profile};
 use ogeom::algo::transformed;
@@ -7,6 +7,7 @@ use ogeom::math::{Axis, Direction, Point, Transform, Vector};
 use ogeom::offset::{
     LoftContact, PipeCorners, PipeLaw, make_loft, make_loft_skinned, make_loft_skinned_closed,
     make_loft_solid, make_loft_solid_with_contacts, make_pipe_sections, make_pipe_shell_with,
+    make_sweep_two_rails_solid,
 };
 use ogeom::topo::{Model, Shape};
 
@@ -375,6 +376,50 @@ fn loft_wires(model: &mut Model, wires: &[Shape], skin: &Skin) -> Result<Shape, 
             .map(traced)
             .map_err(|e| format!("loft failed: {e}"))
     }
+}
+
+/// A closed section carried in parallel planes by two ordered rails,
+/// without reorienting or relocating any of the sketch inputs.
+pub fn two_rail_tool(
+    model: &mut Model,
+    prof: &Profile,
+    first_rail: &Profile,
+    second_rail: &Profile,
+) -> Result<Shape, String> {
+    if prof.wires.len() != 1 {
+        return Err("a two-rail solid needs exactly one closed profile wire, without holes".into());
+    }
+    let section = single_region_kept(model, prof, "two-rail profile", true)
+        .map_err(|e| format!("two-rail profile: {e}"))?;
+    let first = solid_rail(model, first_rail, "first")?;
+    let second = solid_rail(model, second_rail, "second")?;
+    let swept = make_sweep_two_rails_solid(model, &section.outer, &first, &second, tol())
+        .map_err(|e| format!("two-rail solid sweep failed: {e}"))?;
+    Ok(traced(swept))
+}
+
+/// One open sketch segment, kept in its drawn direction as a solid's rail.
+fn solid_rail(model: &mut Model, rail: &Profile, which: &str) -> Result<Shape, String> {
+    let wire = match rail.wires.as_slice() {
+        [wire] if wire.segments.len() == 1 => wire,
+        _ => {
+            return Err(format!(
+                "the {which} rail must contain exactly one open segment"
+            ));
+        }
+    };
+    let mut built = profile::build_wire_edges(model, &rail.plane, wire, false)
+        .map_err(|e| format!("two-rail {which} rail: {e}"))?;
+    let edge = built
+        .edges
+        .pop()
+        .ok_or_else(|| format!("the two-rail solid's {which} rail has no edge"))?;
+    let ends = ogeom::algo::edge_vertices(model, &edge)
+        .map_err(|e| format!("two-rail {which} rail endpoints: {e}"))?;
+    if ends.is_none_or(|(start, end)| start.is_same(&end)) {
+        return Err(format!("the two-rail solid's {which} rail must be open"));
+    }
+    Ok(edge)
 }
 
 /// Sweep `prof` down `spine`, the section turning as `frame` says and

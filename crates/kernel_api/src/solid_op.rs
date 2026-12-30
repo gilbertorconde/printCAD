@@ -895,6 +895,16 @@ pub enum SolidOp {
         kind: SweepKind,
         op: BooleanOp,
     },
+    /// Sweep one closed profile wire between two ordered rails, each one
+    /// open segment starting in the profile plane. At matching fractions
+    /// of their curve parameters the rails advance at equal heights; the
+    /// profile turns and scales uniformly in parallel planes between them.
+    SweepTwoRails {
+        profile: Profile,
+        first_rail: Profile,
+        second_rail: Profile,
+        op: BooleanOp,
+    },
     /// Extrude a flat face of the running solid: its outer and inner
     /// boundaries are the profile and its outward normal the sketch
     /// normal. `kind` is an `Extrude`.
@@ -1752,6 +1762,7 @@ impl SolidOp {
     pub fn boolean_op(&self) -> Option<BooleanOp> {
         match self.inner() {
             SolidOp::Sweep { op, .. }
+            | SolidOp::SweepTwoRails { op, .. }
             | SolidOp::SweepFace { op, .. }
             | SolidOp::SweepFaceAbout { op, .. }
             | SolidOp::SweepFaceOf { op, .. }

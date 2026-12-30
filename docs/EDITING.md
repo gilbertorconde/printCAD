@@ -178,6 +178,7 @@ Tools are enabled only when their input exists:
 | --- | --- |
 | New sketch, primitives, datums | A body |
 | Pad, revolution, loft, pipe, helix | A sketch, or a flat face of the solid |
+| Two-rail sweep | A closed sketch and two rail sketches |
 | Pocket, groove, cutting loft, pipe or helix | A solid, and a sketch or a flat face of it |
 | Hole | A sketch and an existing solid |
 | Fillet, chamfer, draft, thickness, face tools, patterns, booleans | A solid |
@@ -371,6 +372,19 @@ faces of the solid clicked in the view are what a sweep takes:
 
 The property panel's **Profile** swaps a face for a sketch and back, as it
 does for a pad.
+
+**Two-rail sweep.** Draw one closed profile without holes. In two other
+sketches draw one open curve each, starting at distinct points in the
+profile plane. Select the profile and both rails in order, start **Two-rail
+sweep** in Design and check the three sketch choices. Their starts need not be on the outline:
+one can be the centre and the other a corner. The section stays parallel
+to the profile, turning and scaling uniformly as those points travel.
+Doubling their separation doubles both dimensions.
+
+The rails must advance together without crossing or turning back. Heights
+must match at equal fractions of the curves' parameters, not of their
+lengths. If the curves cannot be paired exactly, the feature reports why.
+For an open section and a moving section plane, use Surface's swept surface.
 
 **Where it starts.** A pad, pocket or hole starts on its sketch's plane.
 Its **Start at** list moves the start to a datum plane of the body, the

@@ -109,7 +109,11 @@ pub(crate) fn record_task(
             }
             let fields = inner(&node.data);
             let sketch = fields
-                .get("sketch")
+                .get(if command == "design.two_rail" {
+                    "profile"
+                } else {
+                    "sketch"
+                })
                 .and_then(Value::as_str)
                 .and_then(|s| uuid::Uuid::parse_str(s).ok())
                 .map(FeatureId);
@@ -140,7 +144,9 @@ pub(crate) fn record_task(
             }
             let default_fields = default.as_ref().map(inner).unwrap_or_default();
             for (name, value) in fields {
-                let own_arg = name == "sketch" || (name == "profile_face" && picked.is_some());
+                let own_arg = name == "sketch"
+                    || (command == "design.two_rail" && name == "profile")
+                    || (name == "profile_face" && picked.is_some());
                 if !own_arg && default_fields.get(&name) != Some(&value) {
                     args.insert(name, value);
                 }
@@ -1674,6 +1680,112 @@ mod tests {
         assert_eq!(call.args["face_point"], json!([5.0, 2.5, 10.0]));
         assert!(!call.args.contains_key("profile_face"), "{:?}", call.args);
         replays_as(&mut before.clone(), call, &doc, pad);
+    }
+
+    #[test]
+    fn two_rail_commands_rewire_inputs_through_undo() {
+        let (mut doc, body, inputs) = crate::test_support::two_rail_inputs();
+        let replacement = doc
+            .add_feature_in_body(
+                crate::test_support::rail_sketch(2.0, 0.0, 20.0),
+                "replacement".into(),
+                Some(body),
+            )
+            .unwrap();
+        let mut bench = DesignWorkbench::default();
+        let mut journal = core_document::history::OpJournal::new(10);
+        journal.note_call(&mut doc, "inputs");
+        let made = call(
+            &mut bench,
+            &mut doc,
+            "design.two_rail",
+            json!({
+                "sketch": inputs[0], "first_rail": inputs[2], "second_rail": inputs[1],
+                "refine": true,
+            }),
+        )
+        .unwrap();
+        let id = made_id(&made);
+        journal.note_call(&mut doc, "sweep");
+        let original = doc.get_feature_data(id).unwrap().clone();
+        let saved = DesignFeature::from_json(&original).unwrap();
+        assert_eq!(saved.sketches(), [inputs[0], inputs[2], inputs[1]]);
+        assert_eq!(doc.feature_tree().dependencies(id), saved.dependencies());
+        assert!(
+            inputs
+                .iter()
+                .all(|id| !doc.get_feature_meta(*id).unwrap().visible)
+        );
+        call(
+            &mut bench,
+            &mut doc,
+            "design.set",
+            json!({"feature": id, "first_rail": replacement}),
+        )
+        .unwrap();
+        journal.note_call(&mut doc, "edit sweep");
+        assert_eq!(
+            doc.feature_tree().dependencies(id),
+            [inputs[0], replacement, inputs[1]]
+        );
+        assert_eq!(journal.undo(&mut doc).as_deref(), Some("edit sweep"));
+        assert_eq!(doc.get_feature_data(id), Some(&original));
+        assert_eq!(
+            doc.feature_tree().dependencies(id),
+            [inputs[0], inputs[2], inputs[1]]
+        );
+        assert_eq!(journal.redo(&mut doc).as_deref(), Some("edit sweep"));
+        assert_eq!(
+            doc.feature_tree().dependencies(id),
+            [inputs[0], replacement, inputs[1]]
+        );
+        journal.undo(&mut doc);
+        assert_eq!(journal.undo(&mut doc).as_deref(), Some("sweep"));
+        assert!(doc.get_feature_meta(id).is_none());
+        assert!(
+            inputs
+                .iter()
+                .all(|id| doc.get_feature_meta(*id).unwrap().visible)
+        );
+        let nodes = doc.feature_tree().all_nodes().count();
+        let error = call(
+            &mut bench,
+            &mut doc,
+            "design.two_rail",
+            json!({
+                "sketch": inputs[0], "first_rail": inputs[1],
+            }),
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("second_rail"), "{error}");
+        assert_eq!(doc.feature_tree().all_nodes().count(), nodes);
+    }
+
+    #[cfg(feature = "egui")]
+    #[test]
+    fn two_rail_tool_records_explicit_ordered_rails_and_replays() {
+        let (mut doc, body, inputs) = crate::test_support::two_rail_inputs();
+        let before = doc.clone();
+        let mut bench = DesignWorkbench::default();
+        let made = {
+            let mut ctx = core_document::testing::ctx(&mut doc);
+            ctx.active_document_object = Some(inputs[0]);
+            ctx.selected_features = vec![inputs[0], inputs[2], inputs[1]];
+            assert!(bench.tool_enabled("design.two_rail", &ctx));
+            bench.insert_feature(&mut ctx, "design.two_rail");
+            ctx.active_document_object.unwrap()
+        };
+        assert_ne!(made, inputs[0]);
+        let recorded = open_and_accept(&mut bench, &mut doc, made, |_| {});
+        assert_eq!(recorded.len(), 1, "{recorded:?}");
+        let recorded = &recorded[0];
+        assert_eq!(recorded.id, "design.two_rail");
+        assert_eq!(recorded.args["sketch"], json!(inputs[0]));
+        assert_eq!(recorded.args["first_rail"], json!(inputs[2]));
+        assert_eq!(recorded.args["second_rail"], json!(inputs[1]));
+        assert!(!recorded.args.contains_key("profile"));
+        replays_as(&mut before.clone(), recorded, &doc, made);
+        assert!(crate::build::body_build_ops(&doc, body).is_ok());
     }
 
     #[test]

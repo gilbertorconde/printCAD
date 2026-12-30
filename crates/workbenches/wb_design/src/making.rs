@@ -619,6 +619,8 @@ pub(crate) struct Given {
     pub scripted: bool,
     /// A pipe's path.
     pub spine: Option<FeatureId>,
+    /// The ordered rails supplied by a two-rail command.
+    pub rails: Option<[FeatureId; 2]>,
     /// A loft's sections come as an argument, so it starts with none of
     /// its own rather than needing a sketch.
     pub sections: bool,

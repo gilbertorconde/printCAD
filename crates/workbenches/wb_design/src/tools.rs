@@ -289,6 +289,53 @@ impl DesignWorkbench {
                     "Loft",
                 )
             }
+            "design.two_rail" => {
+                let profile = need_sketch(sketch)?;
+                let rails = if let Some(rails) = given.rails {
+                    rails
+                } else if given.scripted {
+                    return Err(
+                        "A two-rail sweep needs `first_rail` and `second_rail` sketches".into(),
+                    );
+                } else {
+                    let selected: Vec<_> = ctx
+                        .selected_features
+                        .iter()
+                        .copied()
+                        .filter(|id| *id != profile)
+                        .filter(|id| {
+                            ctx.document.get_feature_meta(*id).is_some_and(|n| {
+                                n.body == Some(body)
+                                    && n.workbench_id.as_str() == sketch_model::KIND
+                            })
+                        })
+                        .collect();
+                    let candidates = if selected.len() == 2 {
+                        selected
+                    } else {
+                        build::sketches_of_body(ctx.document, body)
+                            .into_iter()
+                            .map(|(id, _)| id)
+                            .filter(|id| *id != profile)
+                            .collect()
+                    };
+                    let [first, second] = candidates.as_slice() else {
+                        return Err("A two-rail sweep needs a profile and two rail sketches; select the profile first".into());
+                    };
+                    [*first, *second]
+                };
+                (
+                    DesignFeature::TwoRail {
+                        profile,
+                        first_rail: rails[0],
+                        second_rail: rails[1],
+                        subtractive: false,
+                        refine: false,
+                        boolean_tolerance: None,
+                    },
+                    "TwoRail",
+                )
+            }
             "design.pipe" | "design.subtractive_pipe" => {
                 let subtractive = tool == "design.subtractive_pipe";
                 if subtractive {

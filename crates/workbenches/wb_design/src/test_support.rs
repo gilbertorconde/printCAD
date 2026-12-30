@@ -21,6 +21,48 @@ pub(crate) fn rect_sketch(width: f64, height: f64) -> SketchFeature {
     SketchFeature::new(sketch, plane)
 }
 
+/// An open line drawn in the vertical plane through `x`, from its first end.
+pub(crate) fn rail_sketch(x: f64, start: f64, end: f64) -> SketchFeature {
+    let mut sketch = Sketch::new("rail");
+    sketch.plane = sketch_model::sketch::SketchPlane::from_face([x, 0.0, 0.0], [1.0, 0.0, 0.0]);
+    // Plane coordinates are chosen through its axes so the ends lie at
+    // the stated heights in the body's frame.
+    let at_height = |height: f64| {
+        Vec2D::new(
+            sketch.plane.x_axis[2] * height,
+            sketch.plane.y_axis[2] * height,
+        )
+    };
+    let a = Point::new(at_height(start));
+    let b = Point::new(at_height(end));
+    let line = Line::new(a.id, b.id);
+    sketch.add_geometry(GeometryElement::Point(a));
+    sketch.add_geometry(GeometryElement::Point(b));
+    sketch.add_geometry(GeometryElement::Line(line));
+    let plane = sketch.plane;
+    SketchFeature::new(sketch, plane)
+}
+
+pub(crate) fn two_rail_inputs() -> (
+    core_document::Document,
+    core_document::BodyId,
+    [FeatureId; 3],
+) {
+    let mut document = core_document::Document::new("two rails");
+    let body = document.create_body(None);
+    let inputs = [
+        (rect_sketch(10.0, 5.0), "profile"),
+        (rail_sketch(0.0, 0.0, 20.0), "first_rail"),
+        (rail_sketch(10.0, 0.0, 20.0), "second_rail"),
+    ]
+    .map(|(sketch, name)| {
+        document
+            .add_feature_in_body(sketch, name.into(), Some(body))
+            .unwrap()
+    });
+    (document, body, inputs)
+}
+
 /// A pad `length` long from `sketch`, every other field at its default.
 pub(crate) fn pad(sketch: FeatureId, length: f32) -> DesignFeature {
     DesignFeature::Pad {

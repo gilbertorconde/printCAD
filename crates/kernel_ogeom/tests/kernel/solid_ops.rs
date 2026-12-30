@@ -2884,6 +2884,115 @@ fn xz_plane() -> ProfilePlane {
     }
 }
 
+fn two_rail_solid(end: [f64; 2]) -> SolidOp {
+    let rail = |x, end| Profile {
+        plane: xz_plane(),
+        wires: vec![ProfileWire::new(vec![ProfileSegment::Line {
+            start: [x, 0.],
+            end,
+        }])],
+    };
+    let mut section = rect_wire(0., 0., 4., 2.);
+    section.names = vec![11, 12, 13, 14];
+    SolidOp::SweepTwoRails {
+        profile: Profile {
+            plane: xy_plane(),
+            wires: vec![section],
+        },
+        first_rail: rail(0., [0., 12.]),
+        second_rail: rail(4., end),
+        op: BooleanOp::NewSolid,
+    }
+}
+
+#[test]
+fn a_two_rail_solid_scales_both_section_axes_and_keeps_the_rails_named() {
+    use super::common::edge_names;
+    use kernel_api::KernelQueries;
+    let sweep = |end| {
+        new_kernel()
+            .execute_solid_chain(
+                kernel_ogeom::ChainRequest::new(
+                    &[two_rail_solid(end)],
+                    &TessellationSettings::default(),
+                )
+                .tags(&[173])
+                .preview(Some(0..1)),
+            )
+            .unwrap()
+    };
+    let straight = sweep([4., 12.]);
+    let wide = sweep([8., 12.]);
+    // The section area grows as 8(1 + z/12)².
+    for (built, want) in [(&straight, 96.), (&wide, 224.)] {
+        let preview = built.preview.as_ref().unwrap();
+        assert!(!preview.cuts && preview.shown.is_none());
+        let (low, high) = preview.tool.bounds().unwrap();
+        assert_eq!((low[2], high[2]), (0., 12.));
+        assert!(is_sound(&built.brep_blob));
+        assert_eq!(
+            count_shapes(&built.brep_blob, ogeom::topo::ShapeType::Solid),
+            1
+        );
+        assert!((volume(&built.brep_blob) - want).abs() < 1e-4);
+        let names = built
+            .mesh
+            .face_names
+            .iter()
+            .copied()
+            .collect::<std::collections::HashSet<_>>();
+        assert_eq!(names.len(), 6);
+        assert!(!names.contains(&0));
+    }
+    for z in [3., 6., 9.] {
+        let runs = kernel_ogeom::QUERIES
+            .section(&wide.brep_blob, &plane_at_z(z), None)
+            .unwrap();
+        assert_eq!(runs.len(), 1);
+        assert!(runs[0].closed);
+        for axis in 0..2 {
+            let size = runs[0]
+                .curves
+                .iter()
+                .flat_map(|c| &c.points)
+                .map(|p| p[axis])
+                .fold(f64::NEG_INFINITY, f64::max);
+            let expected = [4., 2.][axis] * (1. + z / 12.);
+            assert!(
+                (size - expected).abs() < 1e-5,
+                "section at {z}: {size} vs {expected}"
+            );
+        }
+    }
+    // Track the two rails and the cap boundaries after the second rail moves.
+    for i in 0..4 {
+        let names = |mesh: &kernel_api::TriMesh, slope: f32| {
+            let mut pair = edge_names(mesh, |[x, y, z]| {
+                y.abs() < 1e-5
+                    && match i {
+                        0 => x.abs() < 1e-5,
+                        1 => (x - 4. - slope * z).abs() < 1e-5,
+                        2 => z.abs() < 1e-5,
+                        _ => (z - 12.).abs() < 1e-5,
+                    }
+            });
+            pair.sort_unstable();
+            pair
+        };
+        let pair = names(&straight.mesh, 0.);
+        assert!(!pair.contains(&0) && pair[0] != pair[1]);
+        assert_eq!(pair, names(&wide.mesh, 1. / 3.));
+    }
+}
+
+#[test]
+fn a_two_rail_solid_refuses_crossing_rails_and_incompatible_heights() {
+    for (end, reason) in [([-4., 12.], "width"), ([8., 11.], "plane")] {
+        let error = try_chain(&[two_rail_solid(end)]).unwrap_err();
+        assert!(error.message.contains(reason), "{}", error.message);
+    }
+}
+
 fn pipe_along(profile: ProfileWire, spine: Vec<ProfileSegment>) -> SolidOp {
     SolidOp::Pipe {
         profile: Profile {

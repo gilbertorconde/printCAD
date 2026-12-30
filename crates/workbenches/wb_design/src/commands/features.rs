@@ -23,6 +23,10 @@ pub(super) const FEATURES: &[(&str, &str)] = &[
     ("design.subtractive_loft", "Cut a loft through sketches"),
     ("design.pipe", "Sweep a sketch along a path"),
     ("design.subtractive_pipe", "Cut a sketch swept along a path"),
+    (
+        "design.two_rail",
+        "Sweep a closed sketch along two ordered rails",
+    ),
     ("design.helix", "Sweep a sketch along a helix"),
     (
         "design.subtractive_helix",
@@ -724,6 +728,14 @@ fn make(
                 spine: a.opt_id("spine").ok().flatten().map(FeatureId),
                 sections: lofting
                     && matches!(fields.get("sections"), Some(Value::Array(l)) if !l.is_empty()),
+                rails: if id == "design.two_rail" {
+                    Some([
+                        FeatureId(a.id("first_rail")?),
+                        FeatureId(a.id("second_rail")?),
+                    ])
+                } else {
+                    None
+                },
             },
             |feature| apply_fields(feature, &fields),
         )

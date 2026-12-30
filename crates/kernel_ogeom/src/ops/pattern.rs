@@ -137,6 +137,12 @@ pub(crate) fn build_tool_op(
         SolidOp::Sweep { profile, kind, .. } => {
             super::sweep::build_tool(model, base, profile, kind)
         }
+        SolidOp::SweepTwoRails {
+            profile,
+            first_rail,
+            second_rail,
+            ..
+        } => super::loft_pipe::two_rail_tool(model, profile, first_rail, second_rail),
         SolidOp::Primitive {
             kind, placement, ..
         } => super::primitive::build_tool(model, kind, placement),
@@ -398,6 +404,17 @@ fn transformed_op(op: &SolidOp, m: &[[f64; 4]; 4]) -> SolidOp {
                 },
                 other => other.clone(),
             },
+            op: *op,
+        },
+        SolidOp::SweepTwoRails {
+            profile,
+            first_rail,
+            second_rail,
+            op,
+        } => SolidOp::SweepTwoRails {
+            profile: map_profile(m, profile),
+            first_rail: map_profile(m, first_rail),
+            second_rail: map_profile(m, second_rail),
             op: *op,
         },
         SolidOp::Primitive {
