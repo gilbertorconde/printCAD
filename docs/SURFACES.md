@@ -104,7 +104,7 @@ for a complete T-junction example.
 | Trim by plane | Keeps what of the body lies on one side of a plane. |
 | Trim by the scan | Cuts the body's surfaces where they cross each other and keeps each face that lies on a scan (half its area within a tolerance, three times the loosest fit's σ unless given), sewn: a closed shell becomes a solid. See [Modelling from a scan](SCAN_MODELLING.md#fitted-surfaces). |
 | Thicken | Gives each of the body's sheets a thickness, one way or half each way: a solid apiece. |
-| Mirror | Adds the body's reflection in the YZ, XZ or XY plane, moved by an offset. |
+| Mirror | Keeps the original and adds an independent reflection across YZ, XZ, XY or a custom plane. Offset moves the plane along its normal in millimetres, regardless of the normal's length. |
 
 ## Checking how faces meet
 
