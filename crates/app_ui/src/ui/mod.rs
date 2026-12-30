@@ -9,6 +9,7 @@ mod command_palette;
 mod console_view;
 mod context_menu;
 mod details_modal;
+mod edge_limits;
 mod export_modal;
 mod feature_tree;
 mod floating_card;

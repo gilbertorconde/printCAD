@@ -1575,6 +1575,8 @@ Notes:
 - `bodies` (list, optional): The bodies to write; every visible one a bench does not mark as bought when left out
 - `tolerance` (number, optional): The mesh formats' distance to the true surface, mm (0.01)
 - `angle` (number, optional): The mesh formats' largest turn between facets, degrees (5)
+- `min_edge` (number, optional): Stop mesh refinement before a split would make a shorter edge, mm
+- `max_edge` (number, optional): Maximum mesh edge length on exact bodies, mm
 - `textures` (boolean, optional): Whether the mesh formats press the bodies' surface textures in (true)
 - `layout` (boolean, optional): The print layout (doc.print_layout) rather than the bodies where they sit; of the parts of `bodies` alone when they are given
 - `per_body` (boolean, optional): A file per body (per copy, laid out), each named after it, in the folder `path` names; files of the same name there are replaced

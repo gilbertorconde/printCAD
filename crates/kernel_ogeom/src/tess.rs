@@ -104,14 +104,19 @@ pub(crate) fn deflection_for(
     model: &Model,
     shape: &Shape,
     detail: &TessellationSettings,
-) -> Deflection {
+) -> KernelResult<Deflection> {
+    detail
+        .validate_edge_limits()
+        .map_err(|e| KernelError::InvalidInput(e.into()))?;
     let chord = chord_for(model, shape, detail).max(1e-6);
     let angular = f64::from(detail.angular_tolerance_deg.max(0.5)).to_radians();
-    Deflection {
+    Ok(Deflection {
+        min_edge: detail.min_edge.map(f64::from),
+        max_edge: detail.max_edge.map(f64::from),
         chord,
         angular,
         ..Deflection::default()
-    }
+    })
 }
 
 /// Mesh a shape into a `TriMesh`, coloring vertices per face in exploration
@@ -150,7 +155,7 @@ fn mesh_faces(
     mut reuse: Option<&mut crate::reuse::FaceMeshes>,
 ) -> KernelResult<TriMesh> {
     let tol = tolerances();
-    let deflection = deflection_for(model, root, detail);
+    let deflection = deflection_for(model, root, detail)?;
 
     // A detail, not a context: this runs once per body, from every worker
     // thread during an import, and a context would reset the status display
@@ -247,6 +252,16 @@ fn mesh_faces(
 
     for (i, (face_shape, work)) in computed.iter().enumerate() {
         let tri = match work {
+            Ok(tri) if detail.has_edge_limits() && !tri.deflection_met => {
+                return Err(KernelError::Other(anyhow::anyhow!(
+                    "face {i}: edge limits prevented meeting the chord or angular tolerance"
+                )));
+            }
+            Err(e) if detail.has_edge_limits() => {
+                return Err(KernelError::Other(anyhow::anyhow!(
+                    "face {i} could not be meshed to the requested edge lengths: {e}"
+                )));
+            }
             Ok(tri) => tri,
             Err(e) => {
                 if skipped == 0 {
@@ -415,6 +430,21 @@ fn mesh_faces(
             crate::mesh_intake::SAME_POINT,
         );
     }
+    if let Some(max) = deflection.max_edge {
+        check_lengths(
+            mesh.indices.as_chunks::<3>().0,
+            |i| crate::convert::point(mesh.positions[i].map(f64::from)),
+            max,
+        )?;
+    }
+    if detail.has_edge_limits()
+        && matches!(model.kind_of(root), Ok(ShapeType::Solid))
+        && !crate::mesh_intake::welded(&mesh)?.is_closed()
+    {
+        return Err(KernelError::Other(anyhow::anyhow!(
+            "the solid's mesh is not closed at the requested edge lengths"
+        )));
+    }
 
     // The outline is the kernel's own edges, each drawn to the chord the
     // faces agreed on, and each segment names its edge so a click on one
@@ -443,6 +473,7 @@ fn mesh_faces(
                 }
             }
             Ok(_) => mesh.edges = extract_boundary_edges(&mesh.indices),
+            Err(e) if detail.has_edge_limits() => return Err(e),
             Err(e) => {
                 warn!(target: "printcad.kernel", "edge outline failed ({e}); drawing triangle boundaries");
                 mesh.edges = extract_boundary_edges(&mesh.indices);
@@ -504,6 +535,11 @@ fn kernel_edge_outline(
             Some(points) => points,
             None => match polyline_of_edge(model, edge, drawn_to, tol) {
                 Ok(points) => std::sync::Arc::new(points),
+                Err(e) if drawn_to.min_edge.is_some() || drawn_to.max_edge.is_some() => {
+                    return Err(KernelError::Other(anyhow::anyhow!(
+                        "edge {edge_id} could not be discretized: {e}"
+                    )));
+                }
                 Err(e) => {
                     warn!(target: "printcad.kernel", edge = edge_id, "edge polyline failed: {e}");
                     continue;
@@ -530,6 +566,24 @@ fn kernel_edge_outline(
         meshes.replace_edges(drawn);
     }
     Ok(outline)
+}
+
+pub(crate) fn check_lengths(
+    triangles: &[[u32; 3]],
+    position: impl Fn(usize) -> Point,
+    max: f64,
+) -> KernelResult<()> {
+    for triangle in triangles {
+        let [a, b, c] = triangle.map(|i| position(i as usize));
+        for edge in [b - a, c - b, a - c] {
+            if edge.dot(edge) > max * max {
+                return Err(KernelError::Other(anyhow::anyhow!(
+                    "a welded mesh edge exceeds the requested maximum of {max} mm"
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Each of `edges`' curves and lengths, in their order, placed as the
@@ -841,6 +895,92 @@ pub fn weld_vertices(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edge_limits_follow_cached_faces_and_outlines_without_erasing_short_trims() {
+        let tol = tolerances();
+        let mut model = Model::with_tolerances(tol);
+        let shape =
+            ogeom::algo::make_box(&mut model, ogeom::math::Frame::WORLD, (5.0, 3.0, 0.05), tol)
+                .unwrap()
+                .shape;
+        let mut reuse = crate::reuse::FaceMeshes::default();
+        let mut detail = TessellationSettings {
+            weld_cross_face: true,
+            ..Default::default()
+        };
+        let before = mesh_faces(&model, &shape, &[], &detail, None, Some(&mut reuse)).unwrap();
+        detail.min_edge = Some(0.1);
+        detail.max_edge = Some(1.6);
+        let sized = mesh_faces(&model, &shape, &[], &detail, None, Some(&mut reuse)).unwrap();
+        let distance = |a: u32, b: u32| {
+            let p = |i: u32| crate::convert::point(sized.positions[i as usize].map(f64::from));
+            (p(a) - p(b)).magnitude()
+        };
+        assert!(
+            sized
+                .edges
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .any(|&[a, b]| (distance(a, b) - 0.05).abs() < 1e-6)
+        );
+        assert!(
+            sized
+                .edges
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .all(|&[a, b]| distance(a, b) <= 1.600001)
+        );
+        for &[a, b, c] in sized.indices.as_chunks::<3>().0 {
+            assert!(distance(a, b).max(distance(b, c)).max(distance(c, a)) <= 1.600001);
+        }
+        detail.min_edge = None;
+        detail.max_edge = None;
+        let back = mesh_faces(&model, &shape, &[], &detail, None, Some(&mut reuse)).unwrap();
+        assert_eq!(back.positions, before.positions);
+        assert_eq!(back.indices, before.indices);
+        assert_eq!(back.edges, before.edges);
+    }
+
+    #[test]
+    fn edge_limits_reject_invalid_lengths_and_report_stopped_refinement() {
+        let mut model = Model::with_tolerances(tolerances());
+        let shape = ogeom::algo::make_cylinder(
+            &mut model,
+            ogeom::math::Frame::WORLD,
+            2.0,
+            5.0,
+            tolerances(),
+        )
+        .unwrap()
+        .shape;
+        for (min, max) in [
+            (0.0, 1.0),
+            (f32::NAN, 1.0),
+            (1.0, f32::INFINITY),
+            (2.0, 1.0),
+        ] {
+            let detail = TessellationSettings {
+                min_edge: Some(min),
+                max_edge: Some(max),
+                ..Default::default()
+            };
+            assert!(matches!(
+                mesh_shape(&model, &shape, &[], &detail),
+                Err(KernelError::InvalidInput(_))
+            ));
+        }
+        let detail = TessellationSettings {
+            min_edge: Some(1.0),
+            chord_tolerance: 0.001,
+            linear_deflection_mode: LinearDeflectionMode::AbsoluteMm,
+            ..Default::default()
+        };
+        let error = mesh_shape(&model, &shape, &[], &detail).unwrap_err();
+        assert!(error.to_string().contains("chord"), "{error}");
+    }
 
     #[test]
     fn boundary_edges_of_two_triangles_sharing_one_edge() {

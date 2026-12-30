@@ -96,6 +96,8 @@ impl FaceKeys {
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
             content.hash(&mut hasher);
             (deflection.chord.to_bits(), deflection.angular.to_bits()).hash(&mut hasher);
+            deflection.min_edge.map(f64::to_bits).hash(&mut hasher);
+            deflection.max_edge.map(f64::to_bits).hash(&mut hasher);
             Some(hasher.finish())
         });
         let mut first_met = HashMap::new();

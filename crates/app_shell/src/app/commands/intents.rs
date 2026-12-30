@@ -206,7 +206,7 @@ impl PrintCadApp {
                 intents.apply_camera_settings = true;
             }
             let packages_before = self.user_settings.packages.clone();
-            let detail_before = self.user_settings.rendering.curve_step_deg;
+            let detail_before = self.solid_detail();
             if *settings != self.user_settings {
                 self.user_settings = *settings;
             }
@@ -220,9 +220,8 @@ impl PrintCadApp {
             if self.user_settings.packages != packages_before {
                 self.packages_changed(&packages_before);
             }
-            // Solids are meshed at the detail they were built with: a new
-            // curve smoothness rebuilds every tab's.
-            if self.user_settings.rendering.curve_step_deg != detail_before {
+            // Rebuild every tab when its viewport meshing settings change.
+            if self.solid_detail() != detail_before {
                 for session in crate::app::tabs::sessions_mut(&mut self.session, &mut self.tabs) {
                     self.registry.invalidate_all(&mut session.document);
                 }

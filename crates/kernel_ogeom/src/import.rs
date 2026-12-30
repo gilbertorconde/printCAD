@@ -92,10 +92,16 @@ pub fn import_step(
         // Meshed here, from the model already in memory. Deferring it would
         // mean parsing every snapshot back afterwards, and re-parsing costs
         // several times what the meshing itself does.
-        let mesh = tess::mesh_shape(model, shape, &face_colors, detail).unwrap_or_else(|e| {
-            warn!(target: "printcad.kernel", body = i, "inline mesh failed: {e}");
-            TriMesh::default()
-        });
+        let mesh = match tess::mesh_shape(model, shape, &face_colors, detail) {
+            Ok(mesh) => mesh,
+            Err(e) if detail.has_edge_limits() => {
+                return Err(KernelError::Import(format!("body {}: {e}", i + 1)));
+            }
+            Err(e) => {
+                warn!(target: "printcad.kernel", body = i, "inline mesh failed: {e}");
+                TriMesh::default()
+            }
+        };
 
         let bounds_mm = tess::guaranteed_bounds(model, shape).map(|(lo, hi)| {
             (

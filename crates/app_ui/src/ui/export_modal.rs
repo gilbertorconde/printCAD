@@ -129,6 +129,7 @@ pub fn draw_export_modal(
                         })
                         .response
                         .on_hover_text("The most a curved surface turns across one facet");
+                        super::edge_limits::dialog(ui, &mut draft.detail);
                         note_card(
                             ui,
                             Note::Info,
