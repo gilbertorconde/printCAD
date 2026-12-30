@@ -66,6 +66,7 @@ pub(crate) fn hole(sketch: FeatureId, edit: impl FnOnce(&mut HoleFields)) -> Des
         thread: None,
         threaded: false,
         modeled_thread: false,
+        wall_thread: true,
         thread_depth: 0.0,
         fit: Default::default(),
         drill_point: DrillPoint::Flat,

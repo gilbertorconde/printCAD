@@ -442,6 +442,7 @@ impl DesignWorkbench {
                         thread: None,
                         threaded: false,
                         modeled_thread: false,
+                        wall_thread: true,
                         thread_depth: 0.0,
                         fit: HoleFit::Normal,
                         drill_point: DrillPoint::Flat,

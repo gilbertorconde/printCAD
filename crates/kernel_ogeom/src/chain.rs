@@ -224,19 +224,30 @@ fn hash_json(json: serde_json::Result<Vec<u8>>, hasher: &mut impl std::hash::Has
 }
 
 /// Each op's key: the op and its tag.
-fn op_keys(ops_list: &[SolidOp], tags: &[TopoName]) -> Vec<u64> {
+fn op_keys(
+    ops_list: &[SolidOp],
+    tags: &[TopoName],
+    withheld: &[bool],
+    patterned: &[bool],
+) -> Vec<u64> {
     use std::hash::{Hash, Hasher};
-    let withheld = withheld_originals(ops_list);
     ops_list
         .iter()
         .zip(tags)
-        .zip(withheld)
-        .map(|((op, tag), withheld)| {
+        .enumerate()
+        .map(|(index, (op, tag))| {
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
             hash_json(serde_json::to_vec(op), &mut hasher);
             tag.hash(&mut hasher);
             // An op a later pattern leaves out builds another solid.
-            withheld.hash(&mut hasher);
+            withheld[index].hash(&mut hasher);
+            // A pattern needs the removed groove in the cached tool list.
+            if matches!(
+                op.inner(),
+                SolidOp::Thread { .. } | SolidOp::BoreThread { .. }
+            ) {
+                patterned[index].hash(&mut hasher);
+            }
             hasher.finish()
         })
         .collect()
@@ -598,7 +609,9 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
     // said; unknown after an import or an op that said nothing.
     let mut touched: Option<Vec<Shape>> = None;
     let mut edit: Option<(usize, u64)> = None;
-    let keys = cache.as_ref().map(|_| op_keys(ops_list, &op_tags));
+    let keys = cache
+        .as_ref()
+        .map(|_| op_keys(ops_list, &op_tags, &withheld, &patterned));
     let prefix = keys.as_deref().map(prefix_keys);
     if let (Some(cache), Some(prefix), Some(keys)) = (cache.as_deref_mut(), prefix.as_ref(), keys) {
         if let Some(saved) = cache.resume_point(prefix, preview.as_ref(), probes, projections) {
@@ -1270,14 +1283,50 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 ops::dressup::nearest_of(&mut model, &shape, ogeom::topo::ShapeType::Solid, near)
                     .map_err(|_| err("the shape holds no solid to keep a piece of".into()))?
             }
-            SolidOp::Thread { face, form } => {
+            SolidOp::Thread { .. } | SolidOp::BoreThread { .. } => {
                 let solid = base.ok_or_else(|| err("a thread needs an existing solid".into()))?;
-                let threaded =
-                    ops::thread::threaded(&mut model, &solid, face, form).map_err(&err)?;
+                // A skipped original leaves no wall. Drill on a separate shape
+                // to capture the groove without cutting the original position.
+                let mut drilled = solid.clone();
+                let threaded = match solid_op {
+                    SolidOp::Thread { face, form } => {
+                        ops::thread::threaded(&mut model, &solid, face, form)
+                    }
+                    SolidOp::BoreThread {
+                        mouths,
+                        into,
+                        radius,
+                        slope,
+                        drill_ops,
+                        form,
+                    } => {
+                        if withheld[index] {
+                            let first = index.checked_sub(*drill_ops).ok_or_else(|| {
+                                err("the thread is missing its drill cuts".into())
+                            })?;
+                            for drill in &ops_list[first..index] {
+                                let tool = pattern::build_tool_op(
+                                    &mut model,
+                                    Some(&drilled),
+                                    drill.inner(),
+                                )
+                                .map_err(&err)?;
+                                drilled =
+                                    ops::combine_solids(&mut model, &drilled, &tool, BoolKind::Cut)
+                                        .map_err(&err)?;
+                            }
+                        }
+                        ops::thread::bores(
+                            &mut model, &drilled, mouths, *into, *radius, *slope, form,
+                        )
+                    }
+                    _ => unreachable!(),
+                }
+                .map_err(&err)?;
                 // The kernel cuts the thread whole; a pattern repeats the
                 // material it took away.
                 if patterned[index] || previewing(index) {
-                    let groove = ogeom::boolean::cut(&mut model, &solid, &threaded, ops::tol())
+                    let groove = ogeom::boolean::cut(&mut model, &drilled, &threaded, ops::tol())
                         .map_err(|e| err(format!("taking the thread's groove failed: {e}")))?
                         .shape;
                     tool_snapshot =

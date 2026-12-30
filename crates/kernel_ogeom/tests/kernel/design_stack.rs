@@ -896,11 +896,24 @@ fn a_modeled_thread_cuts_its_groove_into_the_hole_wall() {
         drilled_block(20.0, 10.0, |s| tapped_hole(s, 8.0, iso("M6"), modeled))
             .unwrap_or_else(|e| panic!("builds: {e}"))
     };
-    let tapped = built(None);
+    let tapped = drilled_block(20.0, 10.0, |s| {
+        with(
+            tapped_hole(s, 8.0, iso("M6"), None),
+            serde_json::json!({"cosmetic_thread": true}),
+        )
+    })
+    .unwrap();
     let block = 20.0 * 20.0 * 10.0;
     let drill = PI * 2.5 * 2.5 * 8.0;
     assert!((tapped - (block - drill)).abs() < 0.01, "{tapped}");
     let threaded = built(Some(2.0));
+    // One pitch removes a 1/8 mm rectangular strip and two triangular
+    // flanks. Turn each area about the axis at its centroid radius.
+    let per_turn = 2.0 * PI * (0.125 * 0.5 * 2.75 + 0.25 / 3.0_f64.sqrt() * (2.5 + 0.5 / 3.0));
+    assert!(
+        (tapped - threaded - 2.0 * per_turn).abs() < 0.05,
+        "{threaded}"
+    );
     let major = PI * 3.0 * 3.0 * 8.0;
     assert!(
         threaded < tapped - 5.0 && threaded > block - major,
@@ -1608,6 +1621,7 @@ fn plain_hole(sketch: FeatureId, diameter: f32, depth: f32) -> DesignFeature {
         thread: None,
         threaded: false,
         modeled_thread: false,
+        wall_thread: true,
         thread_depth: 0.0,
         fit: wb_design::HoleFit::Normal,
         drill_point: wb_design::DrillPoint::Flat,
@@ -1824,7 +1838,11 @@ fn a_left_hand_thread_turns_the_other_way() {
         move |sketch| {
             let mut spec = iso("M6");
             spec.left_handed = left_handed;
-            tapped_hole(sketch, 8.0, spec, Some(0.25))
+            // A saved sweep starts on the sketch's +X ray.
+            let mut saved =
+                serde_json::to_value(tapped_hole(sketch, 8.0, spec, Some(0.25))).unwrap();
+            saved["Hole"].as_object_mut().unwrap().remove("wall_thread");
+            serde_json::from_value(saved).unwrap()
         }
     };
     // The mean offset from the axis of the mesh's points in the groove:
@@ -5691,6 +5709,103 @@ mod heavy {
             threaded < tapped - 0.2 * shell && threaded > tapped - 0.8 * shell,
             "the groove takes part of the wall: {threaded} (tapped {tapped})"
         );
+    }
+
+    /// Root points follow one screw phase: angle minus signed turns at
+    /// their depth is constant modulo a turn, up to the root's flat.
+    #[test]
+    fn modeled_threads_follow_the_drilled_wall_and_stop_at_the_given_depth() {
+        for (standard, size, left, slope) in [
+            (wb_design::ThreadStandard::IsoMetricCoarse, "M6", false, 0.0),
+            (
+                wb_design::ThreadStandard::BspTaper,
+                "1/4",
+                true,
+                -1.0 / 32.0,
+            ),
+        ] {
+            let mut spec = wb_design::ThreadSpec::new(standard, size);
+            spec.left_handed = left;
+            let dims = standard.size(size).unwrap();
+            let block = drilled_block_solid(24.0, 10.0, |s| {
+                with(
+                    tapped_hole(s, 8.0, spec, Some(3.5)),
+                    serde_json::json!({
+                        "cut": {"Counterbore": {"diameter": 16.0, "depth": 1.0}}
+                    }),
+                )
+            })
+            .unwrap();
+            assert!(is_sound(&block.0.brep_blob));
+            let (mut first, mut last) = (f64::INFINITY, 0.0_f64);
+            let mut phase = [0.0, 0.0];
+            let mut count = 0;
+            for &[x, y, z] in &block.0.mesh.positions {
+                let (x, y, down) = (
+                    f64::from(x) - 12.0,
+                    f64::from(y) - 12.0,
+                    10.0 - f64::from(z),
+                );
+                let r = x.hypot(y) - slope * down;
+                if (r - dims.major / 2.0).abs() > 0.003 {
+                    continue;
+                }
+                first = first.min(down);
+                last = last.max(down);
+                let angle =
+                    y.atan2(x) + if left { -1.0 } else { 1.0 } * 2.0 * PI * down / dims.pitch;
+                phase[0] += angle.cos();
+                phase[1] += angle.sin();
+                count += 1;
+            }
+            assert!(
+                (first - 1.0).abs() < 0.02 && (last - 3.5).abs() < 0.02,
+                "{size}: {first}..{last}"
+            );
+            assert!(
+                phase[0].hypot(phase[1]) > 0.89 * f64::from(count),
+                "{size}: {phase:?} / {count}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_patterned_threaded_hole_cuts_each_countersunk_bore_but_not_a_skipped_original() {
+        let plate = |copies: u32, skipped: &[u32]| {
+            let (mut doc, body, rect) = setup(24.0, 24.0);
+            doc.add_in(body, "Pad", pad(rect, 6.0));
+            let plane = SketchPlane::from_face([0.0, 0.0, 6.0], [0.0, 0.0, 1.0]);
+            let mut points = Sketch::new("centres");
+            points.plane = plane;
+            for y in [6.0, 18.0] {
+                points.add_geometry(GeometryElement::Point(Point::new(Vec2D::new(6.0, y))));
+            }
+            let at = doc.add_in(body, "centres", SketchFeature::new(points, plane));
+            let hole = doc.add_in(
+                body,
+                "Hole",
+                with(
+                    tapped_hole(at, 4.0, iso("M6"), Some(2.0)),
+                    serde_json::json!({
+                        "cut": {"Countersink": {"diameter": 7.0, "angle_deg": 90.0}}
+                    }),
+                ),
+            );
+            if copies > 1 {
+                doc.add_in(body, "Pattern", linear_pattern(hole, serde_json::json!({"length": 12.0, "occurrences": copies, "skipped": skipped})));
+            }
+            let result = built(&doc, body);
+            assert!(is_sound(&result.0.brep_blob));
+            24.0 * 24.0 * 6.0 - result.volume()
+        };
+        let pair = plate(1, &[]);
+        let drill = PI * (2.5_f64.powi(2) * 3.0 + (3.5 * 3.5 + 3.5 * 2.5 + 2.5 * 2.5) / 3.0);
+        assert!(
+            pair > 2.0 * (drill + 3.0) && pair < 2.0 * (drill + 6.0),
+            "{pair}"
+        );
+        assert!((plate(2, &[]) - 2.0 * pair).abs() < 0.05);
+        assert!((plate(2, &[0]) - pair).abs() < 0.05);
     }
 
     /// A tapped 1/4 NPT hole is drilled at the thread's minor diameter where
