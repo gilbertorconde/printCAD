@@ -773,6 +773,8 @@ Choose **File › Import** or drop the drawing on the window. DXF makes a
 new sketch. SVG adds editable curves to the sketch you're editing, or
 makes a sketch named after the file. Ends that meet share a point, so you
 can pad or pocket a closed outline. Nested loops make holes by default.
+DXF control splines keep their degree, knots and weights. If the file
+supplies only fit points, the sketch joins those points with lines.
 
 SVG paths keep their arcs and turn Bézier segments into B-splines. Hidden
 or dashed outlines come in as construction geometry. Paint and stroke
@@ -792,7 +794,7 @@ An SVG written by **Save as SVG…** comes back where it was, as polylines.
 **Save as DXF…**, **Save as SVG…** and **Save as CSV…** (the sketch
 tools) write the open sketch at true scale in its own millimetres.
 
-The DXF is R2000 with its unit declared. Lines, circles and arcs are
+The DXF is R2000 with its unit declared. Lines, circles, arcs and B-splines are
 written as themselves and other curves as polylines within 0.01 mm, on
 layer ELEMENTS; construction and guides go dashed on CONSTRUCTION, the
 pictures' edges, thinned to 0.01 mm, dashed on PICTURE_EDGES, and text

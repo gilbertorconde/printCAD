@@ -267,6 +267,7 @@ impl DesignWorkbench {
                 DesignFeature::Project { .. }
                     | DesignFeature::Text { .. }
                     | DesignFeature::Thread { .. }
+                    | DesignFeature::Pipe { .. }
             );
             let mut faces = feature.placing_faces_mut();
             // Measures a feature asks follow its face probes.
@@ -426,5 +427,60 @@ pub(crate) fn datum_icon(datum: &core_document::DatumFeature) -> &'static str {
         core_document::DatumShape::Line { .. } => "datum-line",
         core_document::DatumShape::Point => "datum-point",
         core_document::DatumShape::CoordinateSystem { .. } => "coordinate-system",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core_document::{Document, WorkbenchFeature};
+    use std::borrow::Cow;
+
+    #[test]
+    fn pipe_support_references_follow_curved_faces_without_changing_saved_picks() {
+        for kind in ["SurfaceNormal", "FaceNormal"] {
+            let mut doc = Document::new("pipe");
+            let body = doc.create_body(None);
+            let feature = DesignFeature::from_json(&serde_json::json!({"Pipe": {
+                "spine": FeatureId::new(), "subtractive": false,
+                "orientation": {kind: {"support": {
+                    "point": [1.0, 0.0, 2.0], "normal": [1.0, 0.0, 0.0], "name": 73
+                }}}, "certification": 0.001
+            }}))
+            .unwrap();
+            let probe = feature.placing_faces()[0].probe();
+            let saved = feature.to_json();
+            let id = doc
+                .add_feature_in_body(feature, "Pipe".into(), Some(body))
+                .unwrap();
+            let node = doc.get_feature_meta(id).unwrap();
+            let mut values = Cow::Borrowed(node.data.as_ref());
+            let answer = core_document::ProbedReferences {
+                probes: vec![probe],
+                answers: vec![Ok(kernel_api::ProbeAnswer::Face {
+                    point: [3.0, 0.0, 2.0],
+                    normal: [1.0, 0.0, 0.0],
+                    surface: kernel_api::FaceSurface::Cylinder {
+                        origin: [0.0; 3],
+                        axis: [0.0, 0.0, 1.0],
+                        radius: 3.0,
+                    },
+                })],
+            };
+            assert!(DesignWorkbench::default().follow_solid(node, &mut values, &answer));
+            assert_eq!(
+                values["Pipe"]["orientation"][kind]["support"]["point"],
+                serde_json::json!([3.0, 0.0, 2.0])
+            );
+            assert_eq!(values["Pipe"]["orientation"][kind]["support"]["name"], 73);
+            assert_eq!(doc.get_feature_data(id), Some(&saved));
+            let mut values = Cow::Borrowed(node.data.as_ref());
+            let lost = core_document::ProbedReferences {
+                probes: answer.probes,
+                answers: vec![Err("support face is gone".into())],
+            };
+            assert!(!DesignWorkbench::default().follow_solid(node, &mut values, &lost));
+            assert_eq!(*values, saved);
+        }
     }
 }

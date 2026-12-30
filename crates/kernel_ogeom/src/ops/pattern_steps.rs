@@ -6,7 +6,7 @@ use kernel_api::{PathLayout, PatternPath, PatternStep, SolidOp};
 use ogeom::topo::{Model, Shape};
 
 use super::tol;
-use crate::profile::SegmentCurve;
+use crate::convert::array;
 
 /// A row-major affine transform.
 pub type Mat4 = [[f64; 4]; 4];
@@ -16,8 +16,6 @@ const MAX_ALONG: u32 = 10_000;
 
 /// A turn, as a row-major 3 × 3 matrix.
 type Turn = [[f64; 3]; 3];
-
-const NO_TURN: Turn = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
 const IDENTITY: Mat4 = [
     [1.0, 0.0, 0.0, 0.0],
@@ -140,84 +138,80 @@ fn along(
     solid: Option<&Shape>,
     layout: &PathLayout,
 ) -> Result<Vec<Mat4>, String> {
-    let (curves, placement, shape): (Vec<SegmentCurve>, Option<ogeom::math::Transform>, Shape) =
-        match &layout.path {
-            PatternPath::Wire { plane, wire } => {
-                let shape = crate::profile::build_wire_edges(model, plane, wire, false)
-                    .map_err(|e| format!("the pattern's path: {e}"))?
-                    .wire;
-                (crate::profile::wire_curves(plane, wire)?, None, shape)
-            }
-            PatternPath::Edge(probe) => {
-                let solid = solid.ok_or("a pattern along an edge needs a solid to find it on")?;
-                let edge = crate::probe::edge_near(
-                    model,
-                    solid,
-                    crate::convert::point(probe.point),
-                    probe.direction,
-                    probe.faces,
-                    // A path edge is found again at every rebuild, however far an edit moves it.
-                    crate::probe::Reach::Any,
-                )
-                .map_err(|e| format!("the pattern's path: {e}"))?;
-                let (curve, placement) =
-                    crate::queries::edge_curve(model, &edge).map_err(|e| e.to_string())?;
-                // Walked as its curve runs, as the stations are.
-                let edge = if edge.orientation() == ogeom::topo::Orientation::Reversed {
-                    edge.reversed()
-                } else {
-                    edge
-                };
-                (vec![curve], Some(placement), edge)
-            }
-        };
-    let frames = |at: &[f64]| {
-        crate::queries::frames_along(&curves, placement.as_ref(), at).map_err(|e| e.to_string())
+    let (curves, shape) = match &layout.path {
+        PatternPath::Wire { plane, wire } => {
+            let shape = crate::profile::build_wire_edges(model, plane, wire, false)
+                .map_err(|e| format!("the pattern's path: {e}"))?
+                .wire;
+            (crate::profile::wire_curves(plane, wire)?, shape)
+        }
+        PatternPath::Edge(probe) => {
+            let solid = solid.ok_or("a pattern along an edge needs a solid to find it on")?;
+            let edge = crate::probe::edge_near(
+                model,
+                solid,
+                crate::convert::point(probe.point),
+                probe.direction,
+                probe.faces,
+                // A path edge is found again at every rebuild, however far an edit moves it.
+                crate::probe::Reach::Any,
+            )
+            .map_err(|e| format!("the pattern's path: {e}"))?;
+            let curve = crate::queries::edge_curve(model, &edge).map_err(|e| e.to_string())?;
+            // Walked as its curve runs, as the stations are.
+            let edge = if edge.orientation() == ogeom::topo::Orientation::Reversed {
+                edge.reversed()
+            } else {
+                edge
+            };
+            (vec![curve], edge)
+        }
     };
-    let whole = frames(&[])?;
-    let walked = stations(whole.length, whole.closed, layout.count, layout.spacing)?;
-    let on_path: Vec<f64> = walked
-        .iter()
-        .map(|w| if layout.reversed { 1.0 - w } else { *w })
-        .collect();
-    let points: Vec<[f64; 3]> = frames(&on_path)?.frames.iter().map(|f| f.point).collect();
-    // An aligned copy turns as the path's rotation-minimizing frame turns
-    // from the first station to its own, the frame a pipe along the path
-    // carries. Walked from the end, every tangent and binormal flips and
-    // the turn between two frames stays the same.
-    let turns: Vec<Turn> = if layout.align {
-        let found = ogeom::algo::rotation_minimizing_frames(model, &shape, &on_path, None, tol())
-            .map_err(|e| format!("the frames along the pattern's path: {e}"))?
-            .frames;
-        let axes = |f: &ogeom::algo::CurveFrame| -> Turn {
-            let t = f.tangent.vector();
-            let n = f.normal.vector();
-            let b = f.binormal();
-            [[t.x, n.x, b.x], [t.y, n.y, b.y], [t.z, n.z, b.z]]
-        };
-        let first = axes(&found[0]);
-        found
+    let whole = crate::queries::frames_along(&curves, &[]).map_err(|e| e.to_string())?;
+    let mut on_path = stations(whole.length, whole.closed, layout.count, layout.spacing)?;
+    if layout.reversed {
+        for share in &mut on_path {
+            *share = 1.0 - *share;
+        }
+    }
+    if !layout.align {
+        let found = crate::queries::frames_along(&curves, &on_path).map_err(|e| e.to_string())?;
+        let start = found.frames[0].point;
+        return Ok(found.frames[1..]
             .iter()
             .map(|f| {
-                let own = axes(f);
-                std::array::from_fn(|i| {
-                    std::array::from_fn(|j| (0..3).map(|k| own[i][k] * first[j][k]).sum())
-                })
+                let mut m = IDENTITY;
+                for i in 0..3 {
+                    m[i][3] = f.point[i] - start[i];
+                }
+                m
             })
-            .collect()
-    } else {
-        vec![NO_TURN; points.len()]
+            .collect());
+    }
+
+    // At a corner the frame belongs to the outgoing leg. Use its point
+    // too: the two legs may meet only within their common vertex tolerance.
+    let found = ogeom::algo::rotation_minimizing_frames(model, &shape, &on_path, None, tol())
+        .map_err(|e| format!("the frames along the pattern's path: {e}"))?;
+    let axes = |f: &ogeom::algo::CurveFrame| -> Turn {
+        let t = f.tangent.vector();
+        let n = f.normal.vector();
+        let b = f.binormal();
+        [[t.x, n.x, b.x], [t.y, n.y, b.y], [t.z, n.z, b.z]]
     };
-    let start = points[0];
-    Ok(points[1..]
+    let first = axes(&found.frames[0]);
+    let start = array(found.frames[0].at);
+    Ok(found.frames[1..]
         .iter()
-        .zip(&turns[1..])
-        .map(|(point, r)| {
-            // Moved from the first station to its own, turned about it.
+        .map(|f| {
+            let own = axes(f);
+            let at = array(f.at);
             let mut m = IDENTITY;
             for i in 0..3 {
-                m[i][..3].copy_from_slice(&r[i]);
-                m[i][3] = point[i] - (0..3).map(|j| r[i][j] * start[j]).sum::<f64>();
+                for (j, row) in first.iter().enumerate() {
+                    m[i][j] = (0..3).map(|k| own[i][k] * row[k]).sum();
+                }
+                m[i][3] = at[i] - (0..3).map(|j| m[i][j] * start[j]).sum::<f64>();
             }
             m
         })
@@ -368,6 +362,91 @@ mod tests {
         let ts = along(&mut model, None, &l).unwrap();
         assert!(close(moved(&ts[0], [30.0, 0.0, 0.0]), [15.0, 0.0, 0.0]));
         assert!(close(moved(&ts[1], [30.0, 0.0, 0.0]), [0.0, 0.0, 0.0]));
+    }
+
+    #[test]
+    fn an_aligned_corner_uses_the_outgoing_legs_point_and_turn() {
+        let path = PatternPath::Wire {
+            plane: ProfilePlane::default(),
+            wire: ProfileWire::new(vec![
+                ProfileSegment::Line {
+                    start: [0., 0.],
+                    end: [10., 0.],
+                },
+                ProfileSegment::Line {
+                    start: [10.0005, 0.],
+                    end: [10.0005, 10.],
+                },
+            ]),
+        };
+        let mut model = Model::new();
+        let mut l = layout(path, 3, true);
+        l.spacing = Some(10.);
+        let ts = along(&mut model, None, &l).unwrap();
+        assert!(close(moved(&ts[0], [1., 0., 0.]), [10.0005, 1., 0.]));
+        assert!(close(moved(&ts[1], [0.; 3]), [10.0005, 10., 0.]));
+        l.align = false;
+        let ts = along(&mut model, None, &l).unwrap();
+        assert!(close(moved(&ts[0], [1., 0., 0.]), [11., 0., 0.]));
+    }
+
+    #[test]
+    fn a_reversed_imported_ring_keeps_its_placed_seam_and_tangents() {
+        use kernel_api::{EdgeProbe, KernelQueries};
+        use ogeom::geom::{BSplineCurve, Curve, Curve3d as _};
+        use ogeom::math::{Point, Transform, Vector};
+        use ogeom::topo::Location;
+
+        // The skew ring has half-turn symmetry about Z, so half its length
+        // takes both the starting point and tangent through that turn.
+        let poles = [
+            Point::new(12., 0., 3.),
+            Point::new(0., 12., -3.),
+            Point::new(-12., 0., 3.),
+            Point::new(0., -12., -3.),
+        ];
+        let mut model = Model::with_tolerances(tol());
+        let spline = BSplineCurve::periodic(&poles, 3, tol()).unwrap();
+        let range = spline.knots().domain();
+        let offset = Vector::new(40., -10., 6.);
+        let start = spline.point_at(range.0, tol()).unwrap() + offset;
+        let tangent = spline.d1_at(range.0, tol()).unwrap();
+        let edge = ogeom::algo::make_edge(&mut model, Curve::BSpline(spline), range, tol())
+            .unwrap()
+            .shape;
+        let placed = edge.reversed().located(Location::of(
+            model.add_datum(Transform::translation(offset)),
+        ));
+        let blob = crate::tess::write_blob(&model, &placed).unwrap();
+        let path = PatternPath::Edge(EdgeProbe {
+            point: array(start),
+            direction: [0.; 3],
+            faces: [0; 2],
+        });
+        let mut l = layout(path, 4, true);
+        let dots = |l| {
+            crate::QUERIES
+                .pattern_transforms(Some(&blob), &[PatternStep::Path(l)])
+                .unwrap()
+        };
+        let forward = dots(l.clone());
+        l.reversed = true;
+        let backward = dots(l);
+        let opposite = |p: Point| [2. * offset.x - p.x, 2. * offset.y - p.y, p.z];
+        for copies in [&forward, &backward] {
+            assert_eq!(copies.len(), 4);
+            for p in [start, start + tangent] {
+                assert!(close(moved(&copies[2], array(p)), opposite(p)));
+            }
+            assert!(
+                copies[1..]
+                    .iter()
+                    .all(|m| !close(moved(m, array(start)), array(start)))
+            );
+        }
+        let next = moved(&forward[1], array(start));
+        assert!(close(next, moved(&backward[3], array(start))));
+        assert!((crate::convert::point(next) - start).dot(tangent) > 0.);
     }
 
     /// Steps compose as a multi-transform's do: the path's copies of every

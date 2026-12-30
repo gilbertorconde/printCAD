@@ -178,6 +178,7 @@ Tools are enabled only when their input exists:
 | --- | --- |
 | New sketch, primitives, datums | A body |
 | Pad, revolution, loft, pipe, helix | A sketch, or a flat face of the solid |
+| Two-rail sweep | A closed sketch and two rail sketches |
 | Pocket, groove, cutting loft, pipe or helix | A solid, and a sketch or a flat face of it |
 | Hole | A sketch and an existing solid |
 | Fillet, chamfer, draft, thickness, face tools, patterns, booleans | A solid |
@@ -359,7 +360,28 @@ faces of the solid clicked in the view are what a sweep takes:
 - A **pipe** sweeps the picked face along the body's latest sketch, or
   along the curves picked on a sketch. Its task's **Use selected face**
   takes another face, and **Use selected edges** runs it along edges of the
-  solid instead.
+  solid instead. New pipes start at the picked edge's position in the
+  solid. Pipes saved with a local start keep it when rebuilt; recreate
+  one to use the placed edge instead.
+  For a polygonal or circular section on a single regular path edge,
+  request a certified sweep and enter the maximum error in millimetres.
+  The task reports the achieved bound after the build. This measures the
+  swept geometry, not mesh quality or the accuracy of a later cut or fuse.
+  An unsupported frame, extra section or unattainable tolerance stops the
+  build. Leave certification off for an ordinary or multi-section pipe.
+  To orient a certified pipe against a plane or cylinder, pick a face of
+  the body as support. **Surface normal** follows the underlying surface;
+  **Face normal** also requires the path to stay inside that face's trim.
+  A path leaving the support is refused, even if the maximum sweep error
+  is larger than the gap.
+  **Twist** turns the section relative to this or any other certified
+  frame, without resizing it. Positive angles follow the right-hand rule
+  about the direction of travel. A linear turn of 90° adds 45° halfway
+  along the path. For a variable turn, enter the angle at each fraction
+  of the path's length, not the change from the preceding angle. Start at
+  0° (implicit), increase the fractions strictly and finish at 1. The
+  smooth turn between stations stays between their angles. Pipes without
+  a twist setting keep their original orientation.
 - A **revolution**, **groove** or **helix** turns the picked face about an
   edge of the solid picked with it (Ctrl+click), or a datum line selected
   in the tree. Its axis list offers only those, the body's axes and
@@ -369,6 +391,19 @@ faces of the solid clicked in the view are what a sweep takes:
 
 The property panel's **Profile** swaps a face for a sketch and back, as it
 does for a pad.
+
+**Two-rail sweep.** Draw one closed profile without holes. In two other
+sketches draw one open curve each, starting at distinct points in the
+profile plane. Select the profile and both rails in order, start **Two-rail
+sweep** in Design and check the three sketch choices. Their starts need not be on the outline:
+one can be the centre and the other a corner. The section stays parallel
+to the profile, turning and scaling uniformly as those points travel.
+Doubling their separation doubles both dimensions.
+
+The rails must advance together without crossing or turning back. Heights
+must match at equal fractions of the curves' parameters, not of their
+lengths. If the curves cannot be paired exactly, the feature reports why.
+For an open section and a moving section plane, use Surface's swept surface.
 
 **Where it starts.** A pad, pocket or hole starts on its sketch's plane.
 Its **Start at** list moves the start to a datum plane of the body, the
@@ -604,8 +639,10 @@ its look from in front, but on the wall its widths stretch toward the
 sides.
 
 Tick **Wrap onto the curved surface** to wrap the sketch onto the
-surface instead. The sketch's middle lands where the straight projection
-would put it, and the rest is laid onto the surface from there.
+surface instead. The centre of the sketch's bounding box lands on the
+nearest picked face along the sketch normal, in either direction. An
+opening in a face lets the line through. If the centre already lies on
+a picked face, it stays there. The rest of the sketch wraps from there.
 
 On a cylinder or cone the sketch is unrolled, as a paper label goes on a
 can: every length in the sketch is the same length on the wall. Its width
@@ -647,9 +684,12 @@ gaps must add up to it, or the pattern is refused. A path pattern spreads
 its occurrences over the whole path (evenly round a closed one) or spaces
 them a distance apart along it; the original stands for the path's start,
 or its end with From the path's end, and each copy moves from there to its
-place, turned as the path turns with Turn with the path. An edge is found
+place. With **Turn with the path**, each copy takes its position and
+orientation from the same path frame. At a sharp corner the copy follows
+the outgoing leg. Without it the copies move without rotating. An edge is found
 again on the solid as it stands where the pattern does in the history, so
-the copies follow the edge when the features before it change. **Multi
+the copies follow the edge when the features before it change. Spacing
+uses the edge's length at its placed scale. **Multi
 transform** chains steps of every kind, a path among them, each applied to
 every occurrence before it. **Fill pattern** covers a region with copies
 in a **Grid** (a spacing along the rows and one between them) or a

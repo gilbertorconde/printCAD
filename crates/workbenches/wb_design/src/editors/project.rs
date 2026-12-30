@@ -22,11 +22,11 @@ pub(super) fn project_editor(
     let mut changed = false;
     match feature {
         DesignFeature::Project {
-            sketch: _,
             faces,
             mode,
             height,
             wrap,
+            ..
         } => {
             changed |= face_list_editor(f, ctx, faces, "Faces to project onto:");
             changed |= pick(
@@ -54,7 +54,6 @@ pub(super) fn project_editor(
             );
         }
         DesignFeature::Text {
-            sketch: _,
             faces,
             mode,
             height,
@@ -69,6 +68,7 @@ pub(super) fn project_editor(
             along,
             full_turn,
             radius,
+            ..
         } => {
             if let Some(bench_api::PanelEvent::Text { value, .. }) = f.entry(
                 "Text",

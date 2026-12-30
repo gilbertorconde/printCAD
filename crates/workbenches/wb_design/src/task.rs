@@ -45,6 +45,8 @@ pub(crate) struct TaskState {
     /// The sketch the tool closed for the feature: the notice that says
     /// so undoes it, as Cancel does.
     pub repaired: Option<crate::profile_repair::SketchRepair>,
+    /// Non-finite numeric input cannot be stored in the feature's JSON.
+    pub twist_input_error: Option<&'static str>,
 }
 
 /// The Name field of the task panel.
@@ -151,6 +153,7 @@ impl DesignWorkbench {
             repaired: created.as_ref().and_then(|m| m.repaired.clone()),
             made_by: created.map(|m| (m.tool, m.body)),
             name_draft: None,
+            twist_input_error: None,
         });
     }
 
@@ -451,7 +454,7 @@ impl DesignWorkbench {
         }
         self.name_row(f, ctx, feature_id, &node.name);
         self.repair_notice(f, ctx);
-        let deps_before = feature.dependencies();
+        let deps_before = ctx.document.feature_tree().dependencies(feature_id);
         let sketch_before = feature.sketch();
         let (changed, formula_edits) = {
             let shown: &WorkbenchRuntimeContext = ctx;
@@ -467,12 +470,36 @@ impl DesignWorkbench {
             }
         }
         if changed {
-            self.apply_part_edit(ctx, feature_id, &deps_before, sketch_before, &feature);
+            let finite_twist = match &feature {
+                DesignFeature::Pipe { twist, .. } => match twist {
+                    kernel_api::PipeTwist::Linear(angle) => angle.is_finite(),
+                    kernel_api::PipeTwist::Through(stations) => stations
+                        .iter()
+                        .all(|(share, angle)| share.is_finite() && angle.is_finite()),
+                },
+                _ => true,
+            };
+            if let Some(task) = self.tab.task.as_mut() {
+                task.twist_input_error = (!finite_twist).then_some(
+                    "Twist shares and angles must be finite. The input was not applied.",
+                );
+            }
+            if finite_twist {
+                self.apply_part_edit(ctx, feature_id, &deps_before, sketch_before, &feature);
+            }
         } else if formulas_set
             && matches!(feature, DesignFeature::Text { .. })
             && let Err(why) = crate::text_feature::sync(ctx.document, feature_id)
         {
             ctx.log_warn(why);
+        }
+        if let Some(reason) = self
+            .tab
+            .task
+            .as_ref()
+            .and_then(|task| task.twist_input_error)
+        {
+            f.note(NoteKind::Error, Some("Invalid twist input"), reason);
         }
 
         // The header's pill says it is rebuilding or previewing; a failure
@@ -557,7 +584,12 @@ impl DesignWorkbench {
         sketch_before: Option<FeatureId>,
         feature: &DesignFeature,
     ) {
-        let deps_after = feature.dependencies();
+        let deps_after = ctx
+            .document
+            .get_feature_meta(feature_id)
+            .and_then(|node| node.body)
+            .map(|body| feature.dependencies_in(ctx.document, body, Some(feature_id)))
+            .unwrap_or_else(|| feature.dependencies());
         let before = ctx
             .document
             .get_feature_data(feature_id)
@@ -576,7 +608,26 @@ impl DesignWorkbench {
             }
             // A new profile is consumed like the first: it hides, and
             // the one it replaced shows again.
-            if sketch_before != feature.sketch() {
+            if let Some(before @ DesignFeature::TwoRail { .. }) = &before {
+                let old = before.sketches();
+                let new = feature.sketches();
+                for removed in old.iter().filter(|id| !new.contains(id)) {
+                    crate::references::swap_consumed_sketch(
+                        ctx.document,
+                        feature_id,
+                        Some(*removed),
+                        None,
+                    );
+                }
+                for added in new.iter().filter(|id| !old.contains(id)) {
+                    crate::references::swap_consumed_sketch(
+                        ctx.document,
+                        feature_id,
+                        None,
+                        Some(*added),
+                    );
+                }
+            } else if sketch_before != feature.sketch() {
                 crate::references::swap_consumed_sketch(
                     ctx.document,
                     feature_id,
@@ -781,6 +832,115 @@ mod tests {
             })
     }
 
+    #[test]
+    fn two_rail_task_edits_each_input_previews_and_cancel_restores_consumed_sketches() {
+        let (mut doc, body, inputs) = crate::test_support::two_rail_inputs();
+        let replacements = [
+            (crate::test_support::rect_sketch(8.0, 4.0), "new_profile"),
+            (
+                crate::test_support::rail_sketch(1.0, 0.0, 20.0),
+                "new_first",
+            ),
+            (
+                crate::test_support::rail_sketch(9.0, 0.0, 20.0),
+                "new_second",
+            ),
+        ]
+        .map(|(sketch, name)| {
+            doc.add_feature_in_body(sketch, name.into(), Some(body))
+                .unwrap()
+        });
+        let feature = DesignFeature::TwoRail {
+            profile: inputs[0],
+            first_rail: inputs[1],
+            second_rail: inputs[2],
+            subtractive: false,
+            refine: false,
+            boolean_tolerance: None,
+        };
+        let id = doc
+            .add_feature_in_body(feature, "sweep".into(), Some(body))
+            .unwrap();
+        for input in inputs {
+            doc.set_feature_visible(input, false);
+        }
+        let original = doc.get_feature_data(id).unwrap().clone();
+        let mut wb = DesignWorkbench::default();
+        let panel = panel();
+        open(&mut wb, &panel, &mut doc, id);
+        core_document::history::assert_cancel_takes_back(&mut doc, |doc| {
+            let mut expected = inputs;
+            for (slot, label) in ["Profile", "First rail", "Second rail"]
+                .into_iter()
+                .enumerate()
+            {
+                doc.clear_feature_dirty(id);
+                let mut ctx = core_document::testing::ctx(doc);
+                ctx.active_document_object = Some(id);
+                let widgets = wb.task_widgets(&mut ctx, id);
+                let choices = bench_api::walk_widgets(&widgets)
+                    .into_iter()
+                    .find_map(|widget| match widget {
+                        Widget::Select(select) if select.label == label => Some(select),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("no {label} choice"));
+                let name = &ctx
+                    .document
+                    .get_feature_meta(replacements[slot])
+                    .unwrap()
+                    .name;
+                let index = choices
+                    .options
+                    .iter()
+                    .position(|option| option == name)
+                    .unwrap();
+                wb.task_event(
+                    &mut ctx,
+                    id,
+                    &PanelEvent::Choice {
+                        id: choices.id.clone(),
+                        index,
+                    },
+                );
+                expected[slot] = replacements[slot];
+                assert_eq!(ctx.document.feature_tree().dependencies(id), expected);
+                assert!(
+                    ctx.document.get_feature_meta(id).unwrap().dirty,
+                    "{label} previews"
+                );
+                assert!(ctx.document.get_feature_meta(inputs[slot]).unwrap().visible);
+                assert!(
+                    !ctx.document
+                        .get_feature_meta(replacements[slot])
+                        .unwrap()
+                        .visible
+                );
+            }
+            let preview = crate::build::body_build_ops(doc, body).unwrap();
+            assert!(matches!(
+                preview.ops[0],
+                kernel_api::SolidOp::SweepTwoRails { .. }
+            ));
+            assert_eq!(
+                frame(&mut wb, &panel, doc, Some(id), CANCEL, vec![]),
+                TaskOutcome::Cancelled
+            );
+        });
+        assert_eq!(doc.get_feature_data(id), Some(&original));
+        assert_eq!(doc.feature_tree().dependencies(id), inputs);
+        assert!(
+            inputs
+                .iter()
+                .all(|input| !doc.get_feature_meta(*input).unwrap().visible)
+        );
+        assert!(
+            replacements
+                .iter()
+                .all(|input| doc.get_feature_meta(*input).unwrap().visible)
+        );
+    }
+
     /// Each kind of control the editors declare edits the feature through
     /// the event its widget tells, as one live edit of the open task.
     #[test]
@@ -849,6 +1009,423 @@ mod tests {
             }
         );
         assert_eq!(doc.get_feature_meta(id).unwrap().name, "Boss");
+    }
+
+    #[test]
+    fn a_pipe_task_enables_edits_and_disables_certification_in_mm() {
+        let Scene {
+            mut doc,
+            first,
+            second,
+            ..
+        } = scene();
+        let body = doc.get_feature_meta(first).unwrap().body;
+        let feature = DesignFeature::from_json(&serde_json::json!({"Pipe": {
+            "profile": first, "spine": second, "subtractive": false
+        }}))
+        .unwrap();
+        let id = doc
+            .add_feature_in_body(feature, "Pipe".into(), body)
+            .unwrap();
+        let mut wb = DesignWorkbench::default();
+        let panel = panel();
+        open(&mut wb, &panel, &mut doc, id);
+        let mut ctx = core_document::testing::ctx(&mut doc);
+        ctx.active_document_object = Some(id);
+        let widgets = wb.task_widgets(&mut ctx, id);
+        assert!(widget_id(&widgets, "Maximum error").is_none());
+        let enable = widget_id(&widgets, "Certify sweep").unwrap();
+        wb.task_event(
+            &mut ctx,
+            id,
+            &PanelEvent::Toggle {
+                id: enable,
+                on: true,
+            },
+        );
+        assert_eq!(
+            ctx.document.get_feature_data(id).unwrap()["Pipe"]["certification"],
+            0.001
+        );
+        let widgets = wb.task_widgets(&mut ctx, id);
+        let quantity = bench_api::walk_widgets(&widgets)
+            .into_iter()
+            .find_map(|widget| match widget {
+                Widget::Quantity(q) if q.label == "Maximum error" => Some(q),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(quantity.dim, bench_api::Dim::Length);
+        assert_eq!(quantity.unit.as_deref(), Some("mm"));
+        let value = 0.000_000_000_123_456_789;
+        wb.task_event(
+            &mut ctx,
+            id,
+            &PanelEvent::Number {
+                id: quantity.id.clone(),
+                value,
+            },
+        );
+        assert_eq!(
+            ctx.document.get_feature_data(id).unwrap()["Pipe"]["certification"],
+            value
+        );
+        let stored = ctx.document.get_feature_data(id).unwrap().clone();
+        ctx.document.clear_feature_dirty(id);
+        let stamp = ctx.document.derived_mut().start_pipe_build(body.unwrap());
+        let achieved = 1.234_567_890_123_456e-120;
+        ctx.document
+            .derived_mut()
+            .store_pipe_errors(stamp, &[id], &[(0, achieved)]);
+        let widgets = wb.task_widgets(&mut ctx, id);
+        let reading = bench_api::walk_widgets(&widgets)
+            .into_iter()
+            .find_map(|widget| match widget {
+                Widget::Caption(c) => c
+                    .text
+                    .strip_prefix("Achieved bound: ")
+                    .and_then(|text| text.strip_suffix(" mm")),
+                _ => None,
+            })
+            .expect("the task shows the computed bound in mm");
+        assert_eq!(reading.parse::<f64>().unwrap(), achieved);
+        assert_eq!(ctx.document.get_feature_data(id).unwrap(), &stored);
+        let widgets = wb.task_widgets(&mut ctx, id);
+        let disable = widget_id(&widgets, "Certify sweep").unwrap();
+        wb.task_event(
+            &mut ctx,
+            id,
+            &PanelEvent::Toggle {
+                id: disable,
+                on: false,
+            },
+        );
+        assert!(ctx.document.get_feature_data(id).unwrap()["Pipe"]["certification"].is_null());
+        let widgets = wb.task_widgets(&mut ctx, id);
+        assert!(widget_id(&widgets, "Maximum error").is_none());
+        assert!(
+            !bench_api::walk_widgets(&widgets).into_iter().any(|widget| {
+                matches!(widget, Widget::Caption(c) if c.text.starts_with("Achieved bound: "))
+            })
+        );
+    }
+
+    #[test]
+    fn pipe_twist_task_edits_stations_preserves_errors_and_cancel_restores_settings() {
+        use kernel_api::PipeTwist;
+
+        fn send(
+            wb: &mut DesignWorkbench,
+            ctx: &mut WorkbenchRuntimeContext,
+            id: FeatureId,
+            label: &str,
+            event: impl FnOnce(String) -> PanelEvent,
+        ) {
+            let widgets = wb.task_widgets(ctx, id);
+            let field = widget_id(&widgets, label).unwrap_or_else(|| panic!("no {label}"));
+            wb.task_event(ctx, id, &event(field));
+        }
+
+        for certification in [None, Some(0.000_02)] {
+            let Scene {
+                mut doc,
+                first,
+                second,
+                ..
+            } = scene();
+            let body = doc.get_feature_meta(first).unwrap().body;
+            let feature = DesignFeature::from_json(&serde_json::json!({"Pipe": {
+                "profile": first, "spine": second, "subtractive": false,
+                "certification": certification
+            }}))
+            .unwrap();
+            let id = doc
+                .add_feature_in_body(feature, "Pipe".into(), body)
+                .unwrap();
+            let original = doc.get_feature_data(id).unwrap().clone();
+            let current =
+                |doc: &Document| match DesignFeature::from_json(doc.get_feature_data(id).unwrap())
+                    .unwrap()
+                {
+                    DesignFeature::Pipe {
+                        twist,
+                        certification,
+                        ..
+                    } => (twist, certification),
+                    _ => panic!("a pipe"),
+                };
+            let mut wb = DesignWorkbench::default();
+            let panel = panel();
+            open(&mut wb, &panel, &mut doc, id);
+            core_document::history::assert_cancel_takes_back(&mut doc, |doc| {
+                let mut ctx = core_document::testing::ctx(doc);
+                ctx.active_document_object = Some(id);
+                ctx.document.clear_feature_dirty(id);
+                let tolerance = certification.or(Some(0.001));
+                send(&mut wb, &mut ctx, id, "End twist", |id| {
+                    PanelEvent::Number { id, value: -720.0 }
+                });
+                assert_eq!(
+                    current(ctx.document),
+                    (PipeTwist::Linear(-720.0), tolerance)
+                );
+                assert!(ctx.document.get_feature_meta(id).unwrap().dirty);
+                send(&mut wb, &mut ctx, id, "Twist", |id| PanelEvent::Choice {
+                    id,
+                    index: 1,
+                });
+                send(&mut wb, &mut ctx, id, "Add twist station", |id| {
+                    PanelEvent::Button { id }
+                });
+                assert_eq!(
+                    current(ctx.document),
+                    (
+                        PipeTwist::Through(vec![(0.5, -360.0), (1.0, -720.0)]),
+                        tolerance
+                    )
+                );
+                for (label, value) in [("Twist share 1", 0.25), ("Twist angle 1", -450.0)] {
+                    send(&mut wb, &mut ctx, id, label, |id| PanelEvent::Number {
+                        id,
+                        value,
+                    });
+                }
+                send(&mut wb, &mut ctx, id, "Add twist station", |id| {
+                    PanelEvent::Button { id }
+                });
+                assert_eq!(
+                    current(ctx.document).0,
+                    PipeTwist::Through(vec![(0.25, -450.0), (0.625, -585.0), (1.0, -720.0)])
+                );
+                send(&mut wb, &mut ctx, id, "Remove twist station 2", |id| {
+                    PanelEvent::Button { id }
+                });
+                let stations = PipeTwist::Through(vec![(0.25, -450.0), (1.0, -720.0)]);
+                assert_eq!(current(ctx.document), (stations.clone(), tolerance));
+                for (label, value) in [
+                    ("Twist share 1", f64::NAN),
+                    ("Twist angle 2", f64::INFINITY),
+                ] {
+                    send(&mut wb, &mut ctx, id, label, |id| PanelEvent::Number {
+                        id,
+                        value,
+                    });
+                    assert_eq!(current(ctx.document), (stations.clone(), tolerance));
+                    let widgets = wb.task_widgets(&mut ctx, id);
+                    assert!(bench_api::walk_widgets(&widgets).into_iter().any(|widget| {
+                        matches!(widget, Widget::Note { kind: NoteKind::Error, title: Some(title), .. } if title == "Invalid twist input")
+                    }));
+                }
+                for (label, value, expected, invalid) in [
+                    (
+                        "Twist share 1",
+                        1.25,
+                        vec![(1.25, -450.0), (1.0, -720.0)],
+                        true,
+                    ),
+                    (
+                        "Twist share 1",
+                        0.25,
+                        vec![(0.25, -450.0), (1.0, -720.0)],
+                        false,
+                    ),
+                    (
+                        "Twist share 2",
+                        0.9,
+                        vec![(0.25, -450.0), (0.9, -720.0)],
+                        true,
+                    ),
+                ] {
+                    send(&mut wb, &mut ctx, id, label, |id| PanelEvent::Number {
+                        id,
+                        value,
+                    });
+                    let expected = PipeTwist::Through(expected);
+                    assert_eq!(current(ctx.document), (expected, tolerance));
+                    let widgets = wb.task_widgets(&mut ctx, id);
+                    assert_eq!(
+                        bench_api::walk_widgets(&widgets).into_iter().any(|widget| {
+                            matches!(widget, Widget::Note { kind: NoteKind::Error, title: Some(title), .. } if title == "Invalid twist")
+                        }),
+                        invalid
+                    );
+                }
+                send(&mut wb, &mut ctx, id, "Twist", |id| PanelEvent::Choice {
+                    id,
+                    index: 0,
+                });
+                assert_eq!(
+                    current(ctx.document),
+                    (PipeTwist::Linear(-720.0), tolerance)
+                );
+                send(&mut wb, &mut ctx, id, "End twist", |id| {
+                    PanelEvent::Number { id, value: 90.0 }
+                });
+                send(&mut wb, &mut ctx, id, "Reset twist", |id| {
+                    PanelEvent::Button { id }
+                });
+                assert_eq!(current(ctx.document), (PipeTwist::default(), tolerance));
+                send(&mut wb, &mut ctx, id, "Certify sweep", |id| {
+                    PanelEvent::Toggle { id, on: false }
+                });
+                assert_eq!(current(ctx.document), (PipeTwist::default(), None));
+                send(&mut wb, &mut ctx, id, "Twist", |id| PanelEvent::Choice {
+                    id,
+                    index: 1,
+                });
+                assert_eq!(
+                    current(ctx.document),
+                    (PipeTwist::Through(vec![(1.0, 0.0)]), Some(0.001)),
+                    "explicit stations require certification even with zero angles"
+                );
+                send(&mut wb, &mut ctx, id, "Twist angle 1", |id| {
+                    PanelEvent::Number { id, value: 1080.0 }
+                });
+                drop(ctx);
+                assert_eq!(
+                    frame(&mut wb, &panel, doc, Some(id), CANCEL, vec![]),
+                    TaskOutcome::Cancelled
+                );
+            });
+            assert_eq!(doc.get_feature_data(id), Some(&original));
+            assert_eq!(current(&doc), (PipeTwist::default(), certification));
+        }
+    }
+
+    #[test]
+    fn pipe_support_tasks_pick_repick_track_history_and_restore_on_cancel() {
+        for (label, kind) in [
+            ("Surface normal", "SurfaceNormal"),
+            ("Face normal", "FaceNormal"),
+        ] {
+            let Scene {
+                mut doc,
+                first,
+                second,
+                pad,
+                other_pad,
+            } = scene();
+            let body = doc.get_feature_meta(first).unwrap().body.unwrap();
+            let foreign = doc.create_body(None);
+            let mut geometry = bare_geometry(None);
+            geometry.mesh = std::sync::Arc::new(kernel_api::TriMesh {
+                face_names: vec![701, 702],
+                face_makers: [pad, other_pad]
+                    .map(|id| kernel_api::naming::name_of_id(id.0.as_bytes()))
+                    .to_vec(),
+                ..Default::default()
+            });
+            doc.derived_mut().set_imported_geometry(body, geometry);
+            let feature = DesignFeature::from_json(&serde_json::json!({"Pipe": {
+                "profile": first, "spine": second, "subtractive": false
+            }}))
+            .unwrap();
+            let id = doc
+                .add_feature_in_body(feature, "Pipe".into(), Some(body))
+                .unwrap();
+            let before = doc.get_feature_data(id).unwrap().clone();
+            let mut wb = DesignWorkbench::default();
+            let panel = panel();
+            open(&mut wb, &panel, &mut doc, id);
+            core_document::history::assert_cancel_takes_back(&mut doc, |doc| {
+                let mut ctx = core_document::testing::ctx(doc);
+                ctx.active_document_object = Some(id);
+                ctx.selected_body_id = Some(body.0);
+                let widgets = wb.task_widgets(&mut ctx, id);
+                let select = bench_api::walk_widgets(&widgets)
+                    .into_iter()
+                    .find_map(|widget| match widget {
+                        Widget::Select(select) if select.label == "Orientation" => Some(select),
+                        _ => None,
+                    })
+                    .unwrap();
+                let index = select
+                    .options
+                    .iter()
+                    .position(|option| option == label)
+                    .unwrap();
+                wb.task_event(
+                    &mut ctx,
+                    id,
+                    &PanelEvent::Choice {
+                        id: select.id.clone(),
+                        index,
+                    },
+                );
+                assert!(ctx.document.get_feature_data(id).unwrap()["Pipe"]["orientation"][kind]["support"].is_null());
+                assert_eq!(
+                    ctx.document.get_feature_data(id).unwrap()["Pipe"]["certification"],
+                    0.001
+                );
+                let widgets = wb.task_widgets(&mut ctx, id);
+                let error = widget_id(&widgets, "Maximum error").unwrap();
+                let requested = 0.000_000_000_123_456_789;
+                wb.task_event(
+                    &mut ctx,
+                    id,
+                    &PanelEvent::Number {
+                        id: error,
+                        value: requested,
+                    },
+                );
+                for (name, maker, point) in [
+                    (701, pad, [1.0, 2.0, 3.0]),
+                    (702, other_pad, [4.0, 5.0, 6.0]),
+                ] {
+                    ctx.selected_face = Some(core_document::FaceRef {
+                        name,
+                        point,
+                        normal: [0.0, 1.0, 0.0],
+                        surface: None,
+                    });
+                    let widgets = wb.task_widgets(&mut ctx, id);
+                    let button = widget_id(&widgets, "Use selected support face").unwrap();
+                    wb.task_event(&mut ctx, id, &PanelEvent::Button { id: button });
+                    let data = ctx.document.get_feature_data(id).unwrap();
+                    assert_eq!(data["Pipe"]["orientation"][kind]["support"]["name"], name);
+                    assert_eq!(
+                        data["Pipe"]["orientation"][kind]["support"]["point"],
+                        serde_json::json!(point)
+                    );
+                    assert_eq!(data["Pipe"]["certification"], requested);
+                    assert_eq!(
+                        ctx.document.feature_tree().dependencies(id),
+                        vec![first, second, maker]
+                    );
+                    assert!(ctx.document.get_feature_meta(id).unwrap().dirty);
+                }
+                let picked = ctx.document.get_feature_data(id).unwrap().clone();
+                ctx.selected_body_id = Some(foreign.0);
+                ctx.selected_face = Some(core_document::FaceRef {
+                    name: 999,
+                    point: [9.0; 3],
+                    normal: [1.0, 0.0, 0.0],
+                    surface: None,
+                });
+                let widgets = wb.task_widgets(&mut ctx, id);
+                let button = widget_id(&widgets, "Use selected support face").unwrap();
+                wb.task_event(&mut ctx, id, &PanelEvent::Button { id: button });
+                assert_eq!(ctx.document.get_feature_data(id), Some(&picked));
+                let widgets = wb.task_widgets(&mut ctx, id);
+                let choice = widget_id(&widgets, "Orientation").unwrap();
+                wb.task_event(
+                    &mut ctx,
+                    id,
+                    &PanelEvent::Choice {
+                        id: choice,
+                        index: 0,
+                    },
+                );
+                assert_eq!(
+                    ctx.document.feature_tree().dependencies(id),
+                    vec![first, second]
+                );
+                drop(ctx);
+                frame(&mut wb, &panel, doc, Some(id), CANCEL, vec![]);
+            });
+            assert_eq!(doc.get_feature_data(id), Some(&before));
+            assert_eq!(doc.feature_tree().dependencies(id), vec![first, second]);
+        }
     }
 
     /// A formula typed into a field goes to the feature and leaves its
@@ -1225,6 +1802,7 @@ mod tests {
                     mode: kernel_api::ProjectMode::Emboss,
                     height: 0.6,
                     wrap: true,
+                    tight_wrap_bounds: true,
                     text: "AB".into(),
                     font: sketch_model::text::DEFAULT_FONT.into(),
                     size: 5.0,

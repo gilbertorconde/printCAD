@@ -350,6 +350,19 @@ fn a_sketch_exports_as_layered_dxf_that_imports_back_to_scale() {
     );
     let data = host.document.get_feature_data(feature(&s)).unwrap();
     let mut sketch = SketchFeature::from_json(data).unwrap();
+    let controls = [[0.0, 25.4], [25.4, 25.4], [25.4, 0.0]].map(|[x, y]| {
+        sketch
+            .sketch
+            .add_geometry(GeometryElement::Point(sketch_model::sketch::Point::new(
+                sketch_model::sketch::Vec2D::new(x, y),
+            )))
+    });
+    let mut quarter = sketch_model::sketch::BSpline::new(controls.to_vec(), false);
+    quarter.degree = 2;
+    quarter.weights = vec![1.0, std::f64::consts::FRAC_1_SQRT_2, 1.0];
+    sketch
+        .sketch
+        .add_geometry(GeometryElement::BSpline(quarter));
     let axis = lines(&sketch.sketch)[0].id;
     sketch.sketch.set_construction(axis, true);
     sketch.sketch.images[0].scale = sketch_model::sketch::ImageScale::Calibrated {
@@ -379,6 +392,7 @@ fn a_sketch_exports_as_layered_dxf_that_imports_back_to_scale() {
         .find(|c| matches!(c.shape, kernel_api::DrawingShape::Circle { .. }))
         .expect("the circle written as a circle");
     assert_eq!(circle.layer, "ELEMENTS");
+    assert!(!circle.hidden);
     assert!(
         matches!(circle.shape, kernel_api::DrawingShape::Circle { radius, .. } if (radius - 1.0).abs() < 1e-12)
     );
@@ -413,6 +427,21 @@ fn a_sketch_exports_as_layered_dxf_that_imports_back_to_scale() {
         json!({"path": path.display().to_string()}),
     );
     let read = host.sketch(back.as_str().unwrap());
+    let quarter = read
+        .geometry
+        .iter()
+        .find_map(|g| match g {
+            GeometryElement::BSpline(b) => Some(b),
+            _ => None,
+        })
+        .expect("editable rational quarter circle");
+    assert!(!read.is_construction(quarter.id));
+    let mid = quarter.points(&read, 2).unwrap()[1];
+    let expected = 25.4 * std::f64::consts::FRAC_1_SQRT_2;
+    assert!(
+        (mid.x - expected).abs() < 1e-9 && (mid.y - expected).abs() < 1e-9,
+        "{mid:?}"
+    );
     let radii: Vec<f64> = read
         .geometry
         .iter()

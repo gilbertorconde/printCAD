@@ -14,6 +14,7 @@ mod patterns;
 mod ribs;
 mod sweeps;
 mod threads;
+mod two_rail;
 #[cfg(test)]
 use crate::feature::{DrillPoint, HoleCut, ThreadSpec};
 use bodies::plan_body;
@@ -416,6 +417,24 @@ fn plan_feature(
                 additive_boolean,
                 shape_boolean,
             )?;
+        }
+        DesignFeature::TwoRail {
+            profile,
+            first_rail,
+            second_rail,
+            subtractive,
+            ..
+        } => {
+            plan.ops.push(
+                two_rail::sweep(
+                    document,
+                    *profile,
+                    *first_rail,
+                    *second_rail,
+                    shape_boolean(*subtractive),
+                )
+                .map_err(&fail)?,
+            );
         }
         DesignFeature::Primitive {
             keep_inside: _,

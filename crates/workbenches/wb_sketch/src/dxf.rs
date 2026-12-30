@@ -1,6 +1,6 @@
 //! A 2D drawing brought into a sketch: lines, arcs, circles and ellipses
-//! as the sketch's own, a spline as lines through points on it, visible
-//! curves as geometry and hidden ones as construction.
+//! and control splines as editable geometry, fit points joined by lines,
+//! visible curves as geometry and hidden ones as construction.
 //!
 //! Ends that meet share one point, within [`crate::imported::MERGE_MM`], across curves as
 //! much as within one: that shared topology is what makes a drawn outline
@@ -10,7 +10,9 @@ use kernel_api::{Drawing2d, DrawingShape};
 use uuid::Uuid;
 
 use crate::imported::{Added, Points};
-use crate::sketch::{Arc, Circle, ConstraintKind, Ellipse, GeometryElement, Line, Sketch, Vec2D};
+use crate::sketch::{
+    Arc, BSpline, Circle, ConstraintKind, Ellipse, GeometryElement, Line, Point, Sketch, Vec2D,
+};
 
 /// Add `drawing`'s curves to `sketch`, scaled by `scale` (millimetres per
 /// drawing unit). Segments and arcs too short to have two ends are left
@@ -41,6 +43,34 @@ pub(crate) fn add_drawing(sketch: &mut Sketch, drawing: &Drawing2d, scale: f64) 
                     }
                 }
             }
+            DrawingShape::BSpline {
+                degree,
+                knots,
+                points: control,
+                weights,
+                ..
+            } => {
+                let mut ids = Vec::with_capacity(control.len());
+                for (i, &p) in control.iter().enumerate() {
+                    let q = at(p);
+                    let endpoint = (i == 0 && knots.first() == knots.get(*degree))
+                        || (i + 1 == control.len() && knots.get(control.len()) == knots.last());
+                    ids.push(if endpoint {
+                        points.at(sketch, q)
+                    } else {
+                        sketch.add_geometry(GeometryElement::Point(Point::new(Vec2D::new(
+                            q[0], q[1],
+                        ))))
+                    });
+                }
+                made.push(sketch.add_geometry(GeometryElement::BSpline(BSpline {
+                    degree: *degree as u32,
+                    knots: knots.clone(),
+                    weights: weights.clone().unwrap_or_default(),
+                    ..BSpline::new(ids, false)
+                })));
+                added.splines += 1;
+            }
             DrawingShape::Spline {
                 points: along,
                 closed,
@@ -57,7 +87,7 @@ pub(crate) fn add_drawing(sketch: &mut Sketch, drawing: &Drawing2d, scale: f64) 
                         added.lines += 1;
                     }
                 }
-                added.splines += 1;
+                added.fit_splines += 1;
             }
             DrawingShape::Arc {
                 centre,
@@ -371,8 +401,7 @@ mod tests {
         assert_eq!(points_of(&sketch), 1, "the centre alone");
     }
 
-    /// Circles, arcs and ellipses come in as the sketch's own; a spline as
-    /// the lines through its points.
+    /// Curves with only fit points bring in the lines through them.
     #[test]
     fn circles_arcs_ellipses_and_splines_come_in() {
         let mut sketch = Sketch::new("s");
@@ -414,7 +443,7 @@ mod tests {
                 added.circles,
                 added.arcs,
                 added.ellipses,
-                added.splines,
+                added.fit_splines,
                 added.lines
             ),
             (1, 1, 1, 1, 2)

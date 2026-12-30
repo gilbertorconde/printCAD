@@ -36,6 +36,58 @@ fn measured(blob: &[u8]) -> PhysicalProperties {
     OgeomKernel::new().physical_properties(blob).unwrap()
 }
 
+#[test]
+fn two_rail_inputs_replay_and_reopen_with_their_order_and_shape() {
+    let mut original = Document::new("transition");
+    let body = original.create_body(None);
+    original.take_pending_ops();
+    let mut host = benches(original.clone());
+    let script = r#"
+        local p = pc.sketch.new{body = "BODY", plane = "XY"}
+        pc.sketch.rect{sketch = p, x = 0, y = 0, width = 4, height = 2}
+        local function line(x, finish)
+            local s = pc.sketch.new{body = "BODY", plane = "XZ"}
+            pc.sketch.line{sketch = s, x1 = x, y1 = 0, x2 = finish, y2 = 12}
+            return s
+        end
+        local a, b = line(0, 0), line(4, 8)
+        pc.design.two_rail{sketch = p, first_rail = a, second_rail = b}
+    "#;
+    let out = ScriptEngine::new().run_script(
+        &script.replace("BODY", &body.0.to_string()),
+        "rails.lua",
+        &mut host,
+    );
+    assert_eq!(out.error, None);
+    for op in host.document.take_pending_ops() {
+        original.apply_remote_op(&op);
+    }
+    let bytes = host
+        .document
+        .save_to_bytes(core_document::Compression::Zstd)
+        .unwrap();
+    let reopened = Document::load_from_bytes(bytes).unwrap();
+    for doc in [&original, &reopened] {
+        let ops = wb_design::body_build_ops(doc, body).unwrap().ops;
+        let kernel_api::SolidOp::SweepTwoRails {
+            first_rail,
+            second_rail,
+            ..
+        } = &ops[0]
+        else {
+            panic!("{ops:?}")
+        };
+        for (rail, x) in [(first_rail, 0.), (second_rail, 4.)] {
+            let kernel_api::ProfileSegment::Line { start, .. } = rail.wires[0].segments[0] else {
+                panic!("{rail:?}")
+            };
+            assert_eq!(start, [x, 0.]);
+        }
+        let result = try_chain(&ops).unwrap();
+        assert!((measured(&result.brep_blob).volume_mm3.unwrap() - 224.).abs() < 1e-4);
+    }
+}
+
 const BORED_PAD: &str = r#"
     local b = "BODY"
     local s = pc.sketch.new{body = b, plane = "XY"}

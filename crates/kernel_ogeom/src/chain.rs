@@ -21,8 +21,8 @@ use crate::{progress, tess};
 struct ToolSnapshot {
     op: SolidOp,
     subtractive: bool,
-    /// The tool itself, for an op a pattern cannot re-run elsewhere: one
-    /// that sweeps a face of the solid it was built on.
+    /// The tool itself, for an op a pattern cannot re-run elsewhere:
+    /// one that reads a face of its base or carries a handed twist.
     solid: Option<Shape>,
 }
 
@@ -62,6 +62,8 @@ struct Saved {
     projected: Vec<(ChainProjection, Projected)>,
     /// The warnings of the ops before `at`.
     warned: Vec<OpWarning>,
+    /// The achieved bounds of certified pipe ops before `at`.
+    pipe_errors: Vec<(usize, f64)>,
     /// The solid before the first op of the feature `at` belongs to, and
     /// what that feature's ops so far would say if it changed nothing.
     feature: FeatureStart,
@@ -224,19 +226,39 @@ fn hash_json(json: serde_json::Result<Vec<u8>>, hasher: &mut impl std::hash::Has
 }
 
 /// Each op's key: the op and its tag.
-fn op_keys(ops_list: &[SolidOp], tags: &[TopoName]) -> Vec<u64> {
+fn op_keys(
+    ops_list: &[SolidOp],
+    tags: &[TopoName],
+    withheld: &[bool],
+    patterned: &[bool],
+) -> Vec<u64> {
     use std::hash::{Hash, Hasher};
-    let withheld = withheld_originals(ops_list);
     ops_list
         .iter()
         .zip(tags)
-        .zip(withheld)
-        .map(|((op, tag), withheld)| {
+        .enumerate()
+        .map(|(index, (op, tag))| {
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
             hash_json(serde_json::to_vec(op), &mut hasher);
+            // Nonfinite requests must not share JSON null's cache key
+            // with an ordinary pipe.
+            match op.inner() {
+                SolidOp::Pipe { certification, .. }
+                | SolidOp::PipeThrough { certification, .. } => {
+                    certification.map(f64::to_bits).hash(&mut hasher);
+                }
+                _ => {}
+            }
             tag.hash(&mut hasher);
             // An op a later pattern leaves out builds another solid.
-            withheld.hash(&mut hasher);
+            withheld[index].hash(&mut hasher);
+            // A pattern needs the removed groove in the cached tool list.
+            if matches!(
+                op.inner(),
+                SolidOp::Thread { .. } | SolidOp::BoreThread { .. }
+            ) {
+                patterned[index].hash(&mut hasher);
+            }
             hasher.finish()
         })
         .collect()
@@ -577,6 +599,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
         .map(|p| (Err(unanswered(p.after_op)), None))
         .collect();
     let mut warnings: Vec<OpWarning> = Vec::new();
+    let mut pipe_errors: Vec<(usize, f64)> = Vec::new();
     let mut feature = FeatureStart::default();
     // Two ops of one feature carry the same tag, and stand together.
     let one_feature = |a: usize, b: usize| match (tags.get(a), tags.get(b)) {
@@ -598,7 +621,9 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
     // said; unknown after an import or an op that said nothing.
     let mut touched: Option<Vec<Shape>> = None;
     let mut edit: Option<(usize, u64)> = None;
-    let keys = cache.as_ref().map(|_| op_keys(ops_list, &op_tags));
+    let keys = cache
+        .as_ref()
+        .map(|_| op_keys(ops_list, &op_tags, &withheld, &patterned));
     let prefix = keys.as_deref().map(prefix_keys);
     if let (Some(cache), Some(prefix), Some(keys)) = (cache.as_deref_mut(), prefix.as_ref(), keys) {
         if let Some(saved) = cache.resume_point(prefix, preview.as_ref(), probes, projections) {
@@ -609,6 +634,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
             tools = saved.tools.clone();
             touched = saved.touched.clone();
             warnings = saved.warned.clone();
+            pipe_errors = saved.pipe_errors.clone();
             feature = saved.feature.clone();
             for (probe, answer) in probes.iter().zip(answers.iter_mut()) {
                 if let Some((_, known)) = saved.answered.iter().find(|(q, _)| q == probe) {
@@ -679,6 +705,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 answered: answered_before(probes, &answers, index),
                 projected: answered_before(projections, &projected, index),
                 warned: warnings.clone(),
+                pipe_errors: pipe_errors.clone(),
                 feature: feature.clone(),
             });
         }
@@ -802,6 +829,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
             }
         }
         let mut tool_snapshot: Option<ToolSnapshot> = None;
+        let mut pipe_error = None;
         preview_dresses_up |= previewing(index)
             && matches!(
                 solid_op,
@@ -829,6 +857,29 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                     &naming::Swept::of(profile),
                     &built,
                     naming::Walls::One,
+                ));
+                tool_snapshot = ToolSnapshot::of(solid_op, *op, None);
+                keep(&tool, *op);
+
+                combine(&mut model, base.as_ref(), tool, *op, withheld[index]).map_err(&err)?
+            }
+            SolidOp::SweepTwoRails {
+                profile,
+                first_rail,
+                second_rail,
+                op,
+            } => {
+                let building = naming::ToolBuild::start();
+                let tool =
+                    ops::loft_pipe::two_rail_tool(&mut model, profile, first_rail, second_rail)
+                        .map_err(&err)?;
+                tool_names = Some(naming::tool_names(
+                    &model,
+                    &tool,
+                    tag,
+                    &naming::Swept::of(profile),
+                    &building.take(),
+                    naming::Walls::Along,
                 ));
                 tool_snapshot = ToolSnapshot::of(solid_op, *op, None);
                 keep(&tool, *op);
@@ -1016,12 +1067,24 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 frame,
                 corner,
                 sections,
+                twist,
+                certification,
                 op,
             } => {
                 let building = naming::ToolBuild::start();
-                let tool =
-                    ops::loft_pipe::pipe_tool(&mut model, profile, spine, frame, *corner, sections)
-                        .map_err(&err)?;
+                let (tool, error) = ops::loft_pipe::pipe_tool(
+                    &mut model,
+                    base.as_ref(),
+                    profile,
+                    spine,
+                    frame,
+                    *corner,
+                    sections,
+                    twist,
+                    *certification,
+                )
+                .map_err(&err)?;
+                pipe_error = error;
                 let built = building.take();
                 // Its walls are named after the profile's segments they
                 // were swept from, as the kernel's record says.
@@ -1033,7 +1096,16 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                     &built,
                     naming::Walls::Along,
                 ));
-                tool_snapshot = ToolSnapshot::of(solid_op, *op, None);
+                // Moving the built tool preserves its signed twist under
+                // reflections without rebuilding the selected frame.
+                let solid = (!twist.is_zero()
+                    || matches!(
+                        frame,
+                        kernel_api::PipeFrame::SurfaceNormal { .. }
+                            | kernel_api::PipeFrame::FaceNormal { .. }
+                    ))
+                .then(|| tool.clone());
+                tool_snapshot = ToolSnapshot::of(solid_op, *op, solid);
                 keep(&tool, *op);
 
                 combine(&mut model, base.as_ref(), tool, *op, withheld[index]).map_err(&err)?
@@ -1041,22 +1113,29 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
             SolidOp::PipeThrough {
                 profile,
                 path,
+                placed_edge_start,
                 frame,
                 corner,
                 sections,
+                twist,
+                certification,
                 op,
             } => {
                 let building = naming::ToolBuild::start();
-                let tool = ops::loft_pipe::pipe_through_tool(
+                let (tool, error) = ops::loft_pipe::pipe_through_tool(
                     &mut model,
                     base.as_ref(),
                     profile,
                     path,
+                    *placed_edge_start,
                     frame,
                     *corner,
                     sections,
+                    twist,
+                    *certification,
                 )
                 .map_err(&err)?;
+                pipe_error = error;
                 let built = building.take();
                 // A sketch's walls are named after its segments, as a
                 // pipe's are; a face's after the faces round it.
@@ -1228,7 +1307,14 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 let solid =
                     base.ok_or_else(|| err("projecting a sketch needs an existing solid".into()))?;
                 let made = ops::project::apply(
-                    &mut model, &solid, profile, faces, *mode, *height, false, tag,
+                    &mut model,
+                    &solid,
+                    profile,
+                    faces,
+                    *mode,
+                    *height,
+                    ops::project::Mapping::Straight,
+                    tag,
                 )
                 .map_err(&err)?;
                 tool_names = made.slabs;
@@ -1239,11 +1325,21 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 faces,
                 mode,
                 height,
+                tight_wrap_bounds,
             } => {
                 let solid =
                     base.ok_or_else(|| err("wrapping a sketch needs an existing solid".into()))?;
                 let made = ops::project::apply(
-                    &mut model, &solid, profile, faces, *mode, *height, true, tag,
+                    &mut model,
+                    &solid,
+                    profile,
+                    faces,
+                    *mode,
+                    *height,
+                    ops::project::Mapping::Wrap {
+                        tight_wrap_bounds: *tight_wrap_bounds,
+                    },
+                    tag,
                 )
                 .map_err(&err)?;
                 tool_names = made.slabs;
@@ -1270,14 +1366,50 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 ops::dressup::nearest_of(&mut model, &shape, ogeom::topo::ShapeType::Solid, near)
                     .map_err(|_| err("the shape holds no solid to keep a piece of".into()))?
             }
-            SolidOp::Thread { face, form } => {
+            SolidOp::Thread { .. } | SolidOp::BoreThread { .. } => {
                 let solid = base.ok_or_else(|| err("a thread needs an existing solid".into()))?;
-                let threaded =
-                    ops::thread::threaded(&mut model, &solid, face, form).map_err(&err)?;
+                // A skipped original leaves no wall. Drill on a separate shape
+                // to capture the groove without cutting the original position.
+                let mut drilled = solid.clone();
+                let threaded = match solid_op {
+                    SolidOp::Thread { face, form } => {
+                        ops::thread::threaded(&mut model, &solid, face, form)
+                    }
+                    SolidOp::BoreThread {
+                        mouths,
+                        into,
+                        radius,
+                        slope,
+                        drill_ops,
+                        form,
+                    } => {
+                        if withheld[index] {
+                            let first = index.checked_sub(*drill_ops).ok_or_else(|| {
+                                err("the thread is missing its drill cuts".into())
+                            })?;
+                            for drill in &ops_list[first..index] {
+                                let tool = pattern::build_tool_op(
+                                    &mut model,
+                                    Some(&drilled),
+                                    drill.inner(),
+                                )
+                                .map_err(&err)?;
+                                drilled =
+                                    ops::combine_solids(&mut model, &drilled, &tool, BoolKind::Cut)
+                                        .map_err(&err)?;
+                            }
+                        }
+                        ops::thread::bores(
+                            &mut model, &drilled, mouths, *into, *radius, *slope, form,
+                        )
+                    }
+                    _ => unreachable!(),
+                }
+                .map_err(&err)?;
                 // The kernel cuts the thread whole; a pattern repeats the
                 // material it took away.
                 if patterned[index] || previewing(index) {
-                    let groove = ogeom::boolean::cut(&mut model, &solid, &threaded, ops::tol())
+                    let groove = ogeom::boolean::cut(&mut model, &drilled, &threaded, ops::tol())
                         .map_err(|e| err(format!("taking the thread's groove failed: {e}")))?
                         .shape;
                     tool_snapshot =
@@ -1454,6 +1586,9 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
             }
             SolidOp::WithTolerance { .. } => unreachable!("read out of its wrapper above"),
         };
+        if let Some(error) = pipe_error {
+            pipe_errors.push((index, error));
+        }
 
         warnings.extend(
             crate::probe::take_found_by_position()
@@ -1534,6 +1669,11 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                     .warnings
                     .extend(warnings.iter().filter(|w| w.op_index == index).cloned());
                 result.warnings.sort_by_key(|w| w.op_index);
+                // Bounds through the edited op belong to this build,
+                // even when its geometry matches an earlier request.
+                result.pipe_errors.retain(|&(op, _)| op > index);
+                result.pipe_errors.extend_from_slice(&pipe_errors);
+                result.pipe_errors.sort_by_key(|&(op, _)| op);
                 if let Some(cache) = cache.as_deref_mut() {
                     cache.reused = true;
                 }
@@ -1658,6 +1798,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
         warnings,
         probe_warnings: noted(&answers),
         projection_warnings: noted(&projected),
+        pipe_errors,
         size_limit,
         size_limit_to_come,
     };
@@ -1695,6 +1836,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
             answered,
             projected,
             warned: result.warnings.clone(),
+            pipe_errors: result.pipe_errors.clone(),
             feature,
         });
     }

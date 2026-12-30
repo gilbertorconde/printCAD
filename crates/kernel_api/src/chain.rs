@@ -82,6 +82,10 @@ pub struct SolidBuildResult {
     /// The same for the projections, by their order in `projections`.
     #[serde(default)]
     pub projection_warnings: Vec<OpWarning>,
+    /// Successful certified pipe ops and their achieved error bounds in
+    /// millimetres, in op order. Ordinary pipes have no entry.
+    #[serde(default)]
+    pub pipe_errors: Vec<(usize, f64)>,
     /// The largest size the previewed fillet or chamfer builds at, when the
     /// build previewed one: what a drag of its size stops at.
     #[serde(default)]

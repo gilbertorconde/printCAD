@@ -118,7 +118,7 @@ pub trait KernelQueries: Send + Sync {
     }
 
     /// A drawing as an R2000 DXF, each curve and text as itself on its
-    /// layer (a layer draws dashed when its curves are hidden), its unit
+    /// layer (hidden curves draw dashed independently), its unit
     /// declared from `unit_mm` (1 millimetres, 25.4 inches, none
     /// unitless).
     fn write_dxf_drawing(&self, _drawing: &Drawing2d) -> KernelResult<String> {

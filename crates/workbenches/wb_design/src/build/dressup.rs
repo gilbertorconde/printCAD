@@ -327,6 +327,7 @@ pub(super) fn plan_dressup(
             mode,
             height,
             wrap,
+            tight_wrap_bounds,
         }
         | DesignFeature::Text {
             sketch,
@@ -334,6 +335,7 @@ pub(super) fn plan_dressup(
             mode,
             height,
             wrap,
+            tight_wrap_bounds,
             ..
         } => {
             if faces.is_empty() {
@@ -380,6 +382,7 @@ pub(super) fn plan_dressup(
                     faces,
                     mode,
                     height,
+                    tight_wrap_bounds: *tight_wrap_bounds,
                 }
             } else {
                 SolidOp::Project {

@@ -2,9 +2,9 @@
 //! turned about, the sections lofted through, the path swept along and
 //! how the profile turns on it.
 
-use bench_api::{NoteKind, Select};
+use bench_api::{Dim, NoteKind, Quantity, Select};
 use core_document::{BodyId, FeatureId, WorkbenchRuntimeContext};
-use kernel_api::LoftEnd;
+use kernel_api::{LoftEnd, PipeTwist};
 
 use crate::feature::{
     DesignFeature, EdgePick, FacePick, HelixMode, PipeCorner, PipeOrientation, RevolveAxis,
@@ -32,6 +32,33 @@ pub(super) fn sweep_editor(
 ) -> bool {
     let mut changed = false;
     match feature {
+        DesignFeature::TwoRail {
+            profile,
+            first_rail,
+            second_rail,
+            subtractive,
+            ..
+        } => {
+            for (label, input) in [
+                ("Profile:", profile),
+                ("First rail:", first_rail),
+                ("Second rail:", second_rail),
+            ] {
+                if let Some(new) = sketch_combo(f, ctx, body, feature_id, Some(*input), label) {
+                    *input = new;
+                    changed = true;
+                }
+            }
+            if !first_feature || *subtractive {
+                changed |= f.check(
+                    subtractive,
+                    "Subtractive",
+                    "Cut the sweep out of the existing solid",
+                );
+            }
+            f.note(NoteKind::Info, None,
+                "Use one complete closed profile and one open segment per rail. Rails keep their drawn start and order, start in the profile plane and advance together at matching heights.");
+        }
         DesignFeature::Revolution {
             refine: _,
             boolean_tolerance: _,
@@ -256,11 +283,14 @@ pub(super) fn sweep_editor(
             profile,
             spine,
             orientation,
+            twist,
             corner,
+            certification,
             sections,
             subtractive,
             profile_face,
             path_edges,
+            placed_edge_start: _,
             path_borrowed,
             path_curves,
         } => {
@@ -272,10 +302,58 @@ pub(super) fn sweep_editor(
                 (*profile, profile_face),
                 (path_edges, path_borrowed, path_curves),
             );
-            changed |= pipe_orientation_editor(f, ctx, fx, (body, feature_id), *spine, orientation);
+            let orientation_changed =
+                pipe_orientation_editor(f, ctx, fx, (body, feature_id), *spine, orientation);
+            let twist_changed = pipe_twist_editor(f, twist);
+            if ((orientation_changed && orientation.requires_certification())
+                || (twist_changed && !twist.is_zero()))
+                && certification.is_none()
+            {
+                *certification = Some(0.001);
+            }
+            changed |= orientation_changed || twist_changed;
             changed |= pick(f, "Corners", &PipeCorner::ALL, corner, |candidate| {
                 candidate.label()
             });
+            let mut certified = certification.is_some();
+            if f.check(
+                &mut certified,
+                "Certify sweep",
+                "Require a geometric error bound; unsupported requests fail instead of using an ordinary sweep",
+            ) {
+                *certification = certified.then_some(0.001);
+                changed = true;
+            }
+            if let Some(requested) = certification {
+                if let Some(value) = f.quantity(Quantity {
+                    label: "Maximum error".into(),
+                    value: *requested,
+                    dim: Dim::Length,
+                    unit: Some("mm".into()),
+                    decimals: 9,
+                    speed: Some(0.0001),
+                    drag_min: Some(f64::MIN_POSITIVE),
+                    ..Default::default()
+                }) {
+                    *requested = value;
+                    changed = true;
+                }
+                if !changed
+                    && ctx
+                        .document
+                        .get_feature_meta(feature_id)
+                        .is_some_and(|node| !node.dirty)
+                    && ctx.document.derived().error(feature_id).is_none()
+                    && let Some(error) = ctx.document.derived().pipe_error(feature_id)
+                {
+                    mono_value(f, &format!("Achieved bound: {error:e} mm"), true);
+                }
+                f.note(
+                    NoteKind::Info,
+                    None,
+                    "The kernel must certify this maximum error in mm. Unsupported or invalid requests fail; they do not use an ordinary sweep.",
+                );
+            }
             label_row(f, "Sections along the path (in order)");
             let mut remove = None;
             for (i, section) in sections.iter().enumerate() {
@@ -854,6 +932,133 @@ fn loft_end_number(f: &mut Form, label: &str, value: &mut f64, hint: &str) -> bo
     }
 }
 
+/// Signed, unwrapped offsets from the pipe's selected orientation frame.
+fn pipe_twist_editor(f: &mut Form, twist: &mut PipeTwist) -> bool {
+    let mut changed = false;
+    let selected = match twist {
+        PipeTwist::Linear(_) => 0,
+        PipeTwist::Through(_) => 1,
+    };
+    if let Some(index) = f.select_hinted(
+        "Twist",
+        Select {
+            label: "Twist".into(),
+            options: vec!["Linear".into(), "Variable stations".into()],
+            selected,
+            width: Some(CHOICE_WIDTH),
+            ..Default::default()
+        },
+        "Linear varies from 0° to the end angle. Switching modes keeps the last angle (0° for an empty station list); Reset twist clears it.",
+    ) && index != selected
+    {
+        *twist = match twist {
+            PipeTwist::Linear(angle) => PipeTwist::Through(vec![(1.0, *angle)]),
+            PipeTwist::Through(stations) => match stations.last() {
+                Some((_, angle)) => PipeTwist::Linear(*angle),
+                None => PipeTwist::default(),
+            },
+        };
+        changed = true;
+    }
+    f.note(
+        NoteKind::Info,
+        None,
+        "Positive angles follow the right-hand rule around the direction of travel.",
+    );
+    let validation = twist.validate();
+    match twist {
+        PipeTwist::Linear(angle) => {
+            if let Some(value) = f.quantity_hinted(
+                quantity("End twist", *angle, Kind::Degrees, 1.0),
+                "Turn uniformly per unit length from 0° to this angle relative to the selected frame. 720° is two turns.",
+            ) {
+                *angle = value;
+                changed = true;
+            }
+        }
+        PipeTwist::Through(stations) => {
+            f.note(
+                NoteKind::Info,
+                None,
+                "Share is the fraction of path length; (0, 0°) is implicit. Variable angles use shape-preserving cubic interpolation.",
+            );
+            let mut remove = None;
+            for (i, (share, angle)) in stations.iter_mut().enumerate() {
+                if let Some(value) = f.quantity_hinted(
+                    Quantity {
+                        label: format!("Twist share {}", i + 1),
+                        value: *share,
+                        dim: Dim::Number,
+                        decimals: 6,
+                        speed: Some(0.01),
+                        drag_min: Some(0.000_001),
+                        drag_max: Some(1.0),
+                        ..Default::default()
+                    },
+                    "Shares must increase strictly in (0, 1], with the last exactly 1. Typed values are kept, never sorted or clamped; invalid requests fail.",
+                ) {
+                    *share = value;
+                    changed = true;
+                }
+                if let Some(value) = f.quantity_hinted(
+                    quantity(&format!("Twist angle {}", i + 1), *angle, Kind::Degrees, 1.0),
+                    "Absolute offset from the selected frame, not added to previous angles. Unwrapped degrees: 720° is two turns. Shape-preserving cubic interpolation joins the stations.",
+                ) {
+                    *angle = value;
+                    changed = true;
+                }
+                if small_button(f, &format!("Remove twist station {}", i + 1), "") {
+                    remove = Some(i);
+                }
+            }
+            if let Some(i) = remove {
+                stations.remove(i);
+                changed = true;
+            }
+            let insertion = if stations.is_empty() {
+                Some((0, (1.0, 0.0)))
+            } else if validation.is_ok() {
+                let last = stations.len() - 1;
+                let (share, angle) = stations[last];
+                let (before_share, before_angle) = if last == 0 {
+                    (0.0, 0.0)
+                } else {
+                    stations[last - 1]
+                };
+                let midpoint = before_share.midpoint(share);
+                (midpoint > before_share && midpoint < share)
+                    .then_some((last, (midpoint, before_angle.midpoint(angle))))
+            } else {
+                None
+            };
+            if f.button(
+                "Add twist station",
+                bench_api::ButtonStyle::Small,
+                insertion.is_some(),
+                "Insert halfway through the last interval using the mean of its endpoint angles. An empty list starts at the end station.",
+            ) && let Some((index, station)) = insertion
+            {
+                stations.insert(index, station);
+                changed = true;
+            }
+        }
+    }
+    if let Err(reason) = validation {
+        f.note(NoteKind::Error, Some("Invalid twist"), reason);
+    }
+    if !twist.is_zero()
+        && small_button(
+            f,
+            "Reset twist",
+            "Restore the default linear 0° twist. Certification and its tolerance are kept; turn Certify sweep off for an ordinary sweep.",
+        )
+    {
+        *twist = PipeTwist::default();
+        changed = true;
+    }
+    changed
+}
+
 /// A pipe's orientation: which kind, and the path or direction it takes.
 fn pipe_orientation_editor(
     f: &mut Form,
@@ -866,6 +1071,12 @@ fn pipe_orientation_editor(
     let mut changed = false;
     // A binormal starts square to the path's plane, where it holds.
     let normal = crate::build::sketch_normal(ctx.document, spine).unwrap_or([0.0, 0.0, 1.0]);
+    let support = match orientation {
+        PipeOrientation::SurfaceNormal { support } | PipeOrientation::FaceNormal { support } => {
+            *support
+        }
+        _ => None,
+    };
     let kinds = [
         PipeOrientation::Standard,
         PipeOrientation::Frenet,
@@ -876,13 +1087,16 @@ fn pipe_orientation_editor(
             z: normal[2],
         },
         PipeOrientation::Fixed,
+        PipeOrientation::SurfaceNormal { support },
+        PipeOrientation::FaceNormal { support },
     ];
     let at = kinds
         .iter()
         .position(|k| std::mem::discriminant(orientation) == std::mem::discriminant(k));
     let hint = "Standard keeps the section from twisting; Frenet turns it with the \
                 path's curvature; an auxiliary path turns it to face a second path; \
-                a binormal holds one direction of it fixed; fixed keeps it as drawn";
+                a binormal holds one direction of it fixed; fixed keeps it as drawn; \
+                support normals follow a picked surface or its trimmed face and require certification";
     let picked = f.select_hinted(
         "Orientation",
         Select {
@@ -915,6 +1129,34 @@ fn pipe_orientation_editor(
                 (z, ("Binormal Z:", "binormal_z")),
             ] {
                 changed |= number_drag(f, fx, value, label);
+            }
+        }
+        PipeOrientation::SurfaceNormal { support } | PipeOrientation::FaceNormal { support } => {
+            f.flow("Support face", true, |f| {
+                match support {
+                    Some(face) => mono_value(f, &coords(face.point), true),
+                    None => mono_value(f, "(none)", false),
+                }
+                let picked = ctx
+                    .selected_face_in(body)
+                    .filter(|_| ctx.selected_body_id.is_none_or(|id| id == body.0));
+                if use_button(
+                    f,
+                    "Use selected support face",
+                    picked.is_some(),
+                    "Pick a face of this body's solid before the pipe",
+                ) && let Some(face) = picked
+                {
+                    *support = Some(FacePick::of(face));
+                    changed = true;
+                }
+            });
+            if support.is_none() {
+                f.note(
+                    NoteKind::Info,
+                    None,
+                    "Pick a support face on the solid before this pipe",
+                );
             }
         }
         PipeOrientation::Standard | PipeOrientation::Frenet | PipeOrientation::Fixed => {}

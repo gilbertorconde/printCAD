@@ -923,6 +923,7 @@ pub fn feature_editor(
         | DesignFeature::Groove { .. }
         | DesignFeature::Loft { .. }
         | DesignFeature::Pipe { .. }
+        | DesignFeature::TwoRail { .. }
         | DesignFeature::Helix { .. } => {
             changed |= sweeps::sweep_editor(f, ctx, fx, body, feature_id, feature, first_feature);
         }

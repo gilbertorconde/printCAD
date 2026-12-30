@@ -312,11 +312,65 @@ profile's body has no other sketch.
 A path's sharp corners are mitred (`corner = "Transformed"`); `orientation`
 sets how the profile turns along it.
 
+`certification = 0.001` requests a certified sweep within 0.001 mm. Use a
+single regular spine edge and a polygonal or circular section. Additional
+sections and unsupported frames are refused, not swept without a certificate.
+After `pc.doc.rebuild()`, `pc.doc.feature{id = pipe}.pipe_error_mm` gives the
+achieved bound in mm. The bound applies to the sweep, not the display mesh
+or a later boolean operation. Omit the request for an ordinary pipe.
+To turn it off on an existing pipe, use
+`pc.design.set{feature = pipe, certification = false}`.
+
+For a certified pipe, `orientation = {SurfaceNormal = {support = {point =
+{5, 5, 10}, normal = {0, 0, 1}}}}` uses the plane or cylinder carrying a
+picked face of the body. Use `FaceNormal` instead of `SurfaceNormal` to
+require the path to stay within that particular face's boundaries. The
+point and outward normal are in the body's frame. Neither choice falls back
+to Standard.
+
+On a certified pipe, `twist = {Linear = -90}` turns the section uniformly
+per unit length. `twist = {Through = {{0.5, 45}, {1, -90}}}` reaches 45°
+halfway along the path and ends at −90°. Angles are absolute offsets in
+degrees from the chosen frame, positive by the right-hand rule about the
+direction of travel. They add to the frame without scaling the section.
+The start is always 0° at share 0; omit that station. Shares must increase
+strictly and end at 1. The cubic between stations stays between their
+angles. Omit twist for zero or reset it with `twist = {Linear = 0}`.
+
 `path_curves`, ids of the path sketch's curves, makes the path of those alone,
 one chain; left out, the path is every curve the sketch draws. The toolbar's
 Pipe with curves of a sketch picked in the view takes that sketch's picked
 curves as the path, and as the profile a flat face of the solid picked with
 them, else the body's latest other sketch.
+
+## design.two_rail
+
+`sketch` supplies one closed profile. `first_rail` and `second_rail` are
+sketches, each with one open curve drawn from the profile plane. The starts
+mark two reference points, not necessarily corners. The section stays
+parallel to its starting plane, turning and scaling uniformly so the two
+points follow the rails. The rails must advance to matching heights at equal
+fractions of their curve parameters, not equal distances, and never meet.
+
+See also: `design.pipe`, `surface.sweep`
+
+### A rectangular transition that doubles in width and height
+
+```lua
+local profile = pc.sketch.new{plane = "XY"}
+pc.sketch.rect{sketch = profile, x = 0, y = 0, width = 4, height = 2}
+local body = pc.doc.feature{id = profile}.body
+local function rail(x, finish)
+  local s = pc.sketch.new{body = body, plane = "XZ"}
+  pc.sketch.line{sketch = s, x1 = x, y1 = 0, x2 = finish, y2 = 12}
+  return s
+end
+local a, b = rail(0, 0), rail(4, 8)
+pc.design.two_rail{sketch = profile, first_rail = a, second_rail = b}
+assert(#pc.doc.rebuild() == 0, "the transition builds")
+local volume = pc.doc.measure{body = body}.volume
+assert(math.abs(volume - 224) < 1e-4, volume)
+```
 
 ## design.pipe
 
@@ -336,6 +390,21 @@ assert(#pc.doc.rebuild() == 0, "the pipe builds")
 assert(pc.doc.feature{id = pipe}.fields.Pipe.spine == path)
 local volume = pc.doc.measure{body = body}.volume
 assert(math.abs(volume - math.pi * 4 * 35) < 1e-3, volume)
+```
+
+### A certified rectangular rod
+
+```lua
+local profile = pc.sketch.new{plane = "XY"}
+pc.sketch.rect{sketch = profile, x = -2, y = -1, width = 4, height = 2}
+local body = pc.doc.feature{id = profile}.body
+local path = pc.sketch.new{body = body, plane = "XZ"}
+pc.sketch.line{sketch = path, x1 = 0, y1 = 0, x2 = 0, y2 = 20}
+local pipe = pc.design.pipe{sketch = profile, spine = path, certification = 0.001,
+    twist = {Through = {{0.5, 30}, {1, -15}}}}
+assert(#pc.doc.rebuild() == 0)
+local bound = pc.doc.feature{id = pipe}.pipe_error_mm
+assert(bound >= 0 and bound <= 0.001, bound)
 ```
 
 ### A rod along two sides of a rectangle, its other sides left out
@@ -1168,7 +1237,8 @@ faces, not through the solid.
 split along the curves). `height` is 1 mm when left out.
 
 `wrap = true` wraps the sketch onto the curved surface the faces lie on
-instead, its middle landing where the straight projection puts it. On a
+instead. Its centre lands on the nearest picked face in either direction
+along the sketch normal, passing through openings. On a
 cylinder or cone it is unrolled, every length kept, its width running round
 the axis and its height along it, and the sketch's plane must not stand square
 to the axis. On a sphere, a torus or a free-form face it is laid as a flat

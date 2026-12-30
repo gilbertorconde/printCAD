@@ -77,7 +77,7 @@ pub use datum::{
     DatumFrame, DatumShape, EdgeAnchor, EdgeSpot, FaceAnchor, FrameAnchor, LineAnchor, PlacedDatum,
     PlaneAnchor, PointAnchor, body_plane_in, datums_of_body,
 };
-pub use derived::{BuildStatus, Derived, DerivedMut};
+pub use derived::{BuildStatus, Derived, DerivedMut, PipeBuildStamp};
 pub use evaluate::{Evaluation, Parameter, SlotValue};
 pub use feature::{
     BodyId, DataRevision, FeatureError, FeatureId, FeatureNode, FeatureOrigin, FeatureTree,
@@ -786,10 +786,12 @@ impl Document {
             failing(&evaluation.slots),
         );
         for id in &changed {
+            self.invalidate_feature_pipe_errors(*id);
             self.feature_tree.mark_dirty(*id);
         }
         for id in was.symmetric_difference(&is) {
             if self.feature_tree.get_node(*id).is_some() {
+                self.invalidate_feature_pipe_errors(*id);
                 self.feature_tree.mark_dirty(*id);
             }
         }
@@ -886,8 +888,26 @@ impl Document {
         Ok(())
     }
 
+    fn invalidate_feature_pipe_errors(&mut self, feature: FeatureId) {
+        if self.derived.pipe_builds.is_empty() && self.derived.pipe_errors.is_empty() {
+            return;
+        }
+        let mut pending = vec![feature];
+        let mut seen = std::collections::HashSet::new();
+        while let Some(id) = pending.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            if let Some(body) = self.feature_tree.get_node(id).and_then(|node| node.body) {
+                self.derived.invalidate_pipe_errors(body);
+            }
+            pending.extend(self.feature_tree.dependents(id));
+        }
+    }
+
     /// Mark feature dirty (triggers recomputation).
     pub fn mark_feature_dirty(&mut self, feature_id: FeatureId) {
+        self.invalidate_feature_pipe_errors(feature_id);
         self.feature_tree.mark_dirty(feature_id);
         self.mark_dirty();
     }
@@ -895,6 +915,13 @@ impl Document {
     /// Clear a feature's dirty flag (host calls this once its recompute has
     /// been scheduled or applied).
     pub fn clear_feature_dirty(&mut self, feature_id: FeatureId) {
+        if self
+            .feature_tree
+            .get_node(feature_id)
+            .is_some_and(|node| node.dirty)
+        {
+            self.invalidate_feature_pipe_errors(feature_id);
+        }
         if let Some(node) = self.feature_tree.get_node_mut(feature_id) {
             node.dirty = false;
         }
@@ -1379,6 +1406,7 @@ impl Document {
     /// its copies left without a shape: what `RemoveBody` does to the body
     /// itself, and to an array's copies the array lets go.
     fn drop_body(&mut self, id: BodyId) {
+        self.derived.invalidate_pipe_errors(id);
         self.bodies.retain(|b| b.id != id);
         let orphaned: Vec<FeatureId> = self
             .feature_tree

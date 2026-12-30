@@ -2884,8 +2884,119 @@ fn xz_plane() -> ProfilePlane {
     }
 }
 
+fn two_rail_solid(end: [f64; 2]) -> SolidOp {
+    let rail = |x, end| Profile {
+        plane: xz_plane(),
+        wires: vec![ProfileWire::new(vec![ProfileSegment::Line {
+            start: [x, 0.],
+            end,
+        }])],
+    };
+    let mut section = rect_wire(0., 0., 4., 2.);
+    section.names = vec![11, 12, 13, 14];
+    SolidOp::SweepTwoRails {
+        profile: Profile {
+            plane: xy_plane(),
+            wires: vec![section],
+        },
+        first_rail: rail(0., [0., 12.]),
+        second_rail: rail(4., end),
+        op: BooleanOp::NewSolid,
+    }
+}
+
+#[test]
+fn a_two_rail_solid_scales_both_section_axes_and_keeps_the_rails_named() {
+    use super::common::edge_names;
+    use kernel_api::KernelQueries;
+    let sweep = |end| {
+        new_kernel()
+            .execute_solid_chain(
+                kernel_ogeom::ChainRequest::new(
+                    &[two_rail_solid(end)],
+                    &TessellationSettings::default(),
+                )
+                .tags(&[173])
+                .preview(Some(0..1)),
+            )
+            .unwrap()
+    };
+    let straight = sweep([4., 12.]);
+    let wide = sweep([8., 12.]);
+    // The section area grows as 8(1 + z/12)².
+    for (built, want) in [(&straight, 96.), (&wide, 224.)] {
+        let preview = built.preview.as_ref().unwrap();
+        assert!(!preview.cuts && preview.shown.is_none());
+        let (low, high) = preview.tool.bounds().unwrap();
+        assert_eq!((low[2], high[2]), (0., 12.));
+        assert!(is_sound(&built.brep_blob));
+        assert_eq!(
+            count_shapes(&built.brep_blob, ogeom::topo::ShapeType::Solid),
+            1
+        );
+        assert!((volume(&built.brep_blob) - want).abs() < 1e-4);
+        let names = built
+            .mesh
+            .face_names
+            .iter()
+            .copied()
+            .collect::<std::collections::HashSet<_>>();
+        assert_eq!(names.len(), 6);
+        assert!(!names.contains(&0));
+    }
+    for z in [3., 6., 9.] {
+        let runs = kernel_ogeom::QUERIES
+            .section(&wide.brep_blob, &plane_at_z(z), None)
+            .unwrap();
+        assert_eq!(runs.len(), 1);
+        assert!(runs[0].closed);
+        for axis in 0..2 {
+            let size = runs[0]
+                .curves
+                .iter()
+                .flat_map(|c| &c.points)
+                .map(|p| p[axis])
+                .fold(f64::NEG_INFINITY, f64::max);
+            let expected = [4., 2.][axis] * (1. + z / 12.);
+            assert!(
+                (size - expected).abs() < 1e-5,
+                "section at {z}: {size} vs {expected}"
+            );
+        }
+    }
+    // Track the two rails and the cap boundaries after the second rail moves.
+    for i in 0..4 {
+        let names = |mesh: &kernel_api::TriMesh, slope: f32| {
+            let mut pair = edge_names(mesh, |[x, y, z]| {
+                y.abs() < 1e-5
+                    && match i {
+                        0 => x.abs() < 1e-5,
+                        1 => (x - 4. - slope * z).abs() < 1e-5,
+                        2 => z.abs() < 1e-5,
+                        _ => (z - 12.).abs() < 1e-5,
+                    }
+            });
+            pair.sort_unstable();
+            pair
+        };
+        let pair = names(&straight.mesh, 0.);
+        assert!(!pair.contains(&0) && pair[0] != pair[1]);
+        assert_eq!(pair, names(&wide.mesh, 1. / 3.));
+    }
+}
+
+#[test]
+fn a_two_rail_solid_refuses_crossing_rails_and_incompatible_heights() {
+    for (end, reason) in [([-4., 12.], "width"), ([8., 11.], "plane")] {
+        let error = try_chain(&[two_rail_solid(end)]).unwrap_err();
+        assert!(error.message.contains(reason), "{}", error.message);
+    }
+}
+
 fn pipe_along(profile: ProfileWire, spine: Vec<ProfileSegment>) -> SolidOp {
     SolidOp::Pipe {
+        certification: None,
+        twist: Default::default(),
         profile: Profile {
             plane: xy_plane(),
             wires: vec![profile],
@@ -2901,6 +3012,439 @@ fn pipe_along(profile: ProfileWire, spine: Vec<ProfileSegment>) -> SolidOp {
         corner: kernel_api::PipeCorner::Transformed,
         sections: Vec::new(),
         op: BooleanOp::NewSolid,
+    }
+}
+
+fn scalene_section() -> ProfileWire {
+    let corners = [[-2., -1.], [4., -1.], [-2., 2.]];
+    ProfileWire::new(
+        (0..3)
+            .map(|i| ProfileSegment::Line {
+                start: corners[i],
+                end: corners[(i + 1) % 3],
+            })
+            .collect(),
+    )
+}
+
+fn supported_pipe(frame: kernel_api::PipeFrame, segment: ProfileSegment, z: f64) -> SolidOp {
+    // On a bend starting along Y the long side runs radially, the short
+    // side down the axis.
+    SolidOp::Pipe {
+        profile: Profile {
+            plane: xy_plane(),
+            wires: vec![scalene_section()],
+        },
+        spine: Profile {
+            plane: plane_at_z(z),
+            wires: vec![ProfileWire::new(vec![segment])],
+        },
+        frame,
+        certification: Some(0.001),
+        twist: Default::default(),
+        corner: kernel_api::PipeCorner::Transformed,
+        sections: Vec::new(),
+        op: BooleanOp::Fuse,
+    }
+}
+
+#[test]
+fn a_certified_pipe_keeps_the_section_against_a_moved_cylinder() {
+    use kernel_api::{KernelQueries, PipeFrame};
+    let drum = SolidOp::Primitive {
+        kind: PrimitiveKind::Cylinder {
+            radius: 20.,
+            height: 10.,
+            angle_deg: 360.,
+        },
+        placement: Placement {
+            origin: [30., 0., 0.],
+            ..Placement::default()
+        },
+        op: BooleanOp::NewSolid,
+    };
+    let support = FaceProbe {
+        point: [30., 20., 5.],
+        normal: [0., 1., 0.],
+        name: 0,
+    };
+    let r = 20. * std::f64::consts::FRAC_1_SQRT_2;
+    for frame in [
+        PipeFrame::SurfaceNormal { support },
+        PipeFrame::FaceNormal { support },
+    ] {
+        let bend = ProfileSegment::Arc {
+            start: [50., 0.],
+            mid: [30. + r, r],
+            end: [30., 20.],
+        };
+        let ops = [drum.clone(), supported_pipe(frame, bend, 5.)];
+        let preview = new_kernel()
+            .execute_solid_chain(
+                kernel_ogeom::ChainRequest::new(&ops, &TessellationSettings::default())
+                    .preview(Some(1..2)),
+            )
+            .unwrap();
+        let result = chain(&ops);
+        assert_eq!(preview.pipe_errors, result.pipe_errors);
+        assert!(matches!(result.pipe_errors.as_slice(), [(1, e)] if (0.0..=0.001).contains(e)));
+        assert_eq!(preview.mesh.bounds(), result.mesh.bounds());
+        let tool = preview.preview.unwrap().tool;
+        let (lo, hi) = tool.bounds().unwrap();
+        assert_eq!((lo[2], hi[2]), (3., 6.));
+        for angle in [15_f64, 45., 75.] {
+            let (s, c) = angle.to_radians().sin_cos();
+            let plane = ProfilePlane {
+                origin: [30., 0., 0.],
+                x_axis: [c, s, 0.],
+                y_axis: [0., 0., 1.],
+                normal: [s, -c, 0.],
+            };
+            let cuts = kernel_ogeom::QUERIES
+                .section(&result.brep_blob, &plane, None)
+                .unwrap();
+            assert_eq!(cuts.len(), 1);
+            // Only the part outside the drum remains visible. The sloping
+            // edge from (24, 6) to (18, 3) meets the wall at (20, 4).
+            for (radius, z) in [(20., 6.), (24., 6.), (20., 4.)] {
+                assert!(
+                    cuts[0]
+                        .curves
+                        .iter()
+                        .flat_map(|curve| &curve.points)
+                        .any(|p| {
+                            (p[0] - 30. - radius * c)
+                                .hypot(p[1] - radius * s)
+                                .hypot(p[2] - z)
+                                < 0.002
+                        }),
+                    "missing corner at {angle} degrees: {radius}, {z}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_certified_pipe_distinguishes_a_plane_from_the_face_with_a_hole() {
+    use kernel_api::PipeFrame;
+    let block = box_of(30., 30., 10.);
+    let bore = SolidOp::Primitive {
+        kind: PrimitiveKind::Cylinder {
+            radius: 3.,
+            height: 12.,
+            angle_deg: 360.,
+        },
+        placement: Placement {
+            origin: [15., 15., -1.],
+            ..Placement::default()
+        },
+        op: BooleanOp::Cut,
+    };
+    let support = FaceProbe {
+        point: [5., 5., 10.],
+        normal: [0., 0., 1.],
+        name: 0,
+    };
+    let pipe = |frame, z| {
+        supported_pipe(
+            frame,
+            ProfileSegment::Line {
+                start: [15., 5.],
+                end: [15., 25.],
+            },
+            z,
+        )
+    };
+    let surface = PipeFrame::SurfaceNormal { support };
+    let face = PipeFrame::FaceNormal { support };
+    let on_face = chain(&[block.clone(), pipe(face.clone(), 10.)]);
+    let on_surface = chain(&[block.clone(), bore.clone(), pipe(surface.clone(), 10.)]);
+    // Above the plane the trapezoid is 1 high with sides 6 and 4.
+    assert!((volume(&on_face.brep_blob) - 9100.).abs() < 1e-5);
+    for built in [on_face, on_surface] {
+        let (low, high) = built.mesh.bounds().unwrap();
+        assert_eq!((low, high), ([0., 0., 0.], [30., 30., 11.]));
+    }
+    let trimmed = try_chain(&[block.clone(), bore, pipe(face.clone(), 10.)]).unwrap_err();
+    assert!(trimmed.message.contains("support"), "{}", trimmed.message);
+    // A straight spline that doubles back has zero speed in its interior.
+    // Both ends have a tangent, but there is no frame across the cusp.
+    let cusp = supported_pipe(
+        surface.clone(),
+        ProfileSegment::BSpline {
+            control_points: vec![[15., 5.], [15., 25.], [15., 10.]],
+            periodic: false,
+        },
+        10.,
+    );
+    let singular = try_chain(&[block.clone(), cusp]).unwrap_err();
+    assert!(singular.message.contains("certif"), "{}", singular.message);
+    let mut ordinary = pipe(face.clone(), 10.);
+    let SolidOp::Pipe { certification, .. } = &mut ordinary else {
+        unreachable!()
+    };
+    *certification = None;
+    let incompatible = try_chain(&[block.clone(), ordinary]).unwrap_err();
+    assert!(
+        incompatible.message.contains("certif"),
+        "{}",
+        incompatible.message
+    );
+    let off = try_chain(&[block, pipe(surface, 10.1)]).unwrap_err();
+    assert!(off.message.contains("support"), "{}", off.message);
+    let mut no_base = pipe(face, 10.);
+    let SolidOp::Pipe { op, .. } = &mut no_base else {
+        unreachable!()
+    };
+    *op = BooleanOp::NewSolid;
+    let missing = try_chain(&[no_base]).unwrap_err();
+    assert!(missing.message.contains("support"), "{}", missing.message);
+}
+
+#[test]
+fn pipe_twist_tracks_distance_not_spline_parameter() {
+    use kernel_api::{KernelQueries, PipeTwist};
+    // z(t) = 40t + 60t²: half the parameter reaches 35 mm, not 50 mm.
+    // Keep the section small relative to the minimum spine speed so the
+    // kernel can certify separation even at the slow end.
+    let path = ProfileSegment::BSpline {
+        control_points: vec![[0., 0.], [0., 20.], [0., 100.]],
+        periodic: false,
+    };
+    let mut cache = kernel_ogeom::ChainCache::keeping_every_edit();
+    for (law, middle, end) in [
+        (PipeTwist::Linear(0.), 0., 0.),
+        (PipeTwist::Linear(90.), 45., 90.),
+        (PipeTwist::Linear(-90.), -45., -90.),
+        (PipeTwist::Through(vec![(0.5, 30.), (1., -15.)]), 30., -15.),
+    ] {
+        let mut op = pipe_along(scalene_section(), vec![path.clone()]);
+        let SolidOp::Pipe {
+            certification,
+            twist,
+            ..
+        } = &mut op
+        else {
+            unreachable!()
+        };
+        *certification = Some(0.001);
+        *twist = law;
+        let built = new_kernel()
+            .execute_solid_chain(
+                kernel_ogeom::ChainRequest::new(&[op], &TessellationSettings::default())
+                    .cache(Some(&mut cache))
+                    .preview(Some(0..1)),
+            )
+            .unwrap_or_else(|e| panic!("turns through {middle}° to {end}°: {e}"));
+        assert!(matches!(built.pipe_errors.as_slice(), [(0, e)] if (0.0..=0.001).contains(e)));
+        let preview = built.preview.unwrap();
+        let mid = kernel_ogeom::QUERIES
+            .section(&built.brep_blob, &plane_at_z(50.), None)
+            .unwrap();
+        for (z, degrees) in [(0., 0_f64), (50., middle), (100., end)] {
+            let (s, c) = degrees.to_radians().sin_cos();
+            for (x, y) in [(-2., -1.), (4., -1.), (-2., 2.)] {
+                let (u, v) = (x * c - y * s, x * s + y * c);
+                // Allow the 0.001 mm fit plus another 0.001 for the section cut.
+                let near = |[a, b, h]: [f64; 3]| (a - u).hypot(b - v).hypot(h - z) < 0.002;
+                if z == 50. {
+                    assert!(
+                        mid.iter()
+                            .flat_map(|run| &run.curves)
+                            .flat_map(|curve| &curve.points)
+                            .any(|&p| near(p)),
+                        "missing ({u}, {v}) at {degrees} degrees"
+                    );
+                } else {
+                    for mesh in [&built.mesh, &preview.tool] {
+                        assert!(
+                            mesh.positions.iter().any(|p| near(p.map(f64::from))),
+                            "missing ({u}, {v}, {z}) at {degrees} degrees"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_pipe_turns_relative_to_its_support_normal() {
+    let mut op = supported_pipe(
+        kernel_api::PipeFrame::FaceNormal {
+            support: FaceProbe {
+                point: [5., 5., 10.],
+                normal: [0., 0., 1.],
+                name: 0,
+            },
+        },
+        ProfileSegment::Line {
+            start: [15., 5.],
+            end: [15., 25.],
+        },
+        10.,
+    );
+    let SolidOp::Pipe { twist, .. } = &mut op else {
+        unreachable!()
+    };
+    *twist = kernel_api::PipeTwist::Linear(-30.);
+    let built = chain(&[box_of(30., 30., 10.), op]);
+    // The corner (4, -1) starts at X+4, Z+1. Turning about +Y by -30°
+    // lifts it clear of the support. Check the tip within the requested fit.
+    let (s, c) = (-30_f64).to_radians().sin_cos();
+    let (x, z) = (15. + 4. * c + s, 10. + c - 4. * s);
+    assert!(built.mesh.positions.iter().any(|p| {
+        let [a, b, h] = p.map(f64::from);
+        (a - x).hypot(b - 25.).hypot(h - z) < 0.001
+    }));
+}
+
+#[test]
+fn a_pipe_refuses_invalid_twist_instead_of_sweeping_straight() {
+    use kernel_api::PipeTwist::{Linear, Through};
+    let fit = Some(0.001);
+    for (law, request, expected) in [
+        (Through(vec![]), fit, "station"),
+        (Through(vec![(0., 10.), (1., 20.)]), fit, "increase"),
+        (
+            Through(vec![(0.5, 10.), (0.5, 15.), (1., 20.)]),
+            fit,
+            "increase",
+        ),
+        (
+            Through(vec![(0.7, 10.), (0.4, 15.), (1., 20.)]),
+            fit,
+            "increase",
+        ),
+        (Through(vec![(0.9, 20.)]), fit, "station"),
+        (Through(vec![(f64::NAN, 0.), (1., 0.)]), fit, "increase"),
+        (Through(vec![(1., f64::INFINITY)]), fit, "finite"),
+        (Linear(f64::NAN), fit, "finite"),
+        (Linear(45.), None, "certif"),
+    ] {
+        let mut op = pipe_along(
+            scalene_section(),
+            vec![ProfileSegment::Line {
+                start: [0., 0.],
+                end: [0., 20.],
+            }],
+        );
+        let SolidOp::Pipe {
+            twist,
+            certification,
+            ..
+        } = &mut op
+        else {
+            unreachable!()
+        };
+        *certification = request;
+        *twist = law;
+        let error = try_chain(&[op]).unwrap_err();
+        assert!(error.message.contains(expected), "{error}");
+    }
+}
+
+#[test]
+fn certified_pipe_reports_the_bound_for_the_current_sweep_only() {
+    let mut cache = kernel_ogeom::ChainCache::keeping_every_edit();
+    let detail = TessellationSettings::default();
+    let mut section = rect_wire(-2., -1., 2., 1.);
+    section.names = vec![21, 22, 23, 24];
+    let mut build = |length, request| {
+        let mut op = pipe_along(
+            section.clone(),
+            vec![ProfileSegment::Line {
+                start: [0., 0.],
+                end: [0., length],
+            }],
+        );
+        let SolidOp::Pipe { certification, .. } = &mut op else {
+            unreachable!()
+        };
+        *certification = request;
+        new_kernel()
+            .execute_solid_chain(
+                kernel_ogeom::ChainRequest::new(&[op], &detail)
+                    .tags(&[137])
+                    .cache(Some(&mut cache))
+                    .preview(Some(0..1)),
+            )
+            .unwrap()
+    };
+    let first = build(20., Some(0.001));
+    for (length, tolerance) in [(20., 0.001), (15., 0.0001)] {
+        let built = build(length, Some(tolerance));
+        let [(0, bound)] = built.pipe_errors.as_slice() else {
+            panic!("{:?}", built.pipe_errors)
+        };
+        assert!((0.0..=tolerance).contains(bound));
+        assert!((volume(&built.brep_blob) - 8. * length).abs() < 1e-5);
+        let preview = built.preview.unwrap();
+        let (lo, hi) = preview.tool.bounds().unwrap();
+        assert_eq!(lo, [-2., -1., 0.]);
+        assert_eq!(hi, [2., 1., length as f32]);
+        assert_eq!(built.mesh.face_names, first.mesh.face_names);
+        assert_eq!(
+            built
+                .mesh
+                .face_names
+                .iter()
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            6
+        );
+    }
+    assert!(build(15., None).pipe_errors.is_empty());
+}
+
+#[test]
+fn a_certified_pipe_never_falls_back_to_an_ordinary_sweep() {
+    let straight = ProfileSegment::Line {
+        start: [0., 0.],
+        end: [0., 20.],
+    };
+    let square = rect_wire(-1., -1., 1., 1.);
+    let ellipse = ProfileWire::new(vec![ProfileSegment::Ellipse {
+        center: [0., 0.],
+        major: [2., 0.],
+        ratio: 0.5,
+    }]);
+    let mut gap = square.clone();
+    let ProfileSegment::Line { start, .. } = &mut gap.segments[1] else {
+        unreachable!()
+    };
+    start[0] += 1e-5;
+    for (profile, spine, tolerance, turn) in [
+        (
+            square,
+            vec![
+                straight.clone(),
+                ProfileSegment::Line {
+                    start: [0., 20.],
+                    end: [10., 20.],
+                },
+            ],
+            0.01,
+            0.,
+        ),
+        (ellipse, vec![straight.clone()], 0.01, 0.),
+        (gap.clone(), vec![straight.clone()], 1e-9, 0.),
+        (gap, vec![straight], 1e-9, 30.),
+    ] {
+        let mut op = pipe_along(profile, spine);
+        let SolidOp::Pipe {
+            certification,
+            twist,
+            ..
+        } = &mut op
+        else {
+            unreachable!()
+        };
+        *certification = Some(tolerance);
+        *twist = kernel_api::PipeTwist::Linear(turn);
+        let error = try_chain(&[op]).unwrap_err();
+        assert!(error.message.contains("certif"), "{}", error.message);
     }
 }
 
@@ -4041,17 +4585,29 @@ fn a_cone_and_a_torus_carry_their_sizes() {
 #[test]
 fn a_solid_mirrors_across_a_plane() {
     use kernel_api::KernelQueries;
-    let cube = [box_of(10.0, 20.0, 30.0)];
-    let solid = chain(&cube);
-    let mirrored = kernel_ogeom::QUERIES
-        .mirror(&solid.brep_blob, [20.0, 0.0, 0.0], [1.0, 0.0, 0.0])
-        .unwrap();
-    let measured = kernel_ogeom::QUERIES.measure(&mirrored).unwrap();
-    assert!(
-        (measured.volume_mm3.unwrap() - 6000.0).abs() < 1e-6,
-        "{measured:?}"
-    );
-    assert!((measured.centre_mm[0] - 35.0).abs() < 1e-6, "{measured:?}");
+    let query = &kernel_ogeom::QUERIES;
+    let solid = chain(&[box_of(10.0, 20.0, 30.0)]);
+    let original = &solid.brep_blob;
+    let origin = [20.0, 0.0, 0.0];
+    for (normal, centre) in [
+        ([1.0, 0.0, 0.0], [35.0, 10.0, 15.0]),
+        // Across x + y = 20, (x, y) maps to (20 - y, 20 - x).
+        ([3.0, 3.0, 0.0], [10.0, 15.0, 15.0]),
+    ] {
+        let image = query.mirror(original, origin, normal).unwrap();
+        let measured = query.measure(&image).unwrap();
+        assert!((measured.volume_mm3.unwrap() - 6000.0).abs() < 1e-6);
+        for (got, want) in measured.centre_mm.into_iter().zip(centre) {
+            assert!((got - want).abs() < 1e-6, "{measured:?}");
+        }
+        let back = query.mirror(&image, origin, normal).unwrap();
+        let common = query
+            .overlap(original, &back, &translate(0.0, 0.0, 0.0))
+            .unwrap()
+            .unwrap();
+        assert!((common.volume_mm3 - 6000.0).abs() < 1e-6);
+    }
+    assert!(query.mirror(original, origin, [0.0; 3]).is_err());
 }
 
 fn yz_plane() -> ProfilePlane {

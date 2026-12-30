@@ -20,7 +20,7 @@ use ogeom::offset::{
     DraftOptions, Join, Walls, apply_draft_with, apply_parting_draft, make_thick_solid_sided,
     move_faces, offset_faces, offset_shape,
 };
-use ogeom::topo::{EdgeRepr, Model, NodeData, Shape, ShapeType, ancestors_of, explore_unique};
+use ogeom::topo::{Model, NodeData, Shape, ShapeType, ancestors_of, explore_unique};
 
 use super::tol;
 use crate::convert::{array, point, vector};
@@ -1226,27 +1226,14 @@ fn edge_samples(model: &Model, edge: &Shape, fractions: &[f64]) -> Option<Vec<(P
     if data.degenerate {
         return None;
     }
-    let Some(EdgeRepr::Curve3d {
-        curve,
-        location,
-        range,
-    }) = data.curve3d()
-    else {
-        return None;
-    };
-    let geometry = model.geometry().curve(*curve)?;
-    let local = location.composed(model.datums()).ok()?;
-    let placed = edge.transform(model.datums()).ok()?;
+    let (geometry, range) = ogeom::algo::placed_edge_curve(model, edge, tol()).ok()??;
     fractions
         .iter()
         .map(|f| {
             let u = range.0 + (range.1 - range.0) * f;
             let point = geometry.point_at(u, tol()).ok()?;
             let along = geometry.d1_at(u, tol()).ok()?;
-            Some((
-                placed.apply(local.apply(point)),
-                placed.apply_vector(local.apply_vector(along)),
-            ))
+            Some((point, along))
         })
         .collect()
 }

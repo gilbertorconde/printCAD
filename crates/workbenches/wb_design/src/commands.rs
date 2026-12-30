@@ -108,8 +108,12 @@ pub(crate) fn record_task(
                 return;
             }
             let fields = inner(&node.data);
+            let sketch_field = match command {
+                "design.two_rail" | "design.pipe" | "design.subtractive_pipe" => "profile",
+                _ => "sketch",
+            };
             let sketch = fields
-                .get("sketch")
+                .get(sketch_field)
                 .and_then(Value::as_str)
                 .and_then(|s| uuid::Uuid::parse_str(s).ok())
                 .map(FeatureId);
@@ -140,7 +144,7 @@ pub(crate) fn record_task(
             }
             let default_fields = default.as_ref().map(inner).unwrap_or_default();
             for (name, value) in fields {
-                let own_arg = name == "sketch" || (name == "profile_face" && picked.is_some());
+                let own_arg = name == sketch_field || (name == "profile_face" && picked.is_some());
                 if !own_arg && default_fields.get(&name) != Some(&value) {
                     args.insert(name, value);
                 }
@@ -188,6 +192,15 @@ pub(crate) fn record_task(
             args.insert("feature".into(), id.clone());
             for (name, value) in after {
                 if before.get(&name) != Some(&value) {
+                    let value = if matches!(kind, crate::task::TaskKind::Part)
+                        && node.data.get("Pipe").is_some()
+                        && name == "certification"
+                        && value.is_null()
+                    {
+                        Value::Bool(false)
+                    } else {
+                        value
+                    };
                     args.insert(name, value);
                 }
             }
@@ -470,7 +483,11 @@ fn apply_fields(feature: &mut DesignFeature, fields: &Map<String, Value>) -> Res
                 known.join(", ")
             ));
         }
-        let value = as_field(&own[name], field);
+        let value = if kind == "Pipe" && name == "certification" && field == &Value::Bool(false) {
+            Value::Null
+        } else {
+            as_field(&own[name], field)
+        };
         own.insert(name.clone(), value);
     }
     let kind = kind.clone();
@@ -827,6 +844,147 @@ mod tests {
             .run("design.pipe", json!({"sketch": profile, "spine": path}))
             .unwrap();
         assert_eq!(s.fields(&made)["Pipe"]["spine"], json!(path));
+        assert_eq!(s.fields(&made)["Pipe"]["placed_edge_start"], true);
+        assert_eq!(s.fields(&made)["Pipe"]["certification"], Value::Null);
+    }
+
+    #[test]
+    fn a_pipe_certification_is_a_number_in_mm_and_false_explicitly_clears_it() {
+        let mut s = Session::new();
+        let (_, profile) = s.sketch();
+        let (_, path) = s.sketch();
+        let pipe = s
+            .run(
+                "design.pipe",
+                json!({"sketch": profile, "spine": path, "certification": 0.001}),
+            )
+            .unwrap();
+        assert_eq!(s.fields(&pipe)["Pipe"]["certification"], json!(0.001));
+        for request in [0.000_000_000_123_456_789, 0.0, -0.001] {
+            s.run(
+                "design.set",
+                json!({"feature": pipe, "certification": request}),
+            )
+            .unwrap();
+            assert_eq!(s.fields(&pipe)["Pipe"]["certification"], json!(request));
+        }
+        s.run("design.set", json!({"feature": pipe})).unwrap();
+        assert_eq!(s.fields(&pipe)["Pipe"]["certification"], json!(-0.001));
+        s.run(
+            "design.set",
+            json!({"feature": pipe, "certification": false}),
+        )
+        .unwrap();
+        assert_eq!(s.fields(&pipe)["Pipe"]["certification"], Value::Null);
+        s.run(
+            "design.set",
+            json!({"feature": pipe, "certification": 0.002}),
+        )
+        .unwrap();
+        s.run(
+            "design.set",
+            json!({"feature": pipe, "certification": null}),
+        )
+        .unwrap();
+        assert_eq!(s.fields(&pipe)["Pipe"]["certification"], Value::Null);
+    }
+
+    #[test]
+    fn pipe_support_commands_preserve_the_request_and_require_explicit_certification() {
+        for kind in ["SurfaceNormal", "FaceNormal"] {
+            let mut s = Session::new();
+            let (_, profile) = s.sketch();
+            let (_, path) = s.sketch();
+            let orientation = json!({kind: {"support": {
+                "point": [1.0, 2.0, 3.0], "normal": [0.0, 0.0, 1.0]
+            }}});
+            let pipe = s
+                .run(
+                    "design.pipe",
+                    json!({
+                        "sketch": profile, "spine": path, "orientation": orientation
+                    }),
+                )
+                .unwrap();
+            assert_eq!(s.fields(&pipe)["Pipe"]["orientation"], orientation);
+            assert!(s.fields(&pipe)["Pipe"]["certification"].is_null());
+            s.run(
+                "design.set",
+                json!({
+                    "feature": pipe, "certification": 0.000_000_000_123_456_789
+                }),
+            )
+            .unwrap();
+            assert_eq!(
+                s.fields(&pipe)["Pipe"]["certification"],
+                json!(0.000_000_000_123_456_789)
+            );
+            s.run("design.set", json!({
+                "feature": pipe, "orientation": {kind: {"support": null}}, "certification": false
+            })).unwrap();
+            assert!(s.fields(&pipe)["Pipe"]["orientation"][kind]["support"].is_null());
+            assert!(s.fields(&pipe)["Pipe"]["certification"].is_null());
+            assert!(
+                s.run(
+                    "design.set",
+                    json!({
+                        "feature": pipe, "orientation": "UnknownSupport"
+                    })
+                )
+                .is_err()
+            );
+        }
+    }
+
+    #[cfg(feature = "egui")]
+    #[test]
+    fn pipe_support_creation_and_repick_record_and_replay_exactly() {
+        for kind in ["SurfaceNormal", "FaceNormal"] {
+            let mut s = Session::new();
+            let (body, profile) = s.sketch();
+            s.sketch_in(body, "path");
+            let before = s.doc.clone();
+            let id = {
+                let mut ctx = core_document::testing::ctx(&mut s.doc);
+                ctx.active_document_object = Some(profile);
+                ctx.selected_body_id = Some(body.0);
+                s.bench.insert_feature(&mut ctx, "design.pipe");
+                ctx.active_document_object.unwrap()
+            };
+            assert_ne!(id, profile);
+            let recorded = open_and_accept(&mut s.bench, &mut s.doc, id, |doc| {
+                let mut data = doc.get_feature_data(id).unwrap().clone();
+                data["Pipe"]["orientation"] = json!({kind: {"support": {
+                    "point": [1.0, 2.0, 3.0], "normal": [0.0, 1.0, 0.0], "name": 901
+                }}});
+                data["Pipe"]["certification"] = json!(0.000_000_000_123_456_789);
+                data["Pipe"]["twist"] = json!({"Through": [[0.25, -30.5], [1.0, 90.0]]});
+                doc.update_feature_data(id, data).unwrap();
+            });
+            let [call] = &recorded[..] else {
+                panic!("{recorded:?}")
+            };
+            assert_eq!(call.id, "design.pipe");
+            assert_eq!(call.args["orientation"][kind]["support"]["name"], 901);
+            replays_as(&mut before.clone(), call, &s.doc, id);
+            let opened = s.doc.clone();
+            let mut bench = DesignWorkbench::default();
+            bench.edit_feature(&mut core_document::testing::ctx(&mut s.doc), id);
+            let recorded = open_and_accept(&mut bench, &mut s.doc, id, |doc| {
+                let mut data = doc.get_feature_data(id).unwrap().clone();
+                data["Pipe"]["orientation"][kind]["support"]["point"] = json!([4.0, 5.0, 6.0]);
+                data["Pipe"]["orientation"][kind]["support"]["name"] = json!(902);
+                data["Pipe"]["twist"] = json!({"Linear": -45.0});
+                doc.update_feature_data(id, data).unwrap();
+            });
+            let [call] = &recorded[..] else {
+                panic!("{recorded:?}")
+            };
+            assert_eq!(call.id, "design.set");
+            let mut replay = opened;
+            call_on(&mut replay, &call.id, Value::Object(call.args.clone())).unwrap();
+            assert_eq!(replay.get_feature_data(id), s.doc.get_feature_data(id));
+        }
     }
 
     /// A shape the primitive tools do not offer is refused, naming the
@@ -1549,6 +1707,40 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "egui")]
+    #[test]
+    fn editing_a_pipe_records_the_request_and_an_explicit_disable() {
+        let mut s = Session::new();
+        let (_, profile) = s.sketch();
+        let (_, path) = s.sketch();
+        let pipe = made_id(
+            &s.run("design.pipe", json!({"sketch": profile, "spine": path}))
+                .unwrap(),
+        );
+        for request in [Some(0.000_000_000_123_456_789), None] {
+            let mut replay = s.doc.clone();
+            {
+                let mut ctx = core_document::testing::ctx(&mut s.doc);
+                s.bench.edit_feature(&mut ctx, pipe);
+            }
+            let recorded = open_and_accept(&mut s.bench, &mut s.doc, pipe, |doc| {
+                let mut data = doc.get_feature_data(pipe).unwrap().clone();
+                data["Pipe"]["certification"] = json!(request);
+                doc.update_feature_data(pipe, data).unwrap();
+            });
+            let [call] = &recorded[..] else {
+                panic!("{recorded:?}");
+            };
+            assert_eq!(call.id, "design.set");
+            assert_eq!(
+                call.args["certification"],
+                request.map_or(Value::Bool(false), |value| json!(value))
+            );
+            call_on(&mut replay, &call.id, Value::Object(call.args.clone())).unwrap();
+            assert_eq!(replay.get_feature_data(pipe), s.doc.get_feature_data(pipe));
+        }
+    }
+
     /// A held edge pick changed in a fillet's task: the plan built while
     /// the task is open is the one OK keeps, recorded as the `design.set`
     /// that makes the same fillet again; Cancel puts the pick and the plan
@@ -1673,6 +1865,112 @@ mod tests {
         assert_eq!(call.args["face_point"], json!([5.0, 2.5, 10.0]));
         assert!(!call.args.contains_key("profile_face"), "{:?}", call.args);
         replays_as(&mut before.clone(), call, &doc, pad);
+    }
+
+    #[test]
+    fn two_rail_commands_rewire_inputs_through_undo() {
+        let (mut doc, body, inputs) = crate::test_support::two_rail_inputs();
+        let replacement = doc
+            .add_feature_in_body(
+                crate::test_support::rail_sketch(2.0, 0.0, 20.0),
+                "replacement".into(),
+                Some(body),
+            )
+            .unwrap();
+        let mut bench = DesignWorkbench::default();
+        let mut journal = core_document::history::OpJournal::new(10);
+        journal.note_call(&mut doc, "inputs");
+        let made = call(
+            &mut bench,
+            &mut doc,
+            "design.two_rail",
+            json!({
+                "sketch": inputs[0], "first_rail": inputs[2], "second_rail": inputs[1],
+                "refine": true,
+            }),
+        )
+        .unwrap();
+        let id = made_id(&made);
+        journal.note_call(&mut doc, "sweep");
+        let original = doc.get_feature_data(id).unwrap().clone();
+        let saved = DesignFeature::from_json(&original).unwrap();
+        assert_eq!(saved.sketches(), [inputs[0], inputs[2], inputs[1]]);
+        assert_eq!(doc.feature_tree().dependencies(id), saved.dependencies());
+        assert!(
+            inputs
+                .iter()
+                .all(|id| !doc.get_feature_meta(*id).unwrap().visible)
+        );
+        call(
+            &mut bench,
+            &mut doc,
+            "design.set",
+            json!({"feature": id, "first_rail": replacement}),
+        )
+        .unwrap();
+        journal.note_call(&mut doc, "edit sweep");
+        assert_eq!(
+            doc.feature_tree().dependencies(id),
+            [inputs[0], replacement, inputs[1]]
+        );
+        assert_eq!(journal.undo(&mut doc).as_deref(), Some("edit sweep"));
+        assert_eq!(doc.get_feature_data(id), Some(&original));
+        assert_eq!(
+            doc.feature_tree().dependencies(id),
+            [inputs[0], inputs[2], inputs[1]]
+        );
+        assert_eq!(journal.redo(&mut doc).as_deref(), Some("edit sweep"));
+        assert_eq!(
+            doc.feature_tree().dependencies(id),
+            [inputs[0], replacement, inputs[1]]
+        );
+        journal.undo(&mut doc);
+        assert_eq!(journal.undo(&mut doc).as_deref(), Some("sweep"));
+        assert!(doc.get_feature_meta(id).is_none());
+        assert!(
+            inputs
+                .iter()
+                .all(|id| doc.get_feature_meta(*id).unwrap().visible)
+        );
+        let nodes = doc.feature_tree().all_nodes().count();
+        let error = call(
+            &mut bench,
+            &mut doc,
+            "design.two_rail",
+            json!({
+                "sketch": inputs[0], "first_rail": inputs[1],
+            }),
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("second_rail"), "{error}");
+        assert_eq!(doc.feature_tree().all_nodes().count(), nodes);
+    }
+
+    #[cfg(feature = "egui")]
+    #[test]
+    fn two_rail_tool_records_explicit_ordered_rails_and_replays() {
+        let (mut doc, body, inputs) = crate::test_support::two_rail_inputs();
+        let before = doc.clone();
+        let mut bench = DesignWorkbench::default();
+        let made = {
+            let mut ctx = core_document::testing::ctx(&mut doc);
+            ctx.active_document_object = Some(inputs[0]);
+            ctx.selected_features = vec![inputs[0], inputs[2], inputs[1]];
+            assert!(bench.tool_enabled("design.two_rail", &ctx));
+            bench.insert_feature(&mut ctx, "design.two_rail");
+            ctx.active_document_object.unwrap()
+        };
+        assert_ne!(made, inputs[0]);
+        let recorded = open_and_accept(&mut bench, &mut doc, made, |_| {});
+        assert_eq!(recorded.len(), 1, "{recorded:?}");
+        let recorded = &recorded[0];
+        assert_eq!(recorded.id, "design.two_rail");
+        assert_eq!(recorded.args["sketch"], json!(inputs[0]));
+        assert_eq!(recorded.args["first_rail"], json!(inputs[2]));
+        assert_eq!(recorded.args["second_rail"], json!(inputs[1]));
+        assert!(!recorded.args.contains_key("profile"));
+        replays_as(&mut before.clone(), recorded, &doc, made);
+        assert!(crate::build::body_build_ops(&doc, body).is_ok());
     }
 
     #[test]

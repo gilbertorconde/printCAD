@@ -143,6 +143,15 @@ impl DesignWorkbench {
             context,
             action("design.pipe", "Additive pipe", "additive-pipe", "additive"),
         );
+        register(
+            context,
+            action(
+                "design.two_rail",
+                "Two-rail sweep",
+                "additive-pipe",
+                "additive",
+            ),
+        );
         register(context, action("design.rib", "Rib", "rib", "additive"));
         register(
             context,
@@ -462,6 +471,7 @@ impl DesignWorkbench {
             }
             // A sweep also starts from flat faces of the solid picked in
             // the view: its profile, or a loft's sections.
+            "design.two_rail" => has_sketch,
             "design.revolve" | "design.loft" | "design.pipe" | "design.helix" => {
                 has_sketch || (has_solid && face_picked)
             }

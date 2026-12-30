@@ -18,6 +18,7 @@ mod patterns;
 mod ribs;
 mod sweeps;
 mod threads;
+mod two_rail;
 
 fn rect_sketch() -> SketchFeature {
     crate::test_support::rect_sketch(10.0, 5.0)

@@ -4,6 +4,39 @@
 use super::*;
 
 impl DesignFeature {
+    /// The feature's explicit inputs and the earlier feature that made a
+    /// pipe's support face, when the current mesh identifies it.
+    pub(crate) fn dependencies_in(
+        &self,
+        document: &core_document::Document,
+        body: BodyId,
+        before: Option<FeatureId>,
+    ) -> Vec<FeatureId> {
+        let mut dependencies = self.dependencies();
+        if let DesignFeature::Pipe {
+            orientation:
+                PipeOrientation::SurfaceNormal {
+                    support: Some(face),
+                }
+                | PipeOrientation::FaceNormal {
+                    support: Some(face),
+                },
+            ..
+        } = self
+            && let Some(maker) = document.face_maker(body, face.name)
+            && before.is_none_or(|id| {
+                document
+                    .get_feature_meta(id)
+                    .zip(document.get_feature_meta(maker))
+                    .is_some_and(|(own, support)| support.seq < own.seq)
+            })
+            && !dependencies.contains(&maker)
+        {
+            dependencies.push(maker);
+        }
+        dependencies
+    }
+
     /// The sketch this feature consumes, when it is sketch-based.
     pub fn sketch(&self) -> Option<FeatureId> {
         match self {
@@ -17,6 +50,7 @@ impl DesignFeature {
             | DesignFeature::Rib { sketch, .. }
             | DesignFeature::Text { sketch, .. } => Some(*sketch),
             DesignFeature::Pipe { profile, .. } => *profile,
+            DesignFeature::TwoRail { profile, .. } => Some(*profile),
             _ => None,
         }
     }
@@ -37,6 +71,14 @@ impl DesignFeature {
     /// Every sketch referenced by this feature.
     pub fn sketches(&self) -> Vec<FeatureId> {
         match self {
+            DesignFeature::TwoRail {
+                profile,
+                first_rail,
+                second_rail,
+                ..
+            } => {
+                vec![*profile, *first_rail, *second_rail]
+            }
             DesignFeature::Loft { sections, .. } => {
                 sections.iter().filter_map(LoftSection::feature).collect()
             }
@@ -290,6 +332,11 @@ impl DesignFeature {
                 region: FillArea::Face(face),
                 ..
             } => vec![face],
+            DesignFeature::Pipe {
+                orientation:
+                    PipeOrientation::SurfaceNormal { support } | PipeOrientation::FaceNormal { support },
+                ..
+            } => support.iter().collect(),
             other => other.start_face().into_iter().collect(),
         }
     }
@@ -348,6 +395,11 @@ impl DesignFeature {
                 region: FillArea::Face(face),
                 ..
             } => vec![face],
+            DesignFeature::Pipe {
+                orientation:
+                    PipeOrientation::SurfaceNormal { support } | PipeOrientation::FaceNormal { support },
+                ..
+            } => support.iter_mut().collect(),
             _ => Vec::new(),
         }
     }
@@ -361,6 +413,7 @@ impl DesignFeature {
             | DesignFeature::Thread { .. } => true,
             DesignFeature::Loft { subtractive, .. }
             | DesignFeature::Pipe { subtractive, .. }
+            | DesignFeature::TwoRail { subtractive, .. }
             | DesignFeature::Helix { subtractive, .. }
             | DesignFeature::Primitive { subtractive, .. } => *subtractive,
             _ => false,

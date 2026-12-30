@@ -76,6 +76,7 @@ pub fn op_label(op: &SolidOp) -> &'static str {
             SweepKind::Revolve { .. } => "Revolution",
             SweepKind::Helix { .. } | SweepKind::HelixNormal { .. } => "Helix",
         },
+        SolidOp::SweepTwoRails { .. } => "Two-rail sweep",
         SolidOp::RevolveToFaceOf { .. } if subtractive => "Groove",
         SolidOp::RevolveToFaceOf { .. } => "Revolution",
         SolidOp::SweepFaceAbout { kind, .. } => match kind {
@@ -104,7 +105,7 @@ pub fn op_label(op: &SolidOp) -> &'static str {
         SolidOp::OffsetSolid { .. } => "Offsetting the solid",
         SolidOp::Scale { .. } => "Scale",
         SolidOp::KeepPiece { .. } => "Piece",
-        SolidOp::Thread { .. } => "Thread",
+        SolidOp::Thread { .. } | SolidOp::BoreThread { .. } => "Thread",
         SolidOp::Rib { .. } => "Rib",
         SolidOp::Transform { .. } | SolidOp::TransformCopies { .. } | SolidOp::Pattern { .. } => {
             "Pattern"

@@ -796,6 +796,9 @@ fn sweep(
                 .map_err(|_| "the sweep's binormal has no direction".to_string())?,
         ),
         PipeFrame::RotationMinimizing | PipeFrame::Auxiliary { .. } => PipeLaw::RotationMinimizing,
+        PipeFrame::SurfaceNormal { .. } | PipeFrame::FaceNormal { .. } => {
+            return Err("support-normal frames require a certified solid pipe".into());
+        }
     };
     let mut sheets = Vec::new();
     for curve in profiles {
@@ -1572,21 +1575,7 @@ fn mirror(
     origin: [f64; 3],
     normal: [f64; 3],
 ) -> Result<Shape, String> {
-    let n = direction(normal, "the mirror plane")?;
-    let n = Vector::from(n);
-    let o = vector(origin);
-    // x' = x - 2 n (n·(x - o))
-    let d = 2.0 * n.dot(o);
-    let mut m = [[0.0; 4]; 4];
-    let nn = array(n);
-    for (i, row) in m.iter_mut().enumerate().take(3) {
-        for (j, cell) in row.iter_mut().enumerate().take(3) {
-            *cell = f64::from(u8::from(i == j)) - 2.0 * nn[i] * nn[j];
-        }
-        row[3] = d * nn[i];
-    }
-    m[3][3] = 1.0;
-    let image = super::pattern::mirrored(model, base, &m)?;
+    let image = super::pattern::mirrored(model, base, origin, normal)?;
     let mut pieces = pieces_of(model, base);
     pieces.extend(pieces_of(model, &image));
     one_or_compound(model, pieces)

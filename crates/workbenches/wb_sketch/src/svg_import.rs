@@ -320,7 +320,7 @@ pub(crate) fn add_to_sketch(sketch: &mut Sketch, drawing: &SvgDrawing) -> Added 
                         );
                     }
                     ids.push(end);
-                    added.beziers += 1;
+                    added.splines += 1;
                     sketch.add_geometry(GeometryElement::BSpline(BSpline {
                         degree: (p.len() - 1) as u32,
                         ..BSpline::new(ids, false)

@@ -11,17 +11,18 @@ use kernel_api::{
     ExtrudeTermination, PipeFrame, Placement, Profile, ProfilePlane, SolidOp, SweepKind,
 };
 use ogeom::algo::{copied, general_transformed_shape, transformed};
-use ogeom::math::{GeneralTransform, Matrix3, Transform, Vector};
+use ogeom::math::{Direction, GeneralTransform, Matrix3, Transform, Vector};
 use ogeom::topo::{Model, Shape};
 
 use super::tol;
+use crate::convert::{point, vector};
 
 pub enum PatternTool {
     /// Re-run this shape-producing op per instance.
     Op(Box<SolidOp>),
-    /// Re-apply a solid as it stands: the whole running solid, or the
-    /// tool of an op that reads the solid it was built on (a face swept
-    /// off it), which a moved copy of the op would not find.
+    /// Re-apply a solid as it stands: the whole running solid, a tool
+    /// that reads a section or support face from its base, or a twisted
+    /// pipe whose handed geometry must follow the instance's transform.
     Solid(Shape),
 }
 
@@ -136,6 +137,12 @@ pub(crate) fn build_tool_op(
         SolidOp::Sweep { profile, kind, .. } => {
             super::sweep::build_tool(model, base, profile, kind)
         }
+        SolidOp::SweepTwoRails {
+            profile,
+            first_rail,
+            second_rail,
+            ..
+        } => super::loft_pipe::two_rail_tool(model, profile, first_rail, second_rail),
         SolidOp::Primitive {
             kind, placement, ..
         } => super::primitive::build_tool(model, kind, placement),
@@ -157,18 +164,44 @@ pub(crate) fn build_tool_op(
             frame,
             corner,
             sections,
+            twist,
+            certification,
             ..
-        } => super::loft_pipe::pipe_tool(model, profile, spine, frame, *corner, sections),
+        } => super::loft_pipe::pipe_tool(
+            model,
+            base,
+            profile,
+            spine,
+            frame,
+            *corner,
+            sections,
+            twist,
+            *certification,
+        )
+        .map(|(shape, _)| shape),
         SolidOp::PipeThrough {
             profile,
             path,
+            placed_edge_start,
             frame,
             corner,
             sections,
+            twist,
+            certification,
             ..
         } => super::loft_pipe::pipe_through_tool(
-            model, base, profile, path, frame, *corner, sections,
-        ),
+            model,
+            base,
+            profile,
+            path,
+            *placed_edge_start,
+            frame,
+            *corner,
+            sections,
+            twist,
+            *certification,
+        )
+        .map(|(shape, _)| shape),
         _ => Err("pattern references an op that produces no tool solid".into()),
     }
 }
@@ -391,6 +424,17 @@ fn transformed_op(op: &SolidOp, m: &[[f64; 4]; 4]) -> SolidOp {
             },
             op: *op,
         },
+        SolidOp::SweepTwoRails {
+            profile,
+            first_rail,
+            second_rail,
+            op,
+        } => SolidOp::SweepTwoRails {
+            profile: map_profile(m, profile),
+            first_rail: map_profile(m, first_rail),
+            second_rail: map_profile(m, second_rail),
+            op: *op,
+        },
         SolidOp::Primitive {
             kind,
             placement,
@@ -432,21 +476,17 @@ fn transformed_op(op: &SolidOp, m: &[[f64; 4]; 4]) -> SolidOp {
             frame,
             corner,
             sections,
+            twist,
+            certification,
             op,
         } => SolidOp::Pipe {
             profile: map_profile(m, profile),
             spine: map_profile(m, spine),
-            frame: match frame {
-                PipeFrame::Auxiliary { path } => PipeFrame::Auxiliary {
-                    path: map_profile(m, path),
-                },
-                PipeFrame::Binormal { direction } => PipeFrame::Binormal {
-                    direction: map_vector(m, *direction),
-                },
-                other => other.clone(),
-            },
+            frame: map_frame(m, frame),
             corner: *corner,
             sections: sections.iter().map(|s| map_profile(m, s)).collect(),
+            twist: twist.clone(),
+            certification: *certification,
             op: *op,
         },
         // What lies on the solid is looked for where the transform puts
@@ -454,12 +494,16 @@ fn transformed_op(op: &SolidOp, m: &[[f64; 4]; 4]) -> SolidOp {
         SolidOp::PipeThrough {
             profile,
             path,
+            placed_edge_start,
             frame,
             corner,
             sections,
+            twist,
+            certification,
             op,
         } => SolidOp::PipeThrough {
             profile: map_section(m, profile),
+            placed_edge_start: *placed_edge_start,
             path: match path {
                 kernel_api::PipePath::Profile(p) => {
                     kernel_api::PipePath::Profile(map_profile(m, p))
@@ -477,18 +521,35 @@ fn transformed_op(op: &SolidOp, m: &[[f64; 4]; 4]) -> SolidOp {
                     edges: edges.iter().map(|e| map_edge(m, e)).collect(),
                 },
             },
-            frame: match frame {
-                PipeFrame::Auxiliary { path } => PipeFrame::Auxiliary {
-                    path: map_profile(m, path),
-                },
-                PipeFrame::Binormal { direction } => PipeFrame::Binormal {
-                    direction: map_vector(m, *direction),
-                },
-                other => other.clone(),
-            },
+            frame: map_frame(m, frame),
             corner: *corner,
             sections: sections.iter().map(|s| map_section(m, s)).collect(),
+            twist: twist.clone(),
+            certification: *certification,
             op: *op,
+        },
+        other => other.clone(),
+    }
+}
+
+fn map_frame(m: &[[f64; 4]; 4], frame: &PipeFrame) -> PipeFrame {
+    let support = |probe: &kernel_api::FaceProbe| kernel_api::FaceProbe {
+        point: map_point(m, probe.point),
+        normal: map_vector(m, probe.normal),
+        name: 0,
+    };
+    match frame {
+        PipeFrame::Auxiliary { path } => PipeFrame::Auxiliary {
+            path: map_profile(m, path),
+        },
+        PipeFrame::Binormal { direction } => PipeFrame::Binormal {
+            direction: map_vector(m, *direction),
+        },
+        PipeFrame::SurfaceNormal { support: probe } => PipeFrame::SurfaceNormal {
+            support: support(probe),
+        },
+        PipeFrame::FaceNormal { support: probe } => PipeFrame::FaceNormal {
+            support: support(probe),
         },
         other => other.clone(),
     }
@@ -638,19 +699,20 @@ pub(crate) fn moved(
         .shape)
 }
 
-/// A copy of `shape` mirrored by the reflecting isometry `matrix`.
+/// An independent copy reflected across the plane through `origin`.
 pub(crate) fn mirrored(
     model: &mut Model,
     shape: &Shape,
-    matrix: &[[f64; 4]; 4],
+    origin: [f64; 3],
+    normal: [f64; 3],
 ) -> Result<Shape, String> {
-    if !is_isometry(matrix) {
-        return Err("a mirror must keep lengths".into());
-    }
+    let direction =
+        Direction::new(vector(normal), tol()).map_err(|_| "a mirror plane needs a normal")?;
+    let mirror = Transform::plane_mirror(point(origin), direction);
     let fresh = copied(model, shape)
         .map_err(|e| format!("copying the shape failed: {e}"))?
         .shape;
-    Ok(transformed(model, &fresh, reflection_of(matrix))
+    Ok(transformed(model, &fresh, mirror)
         .map_err(|e| format!("mirroring the shape failed: {e}"))?
         .shape)
 }

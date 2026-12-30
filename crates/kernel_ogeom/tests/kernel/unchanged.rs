@@ -45,6 +45,7 @@ fn hole(sketch: FeatureId, reversed: bool) -> DesignFeature {
         thread: None,
         threaded: false,
         modeled_thread: false,
+        wall_thread: true,
         thread_depth: 0.0,
         fit: wb_design::HoleFit::Normal,
         drill_point: wb_design::DrillPoint::Flat,

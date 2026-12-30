@@ -77,6 +77,10 @@ fn made_alone(id: &str, size: f64) -> Option<Value> {
         .ok()?;
     doc.add_feature_in_body(rectangle(size / 2.0), "path".into(), Some(body))
         .ok()?;
+    if id == "design.two_rail" {
+        doc.add_feature_in_body(rectangle(size / 3.0), "second_rail".into(), Some(body))
+            .ok()?;
+    }
     let pad = feature(&mut doc, "design.pad", sketch, size)?;
     doc.add_feature_in_body(pad, "pad".into(), Some(body))
         .ok()?;
@@ -99,6 +103,16 @@ fn feature(doc: &mut Document, tool: &str, sketch: FeatureId, size: f64) -> Opti
     });
     let given = crate::Given {
         scripted: true,
+        rails: if tool == "design.two_rail" {
+            let others: Vec<_> = crate::build::sketches_of_body(ctx.document, body)
+                .into_iter()
+                .map(|(id, _)| id)
+                .filter(|id| *id != sketch)
+                .collect();
+            Some([*others.first()?, *others.get(1)?])
+        } else {
+            None
+        },
         ..Default::default()
     };
     DesignWorkbench::feature_for_tool(tool, None, &ctx, body, given)
