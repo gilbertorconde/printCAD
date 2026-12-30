@@ -557,10 +557,21 @@ impl DesignWorkbench {
             .into_iter()
             .filter(|s| Some(*s) != own_sketch)
             .collect();
+        let dependencies = match &feature {
+            DesignFeature::Pipe { orientation, .. } if orientation.requires_certification() => {
+                Some(feature.dependencies_in(ctx.document, body, None))
+            }
+            _ => None,
+        };
         let id = ctx
             .document
             .add_feature_in_body(feature, name.clone(), Some(body))
             .map_err(|e| format!("Failed to create {base}: {e}"))?;
+        if let Some(dependencies) = dependencies
+            && ctx.document.feature_tree().dependencies(id) != dependencies
+        {
+            ctx.document.set_feature_dependencies(id, dependencies);
+        }
         ctx.document.mark_feature_dirty(id);
         if own_sketch.is_some()
             && let Err(why) = text_feature::sync(ctx.document, id)

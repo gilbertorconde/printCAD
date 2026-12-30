@@ -451,7 +451,7 @@ impl DesignWorkbench {
         }
         self.name_row(f, ctx, feature_id, &node.name);
         self.repair_notice(f, ctx);
-        let deps_before = feature.dependencies();
+        let deps_before = ctx.document.feature_tree().dependencies(feature_id);
         let sketch_before = feature.sketch();
         let (changed, formula_edits) = {
             let shown: &WorkbenchRuntimeContext = ctx;
@@ -557,7 +557,12 @@ impl DesignWorkbench {
         sketch_before: Option<FeatureId>,
         feature: &DesignFeature,
     ) {
-        let deps_after = feature.dependencies();
+        let deps_after = ctx
+            .document
+            .get_feature_meta(feature_id)
+            .and_then(|node| node.body)
+            .map(|body| feature.dependencies_in(ctx.document, body, Some(feature_id)))
+            .unwrap_or_else(|| feature.dependencies());
         let before = ctx
             .document
             .get_feature_data(feature_id)
@@ -1076,6 +1081,142 @@ mod tests {
                 matches!(widget, Widget::Caption(c) if c.text.starts_with("Achieved bound: "))
             })
         );
+    }
+
+    #[test]
+    fn pipe_support_tasks_pick_repick_track_history_and_restore_on_cancel() {
+        for (label, kind) in [
+            ("Surface normal", "SurfaceNormal"),
+            ("Face normal", "FaceNormal"),
+        ] {
+            let Scene {
+                mut doc,
+                first,
+                second,
+                pad,
+                other_pad,
+            } = scene();
+            let body = doc.get_feature_meta(first).unwrap().body.unwrap();
+            let foreign = doc.create_body(None);
+            let mut geometry = bare_geometry(None);
+            geometry.mesh = std::sync::Arc::new(kernel_api::TriMesh {
+                face_names: vec![701, 702],
+                face_makers: [pad, other_pad]
+                    .map(|id| kernel_api::naming::name_of_id(id.0.as_bytes()))
+                    .to_vec(),
+                ..Default::default()
+            });
+            doc.derived_mut().set_imported_geometry(body, geometry);
+            let feature = DesignFeature::from_json(&serde_json::json!({"Pipe": {
+                "profile": first, "spine": second, "subtractive": false
+            }}))
+            .unwrap();
+            let id = doc
+                .add_feature_in_body(feature, "Pipe".into(), Some(body))
+                .unwrap();
+            let before = doc.get_feature_data(id).unwrap().clone();
+            let mut wb = DesignWorkbench::default();
+            let panel = panel();
+            open(&mut wb, &panel, &mut doc, id);
+            core_document::history::assert_cancel_takes_back(&mut doc, |doc| {
+                let mut ctx = core_document::testing::ctx(doc);
+                ctx.active_document_object = Some(id);
+                ctx.selected_body_id = Some(body.0);
+                let widgets = wb.task_widgets(&mut ctx, id);
+                let select = bench_api::walk_widgets(&widgets)
+                    .into_iter()
+                    .find_map(|widget| match widget {
+                        Widget::Select(select) if select.label == "Orientation" => Some(select),
+                        _ => None,
+                    })
+                    .unwrap();
+                let index = select
+                    .options
+                    .iter()
+                    .position(|option| option == label)
+                    .unwrap();
+                wb.task_event(
+                    &mut ctx,
+                    id,
+                    &PanelEvent::Choice {
+                        id: select.id.clone(),
+                        index,
+                    },
+                );
+                assert!(ctx.document.get_feature_data(id).unwrap()["Pipe"]["orientation"][kind]["support"].is_null());
+                assert_eq!(
+                    ctx.document.get_feature_data(id).unwrap()["Pipe"]["certification"],
+                    0.001
+                );
+                let widgets = wb.task_widgets(&mut ctx, id);
+                let error = widget_id(&widgets, "Maximum error").unwrap();
+                let requested = 0.000_000_000_123_456_789;
+                wb.task_event(
+                    &mut ctx,
+                    id,
+                    &PanelEvent::Number {
+                        id: error,
+                        value: requested,
+                    },
+                );
+                for (name, maker, point) in [
+                    (701, pad, [1.0, 2.0, 3.0]),
+                    (702, other_pad, [4.0, 5.0, 6.0]),
+                ] {
+                    ctx.selected_face = Some(core_document::FaceRef {
+                        name,
+                        point,
+                        normal: [0.0, 1.0, 0.0],
+                        surface: None,
+                    });
+                    let widgets = wb.task_widgets(&mut ctx, id);
+                    let button = widget_id(&widgets, "Use selected support face").unwrap();
+                    wb.task_event(&mut ctx, id, &PanelEvent::Button { id: button });
+                    let data = ctx.document.get_feature_data(id).unwrap();
+                    assert_eq!(data["Pipe"]["orientation"][kind]["support"]["name"], name);
+                    assert_eq!(
+                        data["Pipe"]["orientation"][kind]["support"]["point"],
+                        serde_json::json!(point)
+                    );
+                    assert_eq!(data["Pipe"]["certification"], requested);
+                    assert_eq!(
+                        ctx.document.feature_tree().dependencies(id),
+                        vec![first, second, maker]
+                    );
+                    assert!(ctx.document.get_feature_meta(id).unwrap().dirty);
+                }
+                let picked = ctx.document.get_feature_data(id).unwrap().clone();
+                ctx.selected_body_id = Some(foreign.0);
+                ctx.selected_face = Some(core_document::FaceRef {
+                    name: 999,
+                    point: [9.0; 3],
+                    normal: [1.0, 0.0, 0.0],
+                    surface: None,
+                });
+                let widgets = wb.task_widgets(&mut ctx, id);
+                let button = widget_id(&widgets, "Use selected support face").unwrap();
+                wb.task_event(&mut ctx, id, &PanelEvent::Button { id: button });
+                assert_eq!(ctx.document.get_feature_data(id), Some(&picked));
+                let widgets = wb.task_widgets(&mut ctx, id);
+                let choice = widget_id(&widgets, "Orientation").unwrap();
+                wb.task_event(
+                    &mut ctx,
+                    id,
+                    &PanelEvent::Choice {
+                        id: choice,
+                        index: 0,
+                    },
+                );
+                assert_eq!(
+                    ctx.document.feature_tree().dependencies(id),
+                    vec![first, second]
+                );
+                drop(ctx);
+                frame(&mut wb, &panel, doc, Some(id), CANCEL, vec![]);
+            });
+            assert_eq!(doc.get_feature_data(id), Some(&before));
+            assert_eq!(doc.feature_tree().dependencies(id), vec![first, second]);
+        }
     }
 
     /// A formula typed into a field goes to the feature and leaves its

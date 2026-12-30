@@ -301,7 +301,15 @@ pub(super) fn sweep_editor(
                 (*profile, profile_face),
                 (path_edges, path_borrowed, path_curves),
             );
-            changed |= pipe_orientation_editor(f, ctx, fx, (body, feature_id), *spine, orientation);
+            let orientation_changed =
+                pipe_orientation_editor(f, ctx, fx, (body, feature_id), *spine, orientation);
+            if orientation_changed
+                && orientation.requires_certification()
+                && certification.is_none()
+            {
+                *certification = Some(0.001);
+            }
+            changed |= orientation_changed;
             changed |= pick(f, "Corners", &PipeCorner::ALL, corner, |candidate| {
                 candidate.label()
             });
@@ -934,6 +942,12 @@ fn pipe_orientation_editor(
     let mut changed = false;
     // A binormal starts square to the path's plane, where it holds.
     let normal = crate::build::sketch_normal(ctx.document, spine).unwrap_or([0.0, 0.0, 1.0]);
+    let support = match orientation {
+        PipeOrientation::SurfaceNormal { support } | PipeOrientation::FaceNormal { support } => {
+            *support
+        }
+        _ => None,
+    };
     let kinds = [
         PipeOrientation::Standard,
         PipeOrientation::Frenet,
@@ -944,13 +958,16 @@ fn pipe_orientation_editor(
             z: normal[2],
         },
         PipeOrientation::Fixed,
+        PipeOrientation::SurfaceNormal { support },
+        PipeOrientation::FaceNormal { support },
     ];
     let at = kinds
         .iter()
         .position(|k| std::mem::discriminant(orientation) == std::mem::discriminant(k));
     let hint = "Standard keeps the section from twisting; Frenet turns it with the \
                 path's curvature; an auxiliary path turns it to face a second path; \
-                a binormal holds one direction of it fixed; fixed keeps it as drawn";
+                a binormal holds one direction of it fixed; fixed keeps it as drawn; \
+                support normals follow a picked surface or its trimmed face and require certification";
     let picked = f.select_hinted(
         "Orientation",
         Select {
@@ -983,6 +1000,34 @@ fn pipe_orientation_editor(
                 (z, ("Binormal Z:", "binormal_z")),
             ] {
                 changed |= number_drag(f, fx, value, label);
+            }
+        }
+        PipeOrientation::SurfaceNormal { support } | PipeOrientation::FaceNormal { support } => {
+            f.flow("Support face", true, |f| {
+                match support {
+                    Some(face) => mono_value(f, &coords(face.point), true),
+                    None => mono_value(f, "(none)", false),
+                }
+                let picked = ctx
+                    .selected_face_in(body)
+                    .filter(|_| ctx.selected_body_id.is_none_or(|id| id == body.0));
+                if use_button(
+                    f,
+                    "Use selected support face",
+                    picked.is_some(),
+                    "Pick a face of this body's solid before the pipe",
+                ) && let Some(face) = picked
+                {
+                    *support = Some(FacePick::of(face));
+                    changed = true;
+                }
+            });
+            if support.is_none() {
+                f.note(
+                    NoteKind::Info,
+                    None,
+                    "Pick a support face on the solid before this pipe",
+                );
             }
         }
         PipeOrientation::Standard | PipeOrientation::Frenet | PipeOrientation::Fixed => {}

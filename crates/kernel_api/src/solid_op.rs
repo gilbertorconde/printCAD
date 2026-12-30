@@ -404,6 +404,12 @@ pub enum PipeFrame {
     /// The section keeps a fixed binormal: the world-space direction square
     /// to the path that the section's frame holds all the way.
     Binormal { direction: [f64; 3] },
+    /// Keep the normal of the picked face's placed, untrimmed carrier as
+    /// the section's first axis. The face belongs to the running solid.
+    /// Requires a certified pipe without further sections.
+    SurfaceNormal { support: FaceProbe },
+    /// As `SurfaceNormal`, restricted to the actual trimmed support face.
+    FaceNormal { support: FaceProbe },
     /// The section keeps its orientation in space: carried along the path
     /// without ever turning, as it is drawn.
     Fixed,

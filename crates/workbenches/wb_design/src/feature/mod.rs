@@ -1737,6 +1737,23 @@ mod tests {
             DesignFeature::from_json(&feature.to_json()).unwrap(),
             feature
         );
+        let support = FacePick {
+            point: [3.0, 4.0, 5.0],
+            normal: [0.0, 1.0, 0.0],
+            name: 712,
+        };
+        for kind in ["SurfaceNormal", "FaceNormal"] {
+            for picked in [None, Some(support)] {
+                let mut saved = feature.to_json();
+                saved["Pipe"]["orientation"] = serde_json::json!({kind: {"support": picked}});
+                let read = DesignFeature::from_json(&saved).unwrap();
+                assert_eq!(read.to_json(), saved);
+                assert_eq!(
+                    read.placing_faces(),
+                    picked.as_ref().into_iter().collect::<Vec<_>>()
+                );
+            }
+        }
     }
 
     #[test]

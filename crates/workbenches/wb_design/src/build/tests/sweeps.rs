@@ -548,6 +548,86 @@ fn a_pipe_hands_its_orientation_corners_and_sections_to_the_kernel() {
             assert_eq!(actual.map(f64::to_bits), requested.map(f64::to_bits));
         }
     }
+
+    let support = crate::feature::FacePick {
+        point: [2.0, 3.0, 7.0],
+        normal: [0.0, 0.0, 1.0],
+        name: 735,
+    };
+    for surface in [true, false] {
+        for through in [false, true] {
+            for (picked, certification, has_solid, error) in [
+                (None, Some(0.001), true, Some("pick a support face")),
+                (Some(support), None, true, Some("requires certification")),
+                (Some(support), Some(0.001), false, Some("needs a solid")),
+                (Some(support), Some(0.001), true, None),
+            ] {
+                let mut doc = doc.clone();
+                if has_solid {
+                    add(&mut doc, body, pad(profile, 7.0), "Base");
+                }
+                let orientation = if surface {
+                    PipeOrientation::SurfaceNormal { support: picked }
+                } else {
+                    PipeOrientation::FaceNormal { support: picked }
+                };
+                let mut feature = pipe(orientation);
+                if let DesignFeature::Pipe {
+                    certification: requested,
+                    path_edges,
+                    sections,
+                    ..
+                } = &mut feature
+                {
+                    *requested = certification;
+                    sections.clear();
+                    if through {
+                        path_edges.push(crate::feature::EdgePick {
+                            point: [0.0; 3],
+                            direction: [0.0, 0.0, 1.0],
+                            faces: [0; 2],
+                        });
+                    }
+                }
+                let id = add(&mut doc, body, feature, "Supported pipe");
+                let result = body_build_ops(&doc, body);
+                if let Some(message) = error {
+                    let error = result.unwrap_err();
+                    assert_eq!(error.feature, Some(id));
+                    assert!(error.message.contains(message), "{error:?}");
+                    continue;
+                }
+                let plan = result.unwrap();
+                let expected = kernel_api::FaceProbe {
+                    point: [2.0, 3.0, 7.0],
+                    normal: [0.0, 0.0, 1.0],
+                    name: 735,
+                };
+                let (frame, actual) = match plan.ops.last().unwrap() {
+                    SolidOp::Pipe {
+                        frame,
+                        certification,
+                        ..
+                    } if !through => (frame, certification),
+                    SolidOp::PipeThrough {
+                        frame,
+                        certification,
+                        ..
+                    } if through => (frame, certification),
+                    other => panic!("unexpected supported pipe: {other:?}"),
+                };
+                assert_eq!(*actual, Some(0.001));
+                assert_eq!(
+                    *frame,
+                    if surface {
+                        kernel_api::PipeFrame::SurfaceNormal { support: expected }
+                    } else {
+                        kernel_api::PipeFrame::FaceNormal { support: expected }
+                    }
+                );
+            }
+        }
+    }
 }
 
 /// A loft with both ends free plans the loft it always did; a condition at

@@ -74,6 +74,10 @@ pub enum PipeOrientation {
     },
     /// The section keeps its orientation in space, as it is drawn.
     Fixed,
+    /// The section follows the placed, untrimmed surface of a picked face.
+    SurfaceNormal { support: Option<FacePick> },
+    /// The section follows the actual trimmed face picked on the solid.
+    FaceNormal { support: Option<FacePick> },
 }
 
 impl PipeOrientation {
@@ -92,7 +96,13 @@ impl PipeOrientation {
             PipeOrientation::Auxiliary { .. } => "Auxiliary path",
             PipeOrientation::Binormal { .. } => "Binormal",
             PipeOrientation::Fixed => "Fixed",
+            PipeOrientation::SurfaceNormal { .. } => "Surface normal",
+            PipeOrientation::FaceNormal { .. } => "Face normal",
         }
+    }
+
+    pub(crate) fn requires_certification(&self) -> bool {
+        matches!(self, Self::SurfaceNormal { .. } | Self::FaceNormal { .. })
     }
 }
 

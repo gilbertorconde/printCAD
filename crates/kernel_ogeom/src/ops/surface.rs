@@ -796,6 +796,9 @@ fn sweep(
                 .map_err(|_| "the sweep's binormal has no direction".to_string())?,
         ),
         PipeFrame::RotationMinimizing | PipeFrame::Auxiliary { .. } => PipeLaw::RotationMinimizing,
+        PipeFrame::SurfaceNormal { .. } | PipeFrame::FaceNormal { .. } => {
+            return Err("support-normal frames require a certified solid pipe".into());
+        }
     };
     let mut sheets = Vec::new();
     for curve in profiles {

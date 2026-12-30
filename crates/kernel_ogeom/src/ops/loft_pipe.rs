@@ -2,7 +2,7 @@
 
 use kernel_api::{LoftEnd, LoftSection, PipeCorner, PipeFrame, PipePath, Profile};
 use ogeom::algo::transformed;
-use ogeom::geom::Curve3d;
+use ogeom::geom::{Curve3d, SurfaceGeometry, Transformable};
 use ogeom::math::{Axis, Direction, Point, Transform, Vector};
 use ogeom::offset::{
     LoftContact, PipeCorners, PipeLaw, make_loft, make_loft_skinned, make_loft_skinned_closed,
@@ -426,8 +426,10 @@ fn solid_rail(model: &mut Model, rail: &Profile, which: &str) -> Result<Shape, S
 /// turning the path's sharp corners as `corner` says; with further
 /// `sections`, the section changes shape down the path through each, where
 /// the path crosses its plane.
+#[allow(clippy::too_many_arguments)]
 pub fn pipe_tool(
     model: &mut Model,
+    base: Option<&Shape>,
     prof: &Profile,
     spine: &Profile,
     frame: &PipeFrame,
@@ -444,6 +446,7 @@ pub fn pipe_tool(
     }
     pipe_from(
         model,
+        base,
         built,
         normal,
         (&spine_wire, Anchor::Occurrence),
@@ -559,6 +562,7 @@ pub fn pipe_through_tool(
     };
     pipe_from(
         model,
+        base,
         built,
         normal,
         (&spine_wire, anchor),
@@ -589,6 +593,7 @@ enum Anchor {
 #[allow(clippy::too_many_arguments)]
 fn pipe_from(
     model: &mut Model,
+    base: Option<&Shape>,
     built: profile::BuiltProfile,
     normal: Direction,
     spine: (&Shape, Anchor),
@@ -605,6 +610,35 @@ fn pipe_from(
             return Err("certified pipes do not support corner transitions".into());
         }
     }
+    let support = match frame {
+        PipeFrame::SurfaceNormal { support } | PipeFrame::FaceNormal { support } => {
+            if certification.is_none() {
+                return Err("support-normal pipes require a certification tolerance".into());
+            }
+            if !support
+                .point
+                .iter()
+                .chain(&support.normal)
+                .all(|v| v.is_finite())
+            {
+                return Err("the pipe's support face probe must be finite".into());
+            }
+            let base = base.ok_or("the pipe's support face needs an existing solid")?;
+            Some(
+                crate::probe::face_for(model, base, support, crate::probe::Reach::Pick)
+                    .map_err(|e| format!("the pipe's support face: {e}"))?,
+            )
+        }
+        _ => None,
+    };
+    let surface = if matches!(frame, PipeFrame::SurfaceNormal { .. }) {
+        Some(support_surface(
+            model,
+            support.as_ref().expect("resolved above"),
+        )?)
+    } else {
+        None
+    };
     let (spine_wire, anchor) = spine;
     // The walls are named after the profile's segments.
     crate::naming::record_profile(&built);
@@ -634,6 +668,12 @@ fn pipe_from(
         PipeFrame::Auxiliary { .. } => PipeLaw::Auxiliary {
             guide: guide.as_ref().expect("built above"),
         },
+        PipeFrame::SurfaceNormal { .. } => {
+            PipeLaw::SurfaceNormal(surface.as_ref().expect("placed above"))
+        }
+        PipeFrame::FaceNormal { .. } => {
+            PipeLaw::FaceNormal(support.as_ref().expect("resolved above"))
+        }
         PipeFrame::Fixed => PipeLaw::Fixed,
     };
     let corners = match corner {
@@ -696,6 +736,29 @@ fn pipe_from(
     )
     .map(|built| (traced(built), None))
     .map_err(|e| format!("pipe sweep failed: {e}"))
+}
+
+/// The support face's untrimmed carrier, including both geometry and
+/// occurrence placements, in the body's frame.
+fn support_surface(model: &Model, face: &Shape) -> Result<SurfaceGeometry, String> {
+    let data = model
+        .node(face)
+        .and_then(|node| node.data().as_face())
+        .ok_or("the pipe's support is not a face")?;
+    let surface = model
+        .geometry()
+        .surface(data.surface)
+        .ok_or("the pipe's support face has no surface")?;
+    let occurrence = face
+        .transform(model.datums())
+        .map_err(|e| format!("placing the pipe's support face failed: {e}"))?;
+    let geometry = data
+        .location
+        .composed(model.datums())
+        .map_err(|e| format!("placing the pipe's support surface failed: {e}"))?;
+    surface
+        .transformed(&(occurrence * geometry), tol())
+        .map_err(|e| format!("placing the pipe's support surface failed: {e}"))
 }
 
 /// Start point and unit tangent of a wire's first edge.

@@ -21,8 +21,8 @@ pub enum PatternTool {
     /// Re-run this shape-producing op per instance.
     Op(Box<SolidOp>),
     /// Re-apply a solid as it stands: the whole running solid, or the
-    /// tool of an op that reads the solid it was built on (a face swept
-    /// off it), which a moved copy of the op would not find.
+    /// tool of an op that reads the solid it was built on (a section or
+    /// support face), which a moved copy of the op would not find.
     Solid(Shape),
 }
 
@@ -168,6 +168,7 @@ pub(crate) fn build_tool_op(
             ..
         } => super::loft_pipe::pipe_tool(
             model,
+            base,
             profile,
             spine,
             frame,
@@ -476,15 +477,7 @@ fn transformed_op(op: &SolidOp, m: &[[f64; 4]; 4]) -> SolidOp {
         } => SolidOp::Pipe {
             profile: map_profile(m, profile),
             spine: map_profile(m, spine),
-            frame: match frame {
-                PipeFrame::Auxiliary { path } => PipeFrame::Auxiliary {
-                    path: map_profile(m, path),
-                },
-                PipeFrame::Binormal { direction } => PipeFrame::Binormal {
-                    direction: map_vector(m, *direction),
-                },
-                other => other.clone(),
-            },
+            frame: map_frame(m, frame),
             corner: *corner,
             sections: sections.iter().map(|s| map_profile(m, s)).collect(),
             certification: *certification,
@@ -521,19 +514,34 @@ fn transformed_op(op: &SolidOp, m: &[[f64; 4]; 4]) -> SolidOp {
                     edges: edges.iter().map(|e| map_edge(m, e)).collect(),
                 },
             },
-            frame: match frame {
-                PipeFrame::Auxiliary { path } => PipeFrame::Auxiliary {
-                    path: map_profile(m, path),
-                },
-                PipeFrame::Binormal { direction } => PipeFrame::Binormal {
-                    direction: map_vector(m, *direction),
-                },
-                other => other.clone(),
-            },
+            frame: map_frame(m, frame),
             corner: *corner,
             sections: sections.iter().map(|s| map_section(m, s)).collect(),
             certification: *certification,
             op: *op,
+        },
+        other => other.clone(),
+    }
+}
+
+fn map_frame(m: &[[f64; 4]; 4], frame: &PipeFrame) -> PipeFrame {
+    let support = |probe: &kernel_api::FaceProbe| kernel_api::FaceProbe {
+        point: map_point(m, probe.point),
+        normal: map_vector(m, probe.normal),
+        name: 0,
+    };
+    match frame {
+        PipeFrame::Auxiliary { path } => PipeFrame::Auxiliary {
+            path: map_profile(m, path),
+        },
+        PipeFrame::Binormal { direction } => PipeFrame::Binormal {
+            direction: map_vector(m, *direction),
+        },
+        PipeFrame::SurfaceNormal { support: probe } => PipeFrame::SurfaceNormal {
+            support: support(probe),
+        },
+        PipeFrame::FaceNormal { support: probe } => PipeFrame::FaceNormal {
+            support: support(probe),
         },
         other => other.clone(),
     }
