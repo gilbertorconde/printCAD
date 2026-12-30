@@ -1036,6 +1036,10 @@ pub enum DesignFeature {
         #[serde(default)]
         #[walk(setting)]
         wrap: bool,
+        /// Anchor the wrap at the centre of the curves' tight bounds.
+        #[serde(default)]
+        #[walk(setting)]
+        tight_wrap_bounds: bool,
     },
     /// Text on faces of the solid, written in a sketch of its own (hidden,
     /// standing off the face it was put on) that the feature keeps in step
@@ -1056,6 +1060,10 @@ pub enum DesignFeature {
         #[serde(default)]
         #[walk(setting)]
         wrap: bool,
+        /// As for Project, keep the centre used to place the lettering.
+        #[serde(default)]
+        #[walk(setting)]
+        tight_wrap_bounds: bool,
         /// What it says; `{formula}` shows a formula's value.
         #[walk(setting)]
         text: String,
@@ -1479,6 +1487,7 @@ mod tests {
             mode: kernel_api::ProjectMode::Emboss,
             height: 0.6,
             wrap: true,
+            tight_wrap_bounds: true,
         };
         assert_eq!(
             DesignFeature::from_json(&embossed.to_json()).unwrap(),

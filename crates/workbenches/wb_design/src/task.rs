@@ -1353,6 +1353,7 @@ mod tests {
                     mode: kernel_api::ProjectMode::Emboss,
                     height: 0.6,
                     wrap: true,
+                    tight_wrap_bounds: true,
                     text: "AB".into(),
                     font: sketch_model::text::DEFAULT_FONT.into(),
                     size: 5.0,

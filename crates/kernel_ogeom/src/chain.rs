@@ -1266,7 +1266,14 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 let solid =
                     base.ok_or_else(|| err("projecting a sketch needs an existing solid".into()))?;
                 let made = ops::project::apply(
-                    &mut model, &solid, profile, faces, *mode, *height, false, tag,
+                    &mut model,
+                    &solid,
+                    profile,
+                    faces,
+                    *mode,
+                    *height,
+                    ops::project::Mapping::Straight,
+                    tag,
                 )
                 .map_err(&err)?;
                 tool_names = made.slabs;
@@ -1277,11 +1284,21 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
                 faces,
                 mode,
                 height,
+                tight_wrap_bounds,
             } => {
                 let solid =
                     base.ok_or_else(|| err("wrapping a sketch needs an existing solid".into()))?;
                 let made = ops::project::apply(
-                    &mut model, &solid, profile, faces, *mode, *height, true, tag,
+                    &mut model,
+                    &solid,
+                    profile,
+                    faces,
+                    *mode,
+                    *height,
+                    ops::project::Mapping::Wrap {
+                        tight_wrap_bounds: *tight_wrap_bounds,
+                    },
+                    tag,
                 )
                 .map_err(&err)?;
                 tool_names = made.slabs;

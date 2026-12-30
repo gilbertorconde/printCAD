@@ -713,6 +713,7 @@ fn projections() -> Vec<(&'static str, Vec<SolidOp>)> {
     let wrap = |mode| {
         let mut ops = new_solid(profile(vec![circle([0.0, 0.0], 10.0)]), blind(20.0));
         ops.push(SolidOp::Wrap {
+            tight_wrap_bounds: false,
             profile: Profile {
                 plane: ProfilePlane {
                     origin: [0.0, -15.0, 0.0],

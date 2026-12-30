@@ -1204,6 +1204,10 @@ pub enum SolidOp {
         faces: Vec<FaceProbe>,
         mode: ProjectMode,
         height: f64,
+        /// Centre on the exact sketch bounds. A saved chord-based centre
+        /// keeps its placement when a curve's extreme falls between samples.
+        #[serde(default)]
+        tight_wrap_bounds: bool,
     },
     /// Keep the running solid's material on one side of a plane: the side
     /// `normal` points to from `origin`. A plane that leaves nothing on

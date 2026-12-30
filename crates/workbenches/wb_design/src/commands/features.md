@@ -1197,7 +1197,8 @@ faces, not through the solid.
 split along the curves). `height` is 1 mm when left out.
 
 `wrap = true` wraps the sketch onto the curved surface the faces lie on
-instead, its middle landing where the straight projection puts it. On a
+instead. Its centre lands on the nearest picked face in either direction
+along the sketch normal, passing through openings. On a
 cylinder or cone it is unrolled, every length kept, its width running round
 the axis and its height along it, and the sketch's plane must not stand square
 to the axis. On a sphere, a torus or a free-form face it is laid as a flat
