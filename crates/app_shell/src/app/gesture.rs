@@ -169,11 +169,16 @@ impl PrintCadApp {
     /// [`GestureEnd::Lost`] the active bench's pointer gesture and the
     /// camera's holds. Whether anything host side was held.
     pub(crate) fn end_gestures(&mut self, why: GestureEnd) -> bool {
+        if self.session.hover.through.take().is_some() {
+            self.session.viewport_menu = None;
+            self.redraw_needed = true;
+        }
         let ended = self.session.gestures.end(why);
         if let Some((target, value)) = ended.set {
             self.set_handle_value(target, value, true);
         }
         if why == GestureEnd::Lost {
+            self.session.hover.through_pressed = false;
             self.input.side_gesture = false;
             self.session.view.camera.forget_released([false; 3]);
             if let Some(side) = self.session.view.side_camera.as_mut() {

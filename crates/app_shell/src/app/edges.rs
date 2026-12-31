@@ -15,10 +15,10 @@ use crate::PrintCadApp;
 /// How close, in points, the cursor must come to an edge over a surface:
 /// the face under the cursor keeps the hover elsewhere, so a narrow face
 /// between two edges is not all edge.
-const EDGE_REACH_ON_SURFACE_PT: f32 = 3.0;
+pub(super) const EDGE_REACH_ON_SURFACE_PT: f32 = 3.0;
 /// How close over the background, where a silhouette edge has no face to
 /// share the hover with.
-const EDGE_REACH_PT: f32 = 6.0;
+pub(super) const EDGE_REACH_PT: f32 = 6.0;
 
 /// How near the cursor an edge's end stands, in points, to be the vertex
 /// under it.
@@ -641,17 +641,17 @@ pub(crate) fn highlight_submission(
 /// An outline segment within reach of the cursor: how far, in pixels, and
 /// how deep into the scene its nearest point lies.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct SegmentHit {
-    segment: usize,
+pub(super) struct SegmentHit {
+    pub(super) segment: usize,
     distance_px: f32,
     depth: f32,
-    point: [f32; 3],
+    pub(super) point: [f32; 3],
 }
 
 impl SegmentHit {
     /// Two segments about equally far from the cursor are told apart by
     /// depth, so the front edge wins where a back edge crosses it.
-    fn beats(&self, other: &SegmentHit) -> bool {
+    pub(super) fn beats(&self, other: &SegmentHit) -> bool {
         const SAME_PX: f32 = 1.5;
         if (self.distance_px - other.distance_px).abs() < SAME_PX {
             self.depth < other.depth
@@ -660,7 +660,7 @@ impl SegmentHit {
         }
     }
 
-    fn edge_hit(self, mesh: &TriMesh, body: Uuid, measuring: bool) -> Option<EdgeHit> {
+    pub(super) fn edge_hit(self, mesh: &TriMesh, body: Uuid, measuring: bool) -> Option<EdgeHit> {
         let pair = mesh.edges.as_chunks::<2>().0.get(self.segment)?;
         let a = Vec3::from_array(mesh.positions[pair[0] as usize]);
         let b = Vec3::from_array(mesh.positions[pair[1] as usize]);
@@ -753,7 +753,7 @@ fn mm_per_px_at(
 
 /// Whether the projection of a box comes within `reach` pixels of the
 /// cursor. A box with a corner behind the camera is never ruled out.
-fn bounds_reach(
+pub(super) fn bounds_reach(
     project: impl Fn([f32; 3]) -> Option<(f32, f32)>,
     lo: [f32; 3],
     hi: [f32; 3],
@@ -790,6 +790,30 @@ fn nearest_segment(
     shows: impl Fn(Vec2, f32) -> Option<bool>,
 ) -> Option<SegmentHit> {
     let mut best: Option<SegmentHit> = None;
+    segments_near(mesh, project, depth_of, cursor, reach_px, |hit, pixel| {
+        let depth = hit.depth;
+        // What the pick pass drew at the edge's own pixel decides; where
+        // that is unknown, the surface under the cursor does.
+        let hidden = match shows(pixel, depth) {
+            Some(shown) => !shown,
+            None => hidden_beyond.is_some_and(|limit| depth > limit),
+        };
+        if !hidden && best.is_none_or(|current| hit.beats(&current)) {
+            best = Some(hit);
+        }
+    });
+    best
+}
+
+/// Visit every segment within reach, before rejecting occluded edges.
+pub(super) fn segments_near(
+    mesh: &TriMesh,
+    project: impl Fn([f32; 3]) -> Option<(Vec2, f32)>,
+    depth_of: impl Fn(Vec3) -> f32,
+    cursor: Vec2,
+    reach_px: f32,
+    mut visit: impl FnMut(SegmentHit, Vec2),
+) {
     for (segment, pair) in mesh.edges.as_chunks::<2>().0.iter().enumerate() {
         let a = mesh.positions[pair[0] as usize];
         let b = mesh.positions[pair[1] as usize];
@@ -805,26 +829,16 @@ fn nearest_segment(
         let world_t = t * wa / ((1.0 - t) * wb + t * wa);
         let point = Vec3::from_array(a).lerp(Vec3::from_array(b), world_t);
         let depth = depth_of(point);
-        // What the pick pass drew at the edge's own pixel decides; where
-        // that is unknown, the surface under the cursor does.
-        let hidden = match shows(pa + ab * t, depth) {
-            Some(shown) => !shown,
-            None => hidden_beyond.is_some_and(|limit| depth > limit),
-        };
-        if hidden {
-            continue;
-        }
-        let hit = SegmentHit {
-            segment,
-            distance_px,
-            depth,
-            point: point.to_array(),
-        };
-        if best.is_none_or(|current| hit.beats(&current)) {
-            best = Some(hit);
-        }
+        visit(
+            SegmentHit {
+                segment,
+                distance_px,
+                depth,
+                point: point.to_array(),
+            },
+            pa + ab * t,
+        );
     }
-    best
 }
 
 #[cfg(test)]

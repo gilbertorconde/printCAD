@@ -45,6 +45,9 @@ pub(crate) struct ViewState {
 /// What lies under the pointer, in the view and in the tree.
 #[derive(Default)]
 pub(crate) struct Hover {
+    /// Select other and Tab keep their own ray, independent of GPU readback.
+    pub through: Option<Box<crate::app::input::PickStack>>,
+    pub through_pressed: bool,
     pub body: Option<Uuid>,
     pub world_pos: Option<[f32; 3]>,
     /// The triangle of `body`'s mesh the pick pass drew under the

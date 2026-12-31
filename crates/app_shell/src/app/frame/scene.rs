@@ -221,6 +221,12 @@ impl PrintCadApp {
         let scene_clip = self.scene_clip();
         let section = self.session.view.section.clone();
         let solid_caps = self.user_settings.rendering.solid_section_caps;
+        let previewing = self
+            .session
+            .hover
+            .through
+            .as_ref()
+            .is_some_and(|p| p.previewing());
         let mut imported_meshes: Vec<BodySubmission> = self
             .session
             .document
@@ -235,7 +241,7 @@ impl PrintCadApp {
                 // Selection is painted by the overlay below, never by a
                 // tint; hover brightens, and a peer's selection tints
                 // subordinate to it, so your own interaction always wins.
-                let is_hovered = self.session.hover.body == Some(body_id.0);
+                let is_hovered = !previewing && self.session.hover.body == Some(body_id.0);
                 let is_peer_selected = self
                     .session
                     .connection
@@ -785,9 +791,36 @@ impl PrintCadApp {
             });
         }
 
+        // The ray's candidate has its own paint, independent of the GPU
+        // hover. Lines draw through the faded bodies; faces draw on top.
+        let preview = self.session.hover.through.as_ref().and_then(|p| p.paint());
+        if let Some((body, mesh, revision)) = preview {
+            let lines = mesh.indices.is_empty();
+            let slot = self.overlay_ids.face_hover;
+            overlay_bodies.push((slot, body.0));
+            all_meshes.push(BodySubmission {
+                scalar: None,
+                id: slot,
+                revision,
+                mesh: Arc::clone(mesh),
+                color: HOVER_PAINT,
+                opacity: if lines { 1.0 } else { 0.55 },
+                highlight: HighlightState::None,
+                is_wireframe: false,
+                pickable: false,
+                on_top: !lines,
+                edge_color: None,
+                front_only: false,
+                vertex_colors: false,
+                instance: None,
+                section: Default::default(),
+            });
+        }
+
         // The hovered face, translucent in the hover paint, unless it is the
         // selected face already.
         if let Some(hover) = &self.session.hover.face
+            && preview.is_none()
             && self.session.tools.measure.is_none()
             && self.session.hover.edge.is_none()
             && self.session.view.pick_filter.faces()
@@ -829,6 +862,7 @@ impl PrintCadApp {
         // The hovered edge and the picked edges, drawn as line bodies over
         // the outline in the hover and selection paints.
         if let Some(hit) = &self.session.hover.edge
+            && preview.is_none()
             && self.session.tools.measure.is_none()
             && !self
                 .session

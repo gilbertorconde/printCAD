@@ -1123,6 +1123,7 @@ impl PrintCadApp {
         self.drive_mesh_histories();
         self.drive_print_layout();
 
+        self.expire_candidates();
         let draw_style = self.user_settings.rendering.draw_style;
         let wireframe = draw_style == settings::DrawStyle::Wireframe;
         let mut imported_meshes = self.body_submissions(wireframe);
@@ -1244,9 +1245,13 @@ impl PrintCadApp {
             true
         });
         self.session.drawn.shown_maps.clone_from(&data.scalar_maps);
-        // What the bench asks to see past draws faded, still pickable.
+        // Fading affects only the display; the pick pass still sees the
+        // front body when a preview ends under a stationary pointer.
+        let through = self.session.hover.through.as_deref();
         for body in imported_meshes.iter_mut() {
-            if data.faded.iter().any(|f| f.0 == body.id) {
+            if data.faded.iter().any(|f| f.0 == body.id)
+                || through.is_some_and(|p| p.fades(core_document::BodyId(body.id)))
+            {
                 body.opacity = body.opacity.min(FADED_OPACITY);
             }
         }
@@ -1609,6 +1614,9 @@ impl PrintCadApp {
             || self.session.bench_menu.is_some()
         {
             return None;
+        }
+        if let Some(stack) = &self.session.hover.through {
+            return stack.card(&self.session.document);
         }
         // An edge hovered from just outside a silhouette has no surface
         // under the cursor; the card then speaks for the edge's body.

@@ -380,38 +380,19 @@ impl Candidate {
             .or_else(|| h.world_pos.map(MeasurePick::Point));
         // Only Tab asks for occluded faces. The hover path stays on the GPU hit.
         let mut behind = Vec::new();
-        if cycle > 0
-            && !face_only
-            && let Some((eye, ray)) = app.cursor_ray()
-        {
-            for other in app.faces_under_cursor() {
-                let Some(shape) = Shape::new(doc, other.body) else {
+        if cycle > 0 && !face_only {
+            for (body, point, triangle) in app.faces_under_cursor() {
+                let Some(shape) = Shape::new(doc, body) else {
                     continue;
                 };
                 if let Some((front, p, hit)) = &face
                     && front.body == shape.body
                     && face_id_at_pick(&front.mesh, front.revision, *hit, *p)
-                        == shape.mesh.faces.get(other.triangle as usize).copied()
+                        == shape.mesh.faces.get(triangle.index as usize).copied()
                 {
                     continue;
                 }
-                let Some(tri) = shape
-                    .mesh
-                    .indices
-                    .as_chunks::<3>()
-                    .0
-                    .get(other.triangle as usize)
-                else {
-                    continue;
-                };
-                let points = tri.map(|i| Vec3::from(shape.mesh.positions[i as usize]));
-                if let Some(t) = core_document::mesh_query::ray_triangle(eye, ray, points) {
-                    let hit = HoveredTriangle {
-                        index: other.triangle,
-                        revision: shape.revision,
-                    };
-                    behind.push((shape, (eye + t * ray).to_array(), hit));
-                }
+                behind.push((shape, point, triangle));
             }
         }
         Self {
