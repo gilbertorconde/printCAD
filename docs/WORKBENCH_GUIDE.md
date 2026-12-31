@@ -172,6 +172,8 @@ fn configure(&self, context: &mut WorkbenchContext) {
   behaves. `.variants(..)` adds a dropdown.
 - `.planned(note)` shows a disabled button for a designed tool that is not
   built yet.
+- Add short user phrases to `ToolDescriptor::search_terms` for intent
+  searches. Keep IDs and shortcut bindings independent of those phrases.
 - Implement `tool_state` on `BenchTools` for the current selection. Use
   `core_document::workbench::ToolState::blocked("Select a flat face first.")`
   to explain a missing input, or `ToolState::ready(rank)` when the tool can

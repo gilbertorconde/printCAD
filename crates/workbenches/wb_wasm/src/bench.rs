@@ -732,6 +732,7 @@ impl Workbench for WasmWorkbench {
                 .icon(self.icon(&tool.icon))
                 .row(tool.row.clamp(1, 2));
             descriptor.shortcuts = chords(&tool.shortcuts);
+            descriptor.search_terms.clone_from(&tool.search_terms);
             context.register_tool(descriptor);
         }
         for action in &self.registration.actions {

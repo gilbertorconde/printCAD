@@ -261,6 +261,9 @@ pub struct Tool {
     /// Default keys, such as `"G"` or `"Shift+G"`.
     #[serde(default)]
     pub shortcuts: Vec<String>,
+    /// Other words for finding this tool in command search.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub search_terms: Vec<String>,
     /// What to do when this tool appears in the frame's disabled list.
     #[serde(default)]
     pub disabled_hint: String,
@@ -281,6 +284,7 @@ impl Default for Tool {
             row: one(),
             category: None,
             shortcuts: Vec::new(),
+            search_terms: Vec::new(),
             disabled_hint: String::new(),
         }
     }
