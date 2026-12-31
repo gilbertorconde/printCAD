@@ -285,6 +285,8 @@ pub enum DocumentOp {
         id: FeatureId,
         workbench_id: WorkbenchId,
         name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        marks: Option<Box<crate::TreeMarks>>,
         body: Option<BodyId>,
         deps: Vec<FeatureId>,
         data: serde_json::Value,
@@ -339,6 +341,10 @@ pub enum DocumentOp {
         id: FeatureId,
         made_by: Option<String>,
         package_source: Option<String>,
+    },
+    SetTreeMarks {
+        id: FeatureId,
+        marks: Option<Box<crate::TreeMarks>>,
     },
     SetFeatureVisible {
         id: FeatureId,

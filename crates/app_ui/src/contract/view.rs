@@ -128,6 +128,7 @@ pub enum PropertyTab {
     View,
     #[default]
     Data,
+    Graph,
 }
 
 /// A point or a line the Physical group can take a body's inertia about,
