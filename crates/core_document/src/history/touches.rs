@@ -106,6 +106,7 @@ impl Touches {
             Op::UpdateFeatureData { id, .. }
             | Op::PatchFeatureData { id, .. }
             | Op::RenameFeature { id, .. }
+            | Op::SetTreeMarks { id, .. }
             | Op::SetFeatureOrigin { id, .. }
             | Op::SetFeatureVisible { id, .. }
             | Op::SetFeatureSuppressed { id, .. }

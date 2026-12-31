@@ -252,6 +252,14 @@ pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboV
                         }
                     }
                 });
+                let scope = feature_tree::organize::controls(
+                    ui,
+                    document,
+                    selected_id,
+                    tree_also,
+                    &mut result.commands,
+                );
+                let needle = filter.trim().to_lowercase();
 
                 if !tree_model.rollbacks.is_empty() {
                     egui::ScrollArea::vertical()
@@ -353,8 +361,9 @@ pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboV
                             feature_tree::TreeDrawOptions::new(
                                 Some(selected_id),
                                 editing_feature,
-                                filter.trim(),
+                                &needle,
                             )
+                            .scoped(&scope)
                             .with_also(tree_also)
                             .revealing(reveal_body)
                             .jumping_to(jump_to)

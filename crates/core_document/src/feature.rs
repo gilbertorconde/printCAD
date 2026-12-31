@@ -73,12 +73,24 @@ pub trait WorkbenchFeature: Serialize + serde::de::DeserializeOwned + Send + Syn
     fn name(&self) -> &str;
 }
 
+/// Organization belongs to the row, not to the build DAG.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TreeMarks {
+    pub folder: String,
+    pub group: String,
+    pub favorite: bool,
+    pub color: Option<[u8; 3]>,
+}
+
 /// A feature node in the tree (type-erased).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FeatureNode {
     pub id: FeatureId,
     pub workbench_id: WorkbenchId,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marks: Option<Box<TreeMarks>>,
     /// Owning body for this feature (if any). Used for tree hierarchy / grouping.
     #[serde(default)]
     pub body: Option<BodyId>,
@@ -272,6 +284,7 @@ impl FeatureNode {
             id,
             workbench_id: F::workbench_id(),
             name: feature.name().to_string(),
+            marks: None,
             body: None,
             visible: true,
             suppressed: false,
@@ -554,6 +567,7 @@ mod tests {
             id,
             workbench_id: WorkbenchId::new("wb.test"),
             name: "test".into(),
+            marks: None,
             body: None,
             visible: true,
             suppressed: false,
