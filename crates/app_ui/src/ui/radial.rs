@@ -19,7 +19,7 @@ pub fn draw(ctx: &egui::Context, viewport: Rect, view: &RadialView) {
         egui::Order::Foreground,
         egui::Id::new("radial_menu"),
     ));
-    let outer = REACH + CHIP + 8.0;
+    let outer = RadialView::RADIUS;
     painter.circle(
         centre,
         outer,
@@ -28,10 +28,13 @@ pub fn draw(ctx: &egui::Context, viewport: Rect, view: &RadialView) {
     );
     painter.circle_stroke(centre, 24.0, Stroke::new(1.0, BORDER));
     let share = std::f32::consts::TAU / view.slices.len().max(1) as f32;
-    for (i, (icon, _)) in view.slices.iter().enumerate() {
+    for (i, (icon, label, enabled)) in view.slices.iter().enumerate() {
+        if label.is_empty() {
+            continue;
+        }
         let turn = i as f32 * share;
         let at: Pos2 = centre + Vec2::new(turn.sin(), -turn.cos()) * REACH;
-        let lit = view.pointed == Some(i);
+        let lit = *enabled && view.pointed == Some(i);
         painter.circle(
             at,
             CHIP,
@@ -41,16 +44,33 @@ pub fn draw(ctx: &egui::Context, viewport: Rect, view: &RadialView) {
         if let Some(texture) = ui_kit::icon::texture(ctx, icon) {
             let rect = Rect::from_center_size(at, Vec2::splat(18.0));
             let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-            painter.image(texture.id(), rect, uv, if lit { TEXT1 } else { TEXT2 });
+            let tint = if !enabled {
+                TEXT3
+            } else if lit {
+                TEXT1
+            } else {
+                TEXT2
+            };
+            painter.image(texture.id(), rect, uv, tint);
         }
     }
     let named = view.pointed.and_then(|i| view.slices.get(i));
-    if let Some((_, label)) = named {
-        painter.text(
-            centre + vec2(0.0, outer + 14.0),
-            Align2::CENTER_CENTER,
-            label,
-            sans_medium(FONT_SM),
+    if let Some((_, label, _)) = named {
+        let y = centre.y + outer + RadialView::CAPTION / 2.0;
+        let text = painter.layout_no_wrap(label.clone(), sans_medium(FONT_SM), TEXT1);
+        let x = if text.size().x >= viewport.width() {
+            viewport.center().x
+        } else {
+            let half = text.size().x / 2.0;
+            centre
+                .x
+                .clamp(viewport.left() + half, viewport.right() - half)
+        };
+        painter.with_clip_rect(viewport).galley(
+            Align2::CENTER_CENTER
+                .anchor_size(pos2(x, y), text.size())
+                .min,
+            text,
             TEXT1,
         );
     }

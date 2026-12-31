@@ -335,8 +335,18 @@ impl UiLayer {
             &mut out.commands,
         );
 
-        let actions =
-            (settings.show_selection_actions && inputs.screen == Screen::Workspace).then(|| {
+        let popup = egui::Id::new((
+            "selection_actions",
+            inputs.active_workbench.0.as_str(),
+            self.active_tab,
+        ));
+        if inputs.open_selection_actions {
+            egui::Popup::open_id(ui.ctx(), popup);
+        }
+        let full_menu = egui::Popup::is_id_open(ui.ctx(), popup);
+        let actions = ((settings.show_selection_actions || full_menu)
+            && inputs.screen == Screen::Workspace)
+            .then(|| {
                 let selected = inputs.tree_selection.is_some()
                     || inputs.bodies_selected
                     || !ctx.selected_edges.is_empty()
@@ -348,13 +358,23 @@ impl UiLayer {
                     || self.host_task.is_some()
                     || !out.active_tool.active_ids.is_empty()
                     || ui.ctx().dragged_id().is_some();
-                actions::Actions::for_selection(
+                let mut choices = actions::Actions::for_selection(
                     inputs.registry,
                     &inputs.active_workbench.0,
                     settings,
                     &ctx,
-                    selected && !busy,
-                )
+                    selected && (!busy || full_menu),
+                );
+                if full_menu {
+                    choices.open_list(
+                        popup,
+                        inputs.registry,
+                        &inputs.active_workbench.0,
+                        settings,
+                        &ctx,
+                    );
+                }
+                choices
             });
         tab_bar::draw_tab_bar(
             ui,

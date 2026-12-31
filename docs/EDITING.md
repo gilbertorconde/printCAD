@@ -179,6 +179,8 @@ Selection actions**, hide individual suggestions or turn the strip off.
 
 ![The compact Actions menu beside the document tabs after selecting a flat face](images/selection-actions.png)
 
+![The on-demand radial menu for a selected planar face](images/radial-selection.png)
+
 Hover a dimmed tool in the toolbar or a menu to see what it needs and
 how to supply the missing input. In **Ctrl+K**, highlight the tool to read
 the same hint without leaving the keyboard. Enter does not run a blocked

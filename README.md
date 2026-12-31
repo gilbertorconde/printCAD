@@ -139,10 +139,21 @@ reads the device directly. Either way it finds the device on its own.
 | Select a face or edge | Left click (Ctrl adds) |
 | Select a whole body | Left double click |
 | Body menu | Right click on a body |
+| Radial menu | Hold the right button still for 300 ms, or hold **Q** |
 | Box select | Left drag from empty space: rightwards takes what lies wholly inside, leftwards (dashed) what the box touches; bodies, faces or edges by the pick filter, Ctrl adds |
 | Fit the model | **F** |
 | Standard views | Click the orientation cube (double click also fits), or **0** to **6** |
 | Orbit from the cube | Left drag on the orientation cube; its house returns home |
+
+Hold over the view, move toward a slice and release to start it. Release in
+the centre or press **Escape** to cancel without changing the selection.
+The ring offers the selection's actions, or the workbench defaults when
+there are no suggestions. **More** opens the full list in the fixed selection
+area; near a boundary the list opens directly if the ring won't fit.
+
+Set **Radial menu** in Preferences › Keyboard to change the shortcut.
+Preferences › Input › Radial menu fixes your own positions clockwise from
+the top. Empty positions stay empty; dimmed tools can't run.
 
 ### Keyboard
 

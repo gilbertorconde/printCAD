@@ -1,22 +1,18 @@
-//! The radial menu: a right press held still over the view opens the
-//! active workbench's slices round the cursor; moving toward one and
-//! letting go starts it, letting go in the middle starts nothing. A quick
-//! right click is still the view's menu and a right drag still pans.
-//!
-//! The slices are, in order of who decides: the user's own for the bench
-//! (Preferences › Radial menu, `UserSettings::radial`), the bench's
-//! (`WorkbenchDescriptor::radial`, a package's `Registration::radial`), or
-//! its most used tools (`UserSettings::tool_uses`). Each is a tool of the
-//! bench, started as its button would, or any command, run with no
-//! arguments.
+//! A still right press or the held shortcut opens a ring under the cursor.
+//! Custom positions win over suggestions, then the bench's defaults or
+//! most-used tools. A quick click and a drag stay with the view.
 
 use std::time::{Duration, Instant};
 
-use core_document::CommandArgs;
+use core_document::workbench::ToolState;
+use core_document::{CommandArgs, RADIAL_SLOTS, ToolDescriptor, WorkbenchId};
 use glam::Vec2;
+use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
+use winit::keyboard::{Key, NamedKey, PhysicalKey};
 
 use crate::PrintCadApp;
+use crate::contract::{RadialView, Screen, context_tools};
 
 /// How long a right press stays still before the menu opens.
 pub(crate) const HOLD: Duration = Duration::from_millis(300);
@@ -32,12 +28,53 @@ pub(crate) struct Press {
     pub centre: Vec2,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Trigger {
+    Right,
+    Key(PhysicalKey),
+}
+
+/// Even a cancelled hold owns its matching release, never the next click.
+#[derive(Default)]
+pub(crate) struct RadialInput {
+    release: Option<Trigger>,
+    pub escape: bool,
+    pub open_selection_actions: bool,
+}
+
+impl RadialInput {
+    fn released(&mut self, trigger: Trigger) -> bool {
+        self.release.take_if(|held| *held == trigger).is_some()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Action {
+    Tool(String),
+    Command(String),
+    More,
+}
+
 /// One slice: what it starts and how it shows.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Slice {
-    pub id: String,
+    pub action: Option<Action>,
     pub label: String,
     pub icon: &'static str,
+}
+
+impl Slice {
+    fn tool(tool: &ToolDescriptor, state: ToolState<'_>) -> Self {
+        let reason = state.reason.or(tool.planned);
+        Self {
+            action: reason.is_none().then(|| Action::Tool(tool.id.clone())),
+            label: match reason {
+                Some(reason) => format!("{} · {reason}", tool.label),
+                None => tool.label.clone(),
+            },
+            icon: tool.icon.unwrap_or("more"),
+        }
+    }
 }
 
 /// The open menu.
@@ -46,6 +83,7 @@ pub(crate) struct Radial {
     /// Its middle, in the view's physical pixels.
     pub centre: Vec2,
     pub slices: Vec<Slice>,
+    bench: WorkbenchId,
 }
 
 impl Radial {
@@ -55,6 +93,14 @@ impl Radial {
     pub(crate) fn pointed(&self, cursor: Vec2, scale: f32) -> Option<usize> {
         pointed(self.slices.len(), cursor - self.centre, scale)
     }
+}
+
+fn fits(centre: Vec2, size: Vec2, scale: f32) -> bool {
+    let radius = RadialView::RADIUS * scale;
+    centre.x >= radius
+        && centre.y >= radius
+        && centre.x + radius <= size.x
+        && centre.y + radius + RadialView::CAPTION * scale <= size.y
 }
 
 fn pointed(count: usize, offset: Vec2, scale: f32) -> Option<usize> {
@@ -68,41 +114,144 @@ fn pointed(count: usize, offset: Vec2, scale: f32) -> Option<usize> {
 }
 
 impl PrintCadApp {
-    /// The slices for the active bench, each named and drawn as its tool
-    /// or command is; an id that is neither is left out.
-    fn radial_slices(&self) -> Vec<Slice> {
-        let bench = &self.session.active_workbench.0;
-        let tools = self
-            .registry
-            .tools_for(bench)
-            .map(<[_]>::to_vec)
-            .unwrap_or_default();
-        let declared = self
-            .registry
-            .descriptor(bench)
-            .map(|d| d.radial.clone())
-            .unwrap_or_default();
-        let specs = crate::app::scripts::command_specs(&self.registry);
-        crate::contract::RadialView::chosen_ids(bench, &declared, &tools, &self.user_settings)
-            .into_iter()
-            .filter_map(|id| match tools.iter().find(|t| t.id == id) {
-                Some(tool) if tool.planned.is_none() => Some(Slice {
-                    label: tool.label.clone(),
-                    icon: tool.icon.unwrap_or("more"),
-                    id,
-                }),
-                Some(_) => None,
-                None => specs.iter().find(|s| s.id == id).map(|spec| Slice {
-                    label: spec.summary.clone(),
-                    icon: "console",
-                    id,
-                }),
-            })
-            .collect()
+    fn radial_available(&self) -> bool {
+        self.input.window_focused
+            && self.session.screen == Screen::Workspace
+            && self.input.cursor_in_viewport.is_some()
+            && self.session.gestures.held.is_none()
+            && self.session.card.is_none()
+            && self.session.viewport_menu.is_none()
+            && self.session.bench_menu.is_none()
+            && self.questions.unsaved.is_none()
+            && self.questions.save_over.is_none()
+            && self.session.file.mesh_units_pending.is_none()
+            && self
+                .gfx
+                .as_ref()
+                .is_some_and(|gfx| gfx.ui_layer.radial_available())
     }
 
+    /// When this key can start a hold, whether a bench owns numeric keys.
+    pub(crate) fn radial_key_focus(&self, event: &WindowEvent) -> Option<bool> {
+        let WindowEvent::KeyboardInput {
+            event: key,
+            is_synthetic: false,
+            ..
+        } = event
+        else {
+            return None;
+        };
+        if !key.state.is_pressed()
+            || key.repeat
+            || self.input.mouse_buttons_down != 0
+            || self.input.radial.release.is_some()
+            || !self.radial_available()
+        {
+            return None;
+        }
+        let bench = &self.session.active_workbench.0;
+        let wb = self.registry.workbench(bench).ok()?;
+        (!wb.takes_text_input()).then(|| wb.takes_numeric_input())
+    }
+
+    fn radial_slices(&mut self) -> Vec<Slice> {
+        let bench = &self.session.active_workbench.0;
+        let Ok(wb) = self.registry.workbench(bench) else {
+            return Vec::new();
+        };
+        let tools = self.registry.tools_for(bench).unwrap_or_default();
+        let mut ctx = self
+            .overlay_ctx_params()
+            .context(&mut self.session.document, &self.registry);
+        ctx.selected_face = self.session.selection.face();
+        ctx.selected_faces = self.session.selection.face_refs();
+        let selected = self.session.selection.tree.is_some()
+            || self.session.selection.body.is_some()
+            || !ctx.selected_edges.is_empty()
+            || !ctx.selected_faces.is_empty()
+            || !ctx.selected_parts.is_empty();
+        let states: Vec<_> = tools
+            .iter()
+            .map(|tool| {
+                let mut state = wb.tool_state(&tool.id, &ctx);
+                if !selected {
+                    state.relevance = 0;
+                }
+                state
+            })
+            .collect();
+        slices(bench, tools, &states, &self.user_settings, &self.registry)
+    }
+}
+
+fn slices(
+    bench: &WorkbenchId,
+    tools: &[ToolDescriptor],
+    states: &[ToolState<'_>],
+    settings: &settings::UserSettings,
+    registry: &core_document::DocumentService,
+) -> Vec<Slice> {
+    if !settings.radial.contains_key(bench.as_str()) {
+        let suggested = context_tools(tools, states, settings);
+        if !suggested.is_empty() {
+            let overflow = suggested.len() > RADIAL_SLOTS;
+            let mut slices = Vec::with_capacity(suggested.len().min(RADIAL_SLOTS));
+            for i in suggested
+                .into_iter()
+                .take(RADIAL_SLOTS - usize::from(overflow))
+            {
+                slices.push(Slice::tool(&tools[i], states[i]));
+            }
+            if overflow {
+                slices.push(Slice {
+                    action: Some(Action::More),
+                    label: "More".into(),
+                    icon: "more",
+                });
+            }
+            return slices;
+        }
+    }
+    let declared = registry
+        .descriptor(bench)
+        .map_or(&[][..], |d| d.radial.as_slice());
+    let mut specs = None;
+    RadialView::chosen_ids(bench, declared, tools, settings)
+        .into_iter()
+        .map(|id| {
+            if let Some(i) = tools.iter().position(|tool| tool.id == id) {
+                return Slice::tool(&tools[i], states[i]);
+            }
+            if !id.is_empty()
+                && let Some(spec) = specs
+                    .get_or_insert_with(|| crate::app::scripts::command_specs(registry))
+                    .iter()
+                    .find(|spec| spec.id == id)
+            {
+                return Slice {
+                    action: Some(Action::Command(id)),
+                    label: spec.summary.clone(),
+                    icon: "console",
+                };
+            }
+            Slice {
+                action: None,
+                label: id,
+                icon: "more",
+            }
+        })
+        .collect()
+}
+
+impl PrintCadApp {
     /// A right press on the view: the menu waits for it to stay still.
     pub(crate) fn radial_pressed(&mut self, centre: Vec2) {
+        if self.input.mouse_buttons_down != 1
+            || self.input.radial.release.is_some()
+            || !self.radial_available()
+        {
+            return;
+        }
         self.session.gestures.radial_press = Some(Press {
             at: Instant::now(),
             centre,
@@ -111,7 +260,7 @@ impl PrintCadApp {
 
     /// The cursor moved to `cursor` in the view: a press that moved is a
     /// pan, never the menu.
-    pub(crate) fn radial_moved(&mut self, cursor: Vec2) {
+    fn radial_moved(&mut self, cursor: Vec2) {
         let scale = self.session.view.camera.pixels_per_point();
         let reach = self.user_settings.camera.click_drag_threshold_px * scale;
         if self
@@ -137,50 +286,190 @@ impl PrintCadApp {
             return;
         }
         self.session.gestures.radial_press = None;
-        let slices = self.radial_slices();
-        if slices.is_empty() {
-            return;
+        if self.input.held_buttons[1] && self.radial_available() {
+            self.take_right_press();
+            self.open_radial(press.centre);
         }
-        self.session.view.camera.let_go_of_pan();
-        self.session.gestures.radial = Some(Radial {
-            centre: press.centre,
-            slices,
-        });
-        self.redraw_needed = true;
     }
 
-    /// The right button let go: start the slice pointed at, if the menu is
-    /// open. Whether the release was the menu's.
-    pub(crate) fn radial_released(&mut self, event_loop: &ActiveEventLoop) -> bool {
-        self.session.gestures.radial_press = None;
-        let Some(radial) = self.session.gestures.radial.take() else {
-            return false;
-        };
+    /// Neither the camera nor a bench waiting to distinguish a click from
+    /// a drag should treat the eventual release as a click.
+    fn take_right_press(&mut self) {
+        self.input.radial.release = Some(Trigger::Right);
+        self.session.view.camera.let_go_of_pan();
+        let bench = self.active_workbench_id();
+        let params = self.interaction_ctx_params();
+        if let Some(((), outcome)) =
+            self.with_workbench_ctx(&bench, params, |wb, ctx| wb.cancel_pointer_gesture(ctx))
+        {
+            self.apply_hook_outcome(outcome, super::workbench_host::HookSite::Interaction);
+        }
+    }
+
+    pub(crate) fn radial_key_pressed(&mut self, key: PhysicalKey, centre: Vec2) {
+        self.input.radial.release = Some(Trigger::Key(key));
+        self.open_radial(centre);
+    }
+
+    fn open_radial(&mut self, centre: Vec2) {
         self.redraw_needed = true;
-        let cursor = self
-            .input
-            .cursor_in_viewport
-            .map_or(radial.centre, |(x, y)| Vec2::new(x, y));
-        let scale = self.session.view.camera.pixels_per_point();
-        let Some(slice) = radial.pointed(cursor, scale).map(|i| &radial.slices[i]) else {
-            return true;
+        let (_, _, width, height) = self.session.view.camera.viewport_info();
+        if !fits(
+            centre,
+            Vec2::new(width as f32, height as f32),
+            self.pixels_per_point(),
+        ) {
+            self.input.radial.open_selection_actions = true;
+            return;
+        }
+        let slices = self.radial_slices();
+        if slices.iter().any(|slice| !slice.label.is_empty()) {
+            self.session.gestures.radial = Some(Radial {
+                centre,
+                slices,
+                bench: self.session.active_workbench.0.clone(),
+            });
+        }
+    }
+
+    fn cancel_radial(&mut self) {
+        self.session.gestures.radial_press = None;
+        self.redraw_needed |= self.session.gestures.radial.take().is_some();
+        self.input.radial.open_selection_actions = false;
+    }
+
+    /// Run before any consumer can drop a release. Other presses cancel
+    /// without being taken: in particular a left press is still a pick.
+    pub(crate) fn radial_event(
+        &mut self,
+        event: &WindowEvent,
+        event_loop: &ActiveEventLoop,
+    ) -> bool {
+        let trigger = match event {
+            WindowEvent::KeyboardInput {
+                event: key,
+                is_synthetic,
+                ..
+            } => {
+                if key.logical_key == Key::Named(NamedKey::Escape) {
+                    if !key.state.is_pressed() {
+                        return std::mem::take(&mut self.input.radial.escape);
+                    }
+                    if self.input.radial.escape && key.repeat {
+                        return true;
+                    }
+                    if self.session.gestures.radial_press.is_some()
+                        || self.session.gestures.radial.is_some()
+                        || self.input.radial.open_selection_actions
+                    {
+                        if self.session.gestures.radial_press.is_some() {
+                            self.take_right_press();
+                        }
+                        self.cancel_radial();
+                        self.input.radial.escape = true;
+                        return true;
+                    }
+                }
+                let trigger = Trigger::Key(key.physical_key);
+                if key.state.is_pressed() {
+                    if self.input.radial.release == Some(trigger) {
+                        if key.repeat {
+                            return true;
+                        }
+                        self.input.radial.release = None;
+                    }
+                    if !key.repeat {
+                        self.cancel_radial();
+                    }
+                    return false;
+                }
+                if *is_synthetic {
+                    self.cancel_radial();
+                }
+                trigger
+            }
+            WindowEvent::MouseInput {
+                button: MouseButton::Right,
+                state: ElementState::Released,
+                ..
+            } => {
+                self.session.gestures.radial_press = None;
+                Trigger::Right
+            }
+            WindowEvent::CursorMoved { .. } => {
+                if let Some((x, y)) = self.input.cursor_in_viewport {
+                    self.radial_moved(Vec2::new(x, y));
+                } else {
+                    self.cancel_radial();
+                }
+                return false;
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Right,
+                ..
+            } => {
+                self.input.radial.released(Trigger::Right);
+                self.cancel_radial();
+                return false;
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                ..
+            }
+            | WindowEvent::CursorLeft { .. }
+            | WindowEvent::Resized(_)
+            | WindowEvent::ScaleFactorChanged { .. } => {
+                self.cancel_radial();
+                return false;
+            }
+            _ => return false,
         };
-        let bench = self.session.active_workbench.0.clone();
-        let is_tool = self
-            .registry
-            .tools_for(&bench)
-            .is_ok_and(|tools| tools.iter().any(|t| t.id == slice.id));
-        let (id, args) = if is_tool {
-            let mut args = CommandArgs::new();
-            args.insert("id".into(), slice.id.clone().into());
-            ("app.tool".to_string(), args)
-        } else {
-            (slice.id.clone(), CommandArgs::new())
-        };
-        if let Err(err) = self.execute_command(&id, args, event_loop) {
-            app_log::warn(format!("{}: {err}", slice.label));
+        if !self.input.radial.released(trigger) {
+            return false;
+        }
+        if let Some(ring) = self.session.gestures.radial.take() {
+            self.redraw_needed = true;
+            if ring.bench == self.session.active_workbench.0 && self.radial_available() {
+                self.commit_radial(ring, event_loop);
+            }
         }
         true
+    }
+
+    fn commit_radial(&mut self, ring: Radial, event_loop: &ActiveEventLoop) {
+        let Some((x, y)) = self.input.cursor_in_viewport else {
+            return;
+        };
+        let Some(i) = ring.pointed(Vec2::new(x, y), self.pixels_per_point()) else {
+            return;
+        };
+        let slice = &ring.slices[i];
+        match &slice.action {
+            Some(Action::Tool(id)) => {
+                if self.tool_blocker(&ring.bench, id).is_some() {
+                    return;
+                }
+                let tools = self.registry.tools_for(&ring.bench).unwrap_or_default();
+                let Some(tool) = tools
+                    .iter()
+                    .find(|tool| tool.id == *id && tool.planned.is_none())
+                else {
+                    return;
+                };
+                self.session.active_tool.activate(tools, tool, id);
+                if self.session.active_tool.active_ids.contains(id) && !id.ends_with(".select") {
+                    self.session.last_tool = Some((ring.bench, id.clone()));
+                }
+            }
+            Some(Action::Command(id)) => {
+                if let Err(err) = self.execute_command(id, CommandArgs::new(), event_loop) {
+                    app_log::warn(format!("{}: {err}", slice.label));
+                }
+            }
+            Some(Action::More) => self.input.radial.open_selection_actions = true,
+            None => {}
+        }
     }
 
     /// Count each tool started since the last frame, for the slices of a
@@ -214,7 +503,62 @@ impl PrintCadApp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use core_document::{ToolDescriptor, WorkbenchId};
+
+    #[test]
+    fn only_the_initiating_release_finishes_a_hold_once() {
+        let key = |code| Trigger::Key(PhysicalKey::Code(code));
+        let held = key(winit::keyboard::KeyCode::KeyQ);
+        let mut input = RadialInput {
+            release: Some(held),
+            ..Default::default()
+        };
+        assert!(!input.released(key(winit::keyboard::KeyCode::ControlLeft)));
+        assert!(!input.released(Trigger::Right));
+        assert!(input.released(held));
+        assert!(!input.released(held));
+    }
+
+    #[test]
+    fn viewport_must_fit_the_scaled_ring_and_its_caption() {
+        let centre = Vec2::splat(200.0);
+        let size = Vec2::splat(400.0);
+        assert!(fits(centre, size, 1.0));
+        assert!(!fits(centre, size, 2.0), "caption below the view");
+        assert!(fits(centre, Vec2::new(400.0, 480.0), 2.0));
+        assert!(!fits(Vec2::new(40.0, 200.0), size, 1.0));
+    }
+
+    #[test]
+    fn disabled_slots_cannot_start_a_tool_or_move_the_next_position() {
+        let tool = |id: &str| ToolDescriptor::new_action(id, id, None::<String>);
+        let bench = WorkbenchId::from("b");
+        let mut settings = settings::UserSettings::default();
+        settings.radial.insert(
+            "b".into(),
+            vec![
+                "first".into(),
+                String::new(),
+                "second".into(),
+                "unknown".into(),
+            ],
+        );
+        let ring = Radial {
+            centre: Vec2::ZERO,
+            slices: slices(
+                &bench,
+                &[tool("first"), tool("second")],
+                &[ToolState::blocked("Pick a face"), ToolState::ready(90)],
+                &settings,
+                &core_document::DocumentService::default(),
+            ),
+            bench,
+        };
+        let at = |y| &ring.slices[ring.pointed(Vec2::new(0.0, y), 1.0).unwrap()];
+        assert!(at(-60.0).action.is_none());
+        assert_eq!(at(60.0).action, Some(Action::Tool("second".into())));
+        assert!(ring.slices[1].label.is_empty());
+        assert!(ring.slices[3].action.is_none());
+    }
 
     /// Slices go clockwise from the top; the middle points at none.
     #[test]
