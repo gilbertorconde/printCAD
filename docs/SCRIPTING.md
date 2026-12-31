@@ -385,13 +385,13 @@ Notes:
 
 See also `pc.doc.select`.
 
-`pc.doc.select`: Select a body or a feature, as a click on its row.
+`pc.doc.select`: Select an item and move the history marker for a feature.
 
 - `id` (id)
 
 Notes:
 
-- It takes a body, a feature, an imported part or a component; any other id is refused ("is not in this document"). Selecting a feature moves its body's tip to it, as a click on its row does.
+- It takes a body, a feature, an imported part or a component; any other id is refused ("is not in this document"). Selecting a feature moves its body's tip to it regardless of the interactive selection preference.
 - It needs the app's window: a `printcad --script` run refuses it.
 
 See also `pc.doc.selection`, `pc.doc.set_tip`.
