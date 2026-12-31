@@ -350,9 +350,10 @@ impl PrintCadApp {
             == side
     }
 
-    fn can_pick_through(&self) -> bool {
+    pub(in crate::app) fn can_pick_through(&self) -> bool {
         let s = &self.session;
         s.screen == Screen::Workspace
+            && s.tools.similar.is_none()
             && s.tools.measure.is_none()
             && !s.tools.note_tool
             && s.tools.mark_arm.is_none()
@@ -440,6 +441,33 @@ impl PrintCadApp {
             stamps,
             preview: None,
         }))
+    }
+
+    pub(super) fn similar_seed(&self, body: BodyId) -> Option<crate::contract::SimilarSeed> {
+        use crate::contract::SimilarSeed;
+        let stack = self.session.hover.through.as_ref()?;
+        if self.session.task_open || !stack.menu {
+            return None;
+        }
+        let hit = stack.hits.ordered.first()?;
+        if hit.body != body {
+            return None;
+        }
+        let seed = if let Some(edge) = self
+            .session
+            .hover
+            .edge
+            .filter(|h| h.body == body.0 && stack.filter.edges())
+        {
+            SimilarSeed::Edge(edge.edge)
+        } else {
+            match hit.target {
+                Target::Face { id, .. } => SimilarSeed::Face(id),
+                Target::Edge { id, .. } => SimilarSeed::Edge(id),
+                Target::Body => return None,
+            }
+        };
+        crate::app::similar::available(&self.session, body, seed).then_some(seed)
     }
 
     pub(super) fn menu_candidates(&mut self, on_body: bool) -> Arc<[String]> {

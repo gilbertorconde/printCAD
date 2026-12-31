@@ -195,6 +195,22 @@ An edge can border faces made by two features. A slash separates their
 names; either can be selected. If the maker is unknown, the path skips it.
 When space is tight, click **Selection** or the shortened path for the list.
 
+Right-click a face or edge and choose **Select similar**. The task searches
+that body, not every visible part. Pick the rule and adjust the tolerance:
+millimetres for sizes, degrees for angles. Parallel faces include opposite
+normals. Tangent surfaces follow connected faces, testing each join.
+
+For a row of drilled holes, right-click the inside wall, not the rim. Use
+**Matching holes** to compare bore diameter, depth and end type, or **Equal
+radii** to match just the radius. The rim itself is a circular edge: it can
+match by radius or by length.
+
+Check the count and the highlighted geometry. Point at a row to locate it;
+clear its checkbox to leave it out. **Done** replaces the pick. **Cancel**
+or **Escape** keeps the original selection. Neither edits the model.
+
+![Select similar previews matching bores on a plate before changing the pick](images/select-similar.png)
+
 With a selection, look to the right of the document tabs for up to four
 suggested tools. **More** lists the rest. Narrow windows use one **Actions**
 button. Nothing opens when you select geometry. In **Preferences → Input →
@@ -210,6 +226,14 @@ Hover a dimmed tool in the toolbar or a menu to see what it needs and
 how to supply the missing input. In **Ctrl+K**, highlight the tool to read
 the same hint without leaving the keyboard. Enter does not run a blocked
 tool. A tool that takes more picks after it starts can still be available.
+
+Pause over a tool such as **Pad** to expand its short hint, or press **F1**
+while the button is focused or under the pointer. Illustrated tips show
+the change, what to select and an example. Choose **Open guide** for the
+full workflow. The pictures are static. Turn off **Expanded tooltips** in
+**Preferences → General → Interface** to keep only the short hints.
+
+![The expanded Pad tooltip shows a profile and its solid, the required pick and a guide link](images/tool-help.png)
 
 ![Pocket in command search with the missing solid explained below the results](images/pocket-requirements.png)
 
@@ -398,6 +422,9 @@ faces of the solid clicked in the view are what a sweep takes:
   section and the faces follow. Its task's **Use selected faces** adds the
   faces picked since, and it says what to add while it has fewer than two
   sections.
+  Move a section earlier or later with its arrows. Use **Replace** and
+  its row number to choose a different sketch, or pick one flat face and
+  use the replace icon. Later sections keep their positions.
 - A **pipe** sweeps the picked face along the body's latest sketch, or
   along the curves picked on a sketch. Its task's **Use selected face**
   takes another face, and **Use selected edges** runs it along edges of the

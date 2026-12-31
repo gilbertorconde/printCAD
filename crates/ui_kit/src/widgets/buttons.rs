@@ -238,6 +238,22 @@ pub fn tool_button(
     size: f32,
     state: ToolButtonState,
 ) -> Response {
+    let planned = state.planned;
+    let response = tool_icon(ui, icon_name, label, size, state);
+    match planned {
+        Some(note) => response.on_hover_text(format!("{label} (planned)\n{note}")),
+        None => response.on_hover_text(label),
+    }
+}
+
+/// A toolbar button whose caller supplies the tooltip.
+pub fn tool_icon(
+    ui: &mut Ui,
+    icon_name: &str,
+    label: &str,
+    size: f32,
+    state: ToolButtonState,
+) -> Response {
     let planned = state.planned.is_some();
     let enabled = state.enabled && !planned;
     let width = if state.menu {
@@ -299,10 +315,6 @@ pub fn tool_button(
             TEXT3,
         );
     }
-    let response = match state.planned {
-        Some(note) => response.on_hover_text(format!("{label} (planned)\n{note}")),
-        None => response.on_hover_text(label),
-    };
     if enabled {
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {

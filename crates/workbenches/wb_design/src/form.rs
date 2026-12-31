@@ -53,6 +53,18 @@ impl<'e> Form<'e> {
         self.form.push(widget);
     }
 
+    pub(crate) fn ordered_picks<T: Copy + PartialEq>(
+        &mut self,
+        key: &str,
+        items: &mut Vec<T>,
+        minimum_kept: usize,
+        replacement: Option<T>,
+        name: impl Fn(&T) -> String,
+    ) -> bool {
+        self.form
+            .ordered_picks(key, items, minimum_kept, replacement, name)
+    }
+
     /// Children declared by `body` into a new list, which `wrap` makes a
     /// widget of.
     fn nest<R>(

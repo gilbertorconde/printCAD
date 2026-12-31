@@ -15,8 +15,8 @@
 
 use bench_api::panel;
 use bench_api::{
-    ButtonStyle, Caption, Cells, Check, Fill, Flow, GapSize, NoteKind, PanelAction, PanelEvent,
-    Quantity, Select, Stack, Swatch, Swatches, Tone, Widget,
+    ButtonStyle, Caption, Cells, Check, Fill, Flow, GapSize, NoteKind, PanelEvent, Quantity,
+    Select, Stack, Swatch, Swatches, Tone, Widget,
 };
 use core_document::Document;
 use kernel_api::{Continuity, GuideCondition, LoftEnd};
@@ -156,10 +156,10 @@ impl<'e> Form<'e> {
         bound.set
     }
 
-    /// A title with an "Add the selection" button, then one row per item
-    /// with a cross to take it out; whether the list changed.
-    fn list<T: Clone + PartialEq>(
+    /// The required count, current choices and available edits for one input.
+    fn list<T: Copy + PartialEq>(
         &mut self,
+        minimum: usize,
         title: &str,
         items: &mut Vec<T>,
         selection: &[T],
@@ -170,11 +170,11 @@ impl<'e> Form<'e> {
         let fresh: Vec<T> = selection
             .iter()
             .filter(|s| !items.contains(s))
-            .cloned()
+            .copied()
             .collect();
         let mut changed = false;
         if self.form.pressed(&add) && !fresh.is_empty() {
-            items.extend(fresh.iter().cloned());
+            items.extend_from_slice(&fresh);
             changed = true;
         }
         let button = Widget::Button {
@@ -201,27 +201,44 @@ impl<'e> Form<'e> {
         if items.is_empty() {
             self.hint("Nothing picked yet.");
         }
-        let out = (0..items.len()).find(|i| self.form.pressed(&format!("{key}:out:{i}")));
-        for (index, item) in items.iter().enumerate() {
-            let label = Caption {
-                text: name(item),
-                ..Default::default()
+        let replacement = if !changed && fresh.len() == 1 {
+            fresh.first().copied()
+        } else {
+            None
+        };
+        let status = if minimum == 0 {
+            format!("Optional · {} supplied", items.len())
+        } else if items.len() < minimum {
+            format!(
+                "Required · {} of {minimum} · pick {} more",
+                items.len(),
+                minimum - items.len()
+            )
+        } else {
+            format!("Required · {} supplied", items.len())
+        };
+        self.push(panel::caption(
+            &status,
+            if items.len() < minimum {
+                Tone::Warning
+            } else {
+                Tone::Muted
+            },
+            true,
+        ));
+        if let Some(value) = replacement {
+            let verb = if items.is_empty() {
+                "Ready to add"
+            } else {
+                "Add or replace with"
             };
-            let cross = PanelAction {
-                id: format!("{key}:out:{index}"),
-                icon: Some("close".into()),
-                label: "Take it out".into(),
-                ..Default::default()
-            };
-            let indent = bench_api::Gap {
-                size: GapSize::Medium,
-            };
-            self.row(vec![indent.into(), label.into()], vec![cross.into()]);
+            self.push(panel::caption(
+                &format!("{verb}: {}", name(&value)),
+                Tone::Good,
+                true,
+            ));
         }
-        if let Some(index) = out {
-            items.remove(index);
-            changed = true;
-        }
+        changed |= self.form.ordered_picks(&key, items, 0, replacement, name);
         self.gap();
         if changed {
             self.form.mark_changed();
@@ -262,7 +279,7 @@ pub fn editor(
             symmetric,
             reversed,
         } => {
-            form.list("Curves", curves, &around, curve);
+            form.list(1, "Curves", curves, &around, curve);
             form.length("Length", length);
             direction_row(form, direction);
             form.check("Both ways, half each", symmetric);
@@ -273,7 +290,7 @@ pub fn editor(
             axis,
             angle_deg,
         } => {
-            form.list("Curves", curves, &around, curve);
+            form.list(1, "Curves", curves, &around, curve);
             axis_row(form, axis);
             let mut angle = f64::from(*angle_deg);
             let degrees = Quantity {
@@ -289,7 +306,7 @@ pub fn editor(
         }
         SurfaceFeature::PlanarFill { curves } => {
             form.hint("Closed loops in one plane; a loop inside another is a hole.");
-            form.list("Loops", curves, &around, curve);
+            form.list(1, "Loops", curves, &around, curve);
         }
         SurfaceFeature::Fill {
             boundary,
@@ -299,7 +316,7 @@ pub fn editor(
                 "Curves meeting end to end round the hole: four today. Pick edges of the \
                  body's sheets to fill between them.",
             );
-            form.list("Boundary", boundary, &around, curve);
+            form.list(1, "Boundary", boundary, &around, curve);
             continuity_row(form, continuity);
         }
         SurfaceFeature::Ruled { first, second } => {
@@ -316,13 +333,13 @@ pub fn editor(
             last_guide,
         } => {
             form.hint("One curve per section, in the order the surface passes them.");
-            form.list("Sections", sections, &picked, curve);
+            form.list(2, "Sections", sections, &picked, curve);
             form.hint(
                 "Guides shape the surface between the sections: each crosses every \
                  section once, in order. A guided loft is one face, through sections of \
                  one curve each, and does not close.",
             );
-            form.list("Guides", guides, &picked, curve);
+            form.list(0, "Guides", guides, &picked, curve);
             form.check("Closed back to the first", closed);
             // End conditions shape a loft that does not close; set ones
             // stay in view to be cleared.
@@ -357,13 +374,13 @@ pub fn editor(
             start,
             end,
         } => {
-            form.list("Profile", profile, &picked, curve);
-            form.list("Path", path, &picked, curve);
+            form.list(1, "Profile", profile, &picked, curve);
+            form.list(1, "Path", path, &picked, curve);
             form.hint(
                 "With a second rail, the profile runs from the path's start to the \
                  rail's and rides both, scaled to the width between them.",
             );
-            form.list("Second rail", second_rail, &picked, curve);
+            form.list(0, "Second rail", second_rail, &picked, curve);
             // End conditions shape a sweep along one path; set ones stay in
             // view to be cleared.
             if second_rail.is_empty() || !start.is_free() || !end.is_free() {
@@ -378,7 +395,7 @@ pub fn editor(
             }
         }
         SurfaceFeature::Offset { faces: f, distance } => {
-            form.list("Faces", f, &faces, face_name);
+            form.list(1, "Faces", f, &faces, face_name);
             form.length("Distance", distance);
         }
         SurfaceFeature::Extend {
@@ -386,7 +403,7 @@ pub fn editor(
             length,
             continuity,
         } => {
-            form.list("Edges", edges, &edges_of(&around), edge_name);
+            form.list(1, "Edges", edges, &edges_of(&around), edge_name);
             form.length("Length", length);
             continuity_row(form, continuity);
         }
@@ -401,8 +418,8 @@ pub fn editor(
             continuity_row(form, continuity);
         }
         SurfaceFeature::Split { faces: f, curves } => {
-            form.list("Faces", f, &faces, face_name);
-            form.list("Cut along", curves, &picked, curve);
+            form.list(1, "Faces", f, &faces, face_name);
+            form.list(1, "Cut along", curves, &picked, curve);
         }
         SurfaceFeature::Sew { gap } => {
             form.hint(
@@ -421,7 +438,7 @@ pub fn editor(
         }
         SurfaceFeature::Fillet { edges, radius } => {
             form.hint("Edges where two faces of the body's surfaces meet.");
-            form.list("Edges", edges, &edges_of(&around), edge_name);
+            form.list(1, "Edges", edges, &edges_of(&around), edge_name);
             form.length("Radius", radius);
         }
         SurfaceFeature::FilletFaces {
@@ -543,7 +560,7 @@ fn one<T: Copy + PartialEq>(
     name: impl Fn(&T) -> String,
 ) {
     let mut items: Vec<T> = slot.iter().copied().collect();
-    if form.list(title, &mut items, offered, name) {
+    if form.list(1, title, &mut items, offered, name) {
         *slot = items.last().copied();
     }
 }

@@ -9,13 +9,14 @@ use core_document::{
 use egui::{Popup, RichText, Vec2};
 use ui_kit::sans;
 use ui_kit::tokens::*;
-use ui_kit::widgets::{TOOL_MENU_STRIP, ToolButtonState, tool_button, vseparator};
+use ui_kit::widgets::{TOOL_MENU_STRIP, ToolButtonState, tool_icon, vseparator};
 use workbenches::REGISTERED_WORKBENCHES;
 
 use super::{ActiveTool, ActiveWorkbench, SettingsEdit, UiCommand};
 
 /// Everything the toolbar needs from the frame.
 pub struct ToolbarInputs<'a> {
+    pub expanded_tooltips: bool,
     pub registry: &'a DocumentService,
     pub ctx: &'a WorkbenchRuntimeContext<'a>,
     /// The keys buttons name in their tooltips.
@@ -129,11 +130,12 @@ fn draw_tool<'a>(
     tool: &ToolDescriptor,
     tools: &[ToolDescriptor],
     status: (&dyn Fn(&str) -> ToolState<'a>, bool),
-    key: Option<&core_document::Chord>,
+    help: super::tool_help::Help<'_>,
     panel_pin: Option<&str>,
     active_tool: &mut ActiveTool,
 ) -> egui::Response {
     let (availability, toggled) = status;
+    let key = help.key;
     let variant_index = button_variant(ui.ctx(), tool, panel_pin);
     let state = match variant_index {
         Some(i) => availability(&activation_id(tool, Some(i))),
@@ -182,7 +184,8 @@ fn draw_tool<'a>(
     } else {
         TOOLBAR_BUTTON
     };
-    let response = tool_button(ui, icon, &label, size, state);
+    let response = tool_icon(ui, icon, &label, size, state);
+    help.show(&response, tool, &label, planned);
     super::widget_map::note(ui.ctx(), || format!("button:{button_id}"), response.rect);
 
     if response.clicked() && enabled && planned.is_none() {
@@ -325,6 +328,7 @@ fn pin_tool<'a>(tools: &'a [ToolDescriptor], id: &str) -> Option<(usize, &'a Too
 const PANEL_PADDING: f32 = SPACE_3;
 
 struct ToolPanels<'a> {
+    expanded_tooltips: bool,
     tools: &'a [ToolDescriptor],
     availability: &'a dyn Fn(&str) -> ToolState<'a>,
     keymap: &'a super::keymap::Keymap,
@@ -401,7 +405,10 @@ impl ToolPanels<'_> {
                                 tool,
                                 self.tools,
                                 (self.availability, self.toggled[i]),
-                                self.keymap.get(&tool.id).and_then(|b| b.keys.first()),
+                                super::tool_help::Help {
+                                    key: self.keymap.get(&tool.id).and_then(|b| b.keys.first()),
+                                    expanded: self.expanded_tooltips,
+                                },
                                 Some(id),
                                 self.active_tool,
                             );
@@ -852,6 +859,7 @@ pub fn draw_toolbars(
     commands: &mut Vec<UiCommand>,
 ) {
     let ToolbarInputs {
+        expanded_tooltips,
         registry,
         ctx,
         keymap,
@@ -920,6 +928,7 @@ pub fn draw_toolbars(
             .map_or(&[][..], |d| d.radial.as_slice());
         let initial_pins = resolved_pins(tools, radial, pins.get(tools_bench.as_str()));
         let mut panels = ToolPanels {
+            expanded_tooltips,
             tools,
             keymap,
             availability: &availability,
@@ -1021,7 +1030,10 @@ pub fn draw_toolbars(
                                     &tools[i],
                                     tools,
                                     (&availability, toggled[i]),
-                                    keymap.get(&tools[i].id).and_then(|b| b.keys.first()),
+                                    super::tool_help::Help {
+                                        key: keymap.get(&tools[i].id).and_then(|b| b.keys.first()),
+                                        expanded: expanded_tooltips,
+                                    },
                                     None,
                                     active_tool,
                                 );
@@ -1373,6 +1385,7 @@ mod tests {
                 let flags = vec![true; tools.len()];
                 let mut active_tool = ActiveTool::default();
                 let mut panels = ToolPanels {
+                    expanded_tooltips: true,
                     tools,
                     keymap: &keymap,
                     availability: &|_| ToolState::ready(0),

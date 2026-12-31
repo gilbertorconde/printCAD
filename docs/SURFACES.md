@@ -44,6 +44,16 @@ and zebra stripes until any body with a shape is. A tool takes what is selected 
 "Add the selection" takes what is selected now, and the cross by a row
 takes it out.
 
+The task shows how many inputs each list has and what to pick next.
+A loft needs at least two sections. Guides are optional. A sweep needs a
+profile and path; a second rail is optional. Point at an eligible edge or
+face to see the input it can supply. Use the up and down arrows to change
+order. Select one new sketch or edge and click **Replace with the selected
+input** on the row to change. Other rows, including guides, stay in place.
+**Cancel** discards the task's edits; **Done** keeps them.
+
+![Ordered loft sections and guide curves in the Surface task](images/loft-inputs.png)
+
 ## Making surfaces
 
 ![A shade: a line revolved into a cone, trimmed by a plane and thickened](images/surface-shade.png)

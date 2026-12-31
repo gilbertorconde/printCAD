@@ -206,6 +206,9 @@ impl SurfaceWorkbench {
                 }
             });
         }
+        if ctx.selected_body_id.is_some_and(|on| on != body.0) {
+            return (curves, Vec::new());
+        }
         let faces = ctx
             .selected_faces_in(body)
             .into_iter()
@@ -445,7 +448,12 @@ impl SurfaceWorkbench {
                 .and_then(|n| n.body)
                 .map(|b| {
                     let (curves, faces) = Self::picked(ctx, b);
-                    (curves, faces, self.outline(ctx, b))
+                    let outline = if panel_free::takes_outline(&feature) {
+                        self.outline(ctx, b)
+                    } else {
+                        Vec::new()
+                    };
+                    (curves, faces, outline)
                 });
             let error = ctx
                 .document
@@ -915,6 +923,7 @@ impl BenchPanels for SurfaceWorkbench {
         let kind = feature.kind();
         Some(TaskInfo {
             title: kind.label.to_string(),
+            subtitle: Self::next_input(&feature).into(),
             icon: kind.icon,
             confirmable: true,
             stepwise: false,
@@ -1068,11 +1077,107 @@ impl bench_panel::BenchUi for SurfaceWorkbench {
 }
 
 impl SurfaceWorkbench {
+    fn next_input(step: &SurfaceFeature) -> &'static str {
+        use SurfaceFeature::*;
+        match step {
+            Loft { sections, .. } if sections.len() < 2 => "Next: add a section curve",
+            Loft { closed: false, .. } => "Sections ready · guides optional",
+            Loft { .. } => "Sections ready · closed loft",
+            Sweep { profile, .. } if profile.is_empty() => "Next: pick the profile",
+            Sweep { path, .. } if path.is_empty() => "Next: pick the path",
+            Sweep { .. } => "Profile and path ready · second rail optional",
+            Ruled { first: None, .. } => "Next: first curve",
+            Ruled { second: None, .. } => "Next: second curve",
+            Blend { first: None, .. } => "Next: first edge",
+            Blend { second: None, .. } => "Next: second edge",
+            FilletFaces { first: None, .. } => "Next: first face",
+            FilletFaces { second: None, .. } => "Next: second face",
+            Split { faces, .. } | Offset { faces, .. } if faces.is_empty() => "Next: pick a face",
+            Split { curves, .. } if curves.is_empty() => "Next: pick a cutting curve",
+            Extend { edges, .. } | Fillet { edges, .. } if edges.is_empty() => "Next: pick an edge",
+            Extrude { curves, .. } | Revolve { curves, .. } | PlanarFill { curves }
+                if curves.is_empty() =>
+            {
+                "Next: pick curves"
+            }
+            Fill { boundary, .. } if boundary.is_empty() => "Next: pick boundary curves",
+            _ => "",
+        }
+    }
+
+    fn input_target(
+        &self,
+        ctx: &WorkbenchRuntimeContext,
+    ) -> Option<core_document::ScreenSpaceLabel> {
+        use SurfaceFeature::*;
+        let task = self.tab.task.as_ref()?;
+        if ctx.hovered_face.is_none() && ctx.hovered_edge.is_none() {
+            return None;
+        }
+        let body = ctx.document.get_feature_meta(task.feature)?.body?;
+        let step = ctx.document.read_feature::<SurfaceFeature>(task.feature)?;
+        let can_read = |on| {
+            on == body
+                || (ctx.document.derived().imported_brep_blob(on).is_some()
+                    && !build::reads_edges_of(ctx.document, on, body))
+        };
+        let (point, text) = if let Some(edge) = &ctx.hovered_edge {
+            let on = BodyId(edge.body);
+            let label = match step {
+                Loft { .. }
+                | Sweep { .. }
+                | Ruled { .. }
+                | Extrude { .. }
+                | Revolve { .. }
+                | PlanarFill { .. }
+                | Fill { .. }
+                | Split { .. }
+                    if can_read(on) =>
+                {
+                    "Curve input"
+                }
+                Blend { .. } | Extend { .. } | Fillet { .. } if on == body => "Edge input",
+                _ => return None,
+            };
+            (edge.point, label)
+        } else {
+            let face = ctx.hovered_face?;
+            let on = BodyId(ctx.hovered_body_id?);
+            let text = if on == body
+                && matches!(step, Split { .. } | Offset { .. } | FilletFaces { .. })
+            {
+                "Face input"
+            } else if panel_free::takes_outline(&step)
+                && (on == body || !matches!(step, Extend { .. } | Fillet { .. }))
+                && can_read(on)
+            {
+                "Outline input"
+            } else {
+                return None;
+            };
+            (face.point, text)
+        };
+        let (x, y) = ctx.world_to_viewport(point)?;
+        let s = ctx.pixels_per_point;
+        Some(
+            core_document::ScreenSpaceLabel::new(
+                [x, y - 22.0 * s],
+                text,
+                ctx.sketch_palette.fully_constrained,
+                11.0 * s,
+            )
+            .pill(),
+        )
+    }
+
     fn screen_labels(
         &self,
         ctx: &WorkbenchRuntimeContext,
         _active_feature: Option<FeatureId>,
     ) -> Vec<core_document::ScreenSpaceLabel> {
+        if let Some(target) = self.input_target(ctx) {
+            return vec![target];
+        }
         let Some(check) = &self.tab.check else {
             return Vec::new();
         };
@@ -1420,6 +1525,7 @@ mod tests {
             ctx.kernel = Some(&KERNEL);
             ctx.selected_body_id = Some(picked_on.0);
             ctx.selected_face = Some(face);
+            assert_eq!(!SurfaceWorkbench::picked(&ctx, sheet).1.is_empty(), own);
             assert!(bench.tool_state("surface.extrude", &ctx).reason.is_none());
             let id = bench.start("surface.extrude", &mut ctx).unwrap();
             let Some(SurfaceFeature::Extrude { curves, .. }) = ctx
@@ -1606,6 +1712,52 @@ mod tests {
         );
         bench.tab.analysis = None;
         assert!(bench.overlay_meshes(&ctx, None).is_empty());
+    }
+
+    #[test]
+    fn replacing_and_moving_loft_sections_preserves_the_guides() {
+        let mut doc = Document::new("Loft");
+        let body = doc.create_body(None);
+        let [a, b, c, guide] = ["Lower", "Upper", "Middle", "Rail"].map(|name| {
+            doc.add_feature_of_kind(
+                core_document::WorkbenchId::new(sketch_model::KIND),
+                name.into(),
+                Some(body),
+                Vec::new(),
+                json!({}),
+                Default::default(),
+            )
+        });
+        let mut loft = SurfaceFeature::for_tool("surface.loft").unwrap();
+        let SurfaceFeature::Loft {
+            sections, guides, ..
+        } = &mut loft
+        else {
+            unreachable!()
+        };
+        sections.extend([a, b].map(CurveRef::Sketch));
+        guides.push(CurveRef::Sketch(guide));
+        let id = doc
+            .add_feature_in_body(loft, "Loft".into(), Some(body))
+            .unwrap();
+        let mut ctx = core_document::testing::ctx(&mut doc);
+        let mut bench = SurfaceWorkbench::default();
+        bench.edit_feature(&mut ctx, id);
+        ctx.active_document_object = Some(c);
+        for action in ["Sections:replace:0", "Sections:down:0", "Sections:down:1"] {
+            bench.task_event(
+                &mut ctx,
+                &bench_api::PanelEvent::Button { id: action.into() },
+            );
+        }
+        let SurfaceFeature::Loft {
+            sections, guides, ..
+        } = SurfaceWorkbench::step(&ctx, id).unwrap()
+        else {
+            unreachable!()
+        };
+        assert_eq!(sections, [b, c].map(CurveRef::Sketch));
+        assert_eq!(guides, [CurveRef::Sketch(guide)]);
     }
 
     /// The step's panel edits it through its own fields: a list's cross
