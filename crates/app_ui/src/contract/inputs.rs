@@ -137,6 +137,7 @@ pub struct UiFrameInputs<'a> {
     pub tabs: Vec<super::TabInfo>,
     /// The measure tool is armed.
     pub measuring: bool,
+    pub similar: Option<&'a super::SimilarView>,
     /// The radial menu while the initiating button or key is held.
     pub radial: Option<super::RadialView>,
     /// Open the fixed selection area's More popup this frame.

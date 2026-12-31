@@ -268,6 +268,14 @@ pub(crate) fn mesh_segment(mesh: &TriMesh, edge: u32) -> Option<[[f32; 3]; 2]> {
 }
 
 fn outline_mesh(mesh: &TriMesh, edges: &[u32], measuring: bool) -> Option<TriMesh> {
+    outline_where(mesh, measuring, |id| edges.contains(&id))
+}
+
+pub(super) fn outline_where(
+    mesh: &TriMesh,
+    measuring: bool,
+    include: impl Fn(u32) -> bool,
+) -> Option<TriMesh> {
     let mut out = TriMesh::default();
     for (segment, pair) in mesh.edges.as_chunks::<2>().0.iter().enumerate() {
         let id = if measuring && mesh.edge_ids.is_empty() {
@@ -278,7 +286,7 @@ fn outline_mesh(mesh: &TriMesh, edges: &[u32], measuring: bool) -> Option<TriMes
             };
             id
         };
-        if !edges.contains(&id) {
+        if !include(id) {
             continue;
         }
         let base = out.positions.len() as u32;
@@ -354,8 +362,36 @@ pub(crate) fn edge_hit(mesh: &TriMesh, body: Uuid, edge: u32) -> Option<EdgeHit>
         .map(|(pair, _)| pair)
         .collect();
     let pair = segments.get(segments.len() / 2)?;
-    let a = Vec3::from_array(mesh.positions[pair[0] as usize]);
-    let b = Vec3::from_array(mesh.positions[pair[1] as usize]);
+    hit_on_segment(mesh, body, edge, pair)
+}
+
+pub(super) fn edge_hits(mesh: &TriMesh, body: Uuid, ids: &[u32]) -> Option<Vec<EdgeHit>> {
+    let mut slots: std::collections::HashMap<_, _> =
+        ids.iter().map(|&id| (id, (0usize, None))).collect();
+    for id in &mesh.edge_ids {
+        if let Some((count, _)) = slots.get_mut(id) {
+            *count += 1;
+        }
+    }
+    for (count, _) in slots.values_mut() {
+        *count = *count / 2 + 1;
+    }
+    for (pair, id) in mesh.edges.as_chunks::<2>().0.iter().zip(&mesh.edge_ids) {
+        if let Some((count, hit)) = slots.get_mut(id)
+            && *count > 0
+        {
+            *count -= 1;
+            if *count == 0 {
+                *hit = hit_on_segment(mesh, body, *id, pair);
+            }
+        }
+    }
+    ids.iter().map(|id| slots.remove(id)?.1).collect()
+}
+
+fn hit_on_segment(mesh: &TriMesh, body: Uuid, edge: u32, pair: &[u32]) -> Option<EdgeHit> {
+    let a = Vec3::from_array(*mesh.positions.get(pair[0] as usize)?);
+    let b = Vec3::from_array(*mesh.positions.get(pair[1] as usize)?);
     let (length_mm, circle) = edge_measure(mesh, edge);
     Some(EdgeHit {
         body,

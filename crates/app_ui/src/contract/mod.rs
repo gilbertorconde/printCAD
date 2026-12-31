@@ -11,6 +11,7 @@ mod actions;
 mod commands;
 mod inputs;
 mod measure;
+mod similar;
 mod view;
 
 pub use actions::context_tools;
@@ -22,6 +23,7 @@ pub use inputs::{FileMarks, HoverCard, Physical, SelectionMass, UiFrameInputs};
 pub use measure::{
     MeasureAction, MeasureBar, MeasureDimension, MeasureEntry, MeasureMode, MeasureRow,
 };
+pub use similar::{SimilarAction, SimilarKind, SimilarRow, SimilarSeed, SimilarView};
 pub use view::{
     BenchMenu, Example, HostCtxParams, InertiaReference, MarkArm, MarkEdit, MarkTool, MenuLocal,
     NoteCardView, OpenTask, PickFilter, PropertyTab, RadialView, SelectionLevel, ServerBadge,

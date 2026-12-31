@@ -968,6 +968,10 @@ fn continuity_tells_a_crease_from_a_tangent_join() {
             [15.0, 5.0],
         ),
     ]);
+    let pairs = kernel_ogeom::QUERIES
+        .face_joins(&smooth.brep_blob, 2)
+        .unwrap();
+    assert!(matches!(pairs.as_slice(), [([0, 1], angle)] if *angle < 0.5));
     let joins = kernel_ogeom::QUERIES.continuity(&smooth.brep_blob).unwrap();
     assert_eq!(joins.len(), 1, "{joins:?}");
     assert!(joins[0].angle_deg < 0.5, "{joins:?}");

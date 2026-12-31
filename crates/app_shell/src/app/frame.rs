@@ -182,6 +182,12 @@ impl PrintCadApp {
     /// completion.
     fn async_work_pending(&self, capture_pending: bool) -> bool {
         capture_pending
+            || self
+                .session
+                .tools
+                .similar
+                .as_ref()
+                .is_some_and(|p| p.view.busy)
             || self.session.tools.measurements.busy()
             || self.texture_previews_pending()
             || self.session.jobs.mesh_histories.pending()
@@ -631,6 +637,7 @@ impl PrintCadApp {
                         },
                         tabs,
                         measuring: self.session.tools.measure.is_some(),
+                        similar: self.session.tools.similar.as_ref().map(|p| &p.view),
                         open_selection_actions: std::mem::take(
                             &mut self.input.radial.open_selection_actions,
                         ),
@@ -1133,6 +1140,7 @@ impl PrintCadApp {
         self.drive_print_layout();
 
         self.expire_candidates();
+        self.drive_similar();
         let draw_style = self.user_settings.rendering.draw_style;
         let wireframe = draw_style == settings::DrawStyle::Wireframe;
         let mut imported_meshes = self.body_submissions(wireframe);

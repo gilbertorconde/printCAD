@@ -56,6 +56,64 @@ fn self_intersections(mesh: &TriMesh) -> KernelResult<Vec<[u32; 2]>> {
     Ok(pairs)
 }
 
+/// Restate placed faces in the frame where their shared edges are measured.
+fn contacts(
+    brep: &[u8],
+    expected_faces: Option<usize>,
+    mut visit: impl FnMut(u32, ogeom::fillet::BlendContact),
+) -> KernelResult<Model> {
+    const STATIONS: usize = 9;
+    let tol = tess::tolerances();
+    let (mut model, root) = tess::read_blob(brep)?;
+    let faces = explore_unique(&model, &root, ShapeType::Face).map_err(other)?;
+    if expected_faces.is_some_and(|n| n != faces.len()) {
+        return Err(KernelError::Unsupported(
+            "The solid and its displayed faces differ".into(),
+        ));
+    }
+    let baked = ogeom::algo::baked_where_placed(&mut model, &root, tol).map_err(other)?;
+    for (i, original) in faces.iter().enumerate() {
+        let [face] = baked.history.trace(original) else {
+            return Err(other("ambiguous placed face"));
+        };
+        for contact in ogeom::fillet::analyse_blend(&model, &baked.shape, face, STATIONS, tol)
+            .map_err(other)?
+        {
+            visit(i as u32, contact);
+        }
+    }
+    Ok(model)
+}
+
+impl OgeomQueries {
+    /// Each shared edge's incident faces and maximum normal angle, in degrees.
+    pub fn face_joins(&self, brep: &[u8], face_count: usize) -> KernelResult<Vec<([u32; 2], f64)>> {
+        let mut first = std::collections::HashMap::new();
+        let mut joins = Vec::new();
+        contacts(brep, Some(face_count), |face, contact| {
+            let key = ogeom::topo::SameKey(contact.edge);
+            let angle = contact.tangency_error.to_degrees();
+            if let Some((other, previous)) = first.remove(&key) {
+                if other != face {
+                    joins.push(([other, face], angle.max(previous)));
+                }
+            } else {
+                first.insert(key, (face, angle));
+            }
+        })?;
+        Ok(joins)
+    }
+
+    /// Recognized bores whose face numbers address the displayed mesh.
+    pub fn hole_faces(
+        &self,
+        brep: &[u8],
+        face_count: usize,
+    ) -> KernelResult<(Vec<kernel_api::RecognizedHole>, usize)> {
+        crate::holes::recognize_holes(brep, Some(face_count))
+    }
+}
+
 impl KernelQueries for OgeomQueries {
     fn orient(&self, mesh: &TriMesh) -> KernelResult<kernel_api::Orientation> {
         crate::orient::orient(mesh)
@@ -223,38 +281,24 @@ impl KernelQueries for OgeomQueries {
     }
 
     fn continuity(&self, brep: &[u8]) -> KernelResult<Vec<kernel_api::EdgeContinuity>> {
-        // Stations along each edge where the faces are compared.
-        const STATIONS: usize = 9;
-        let tol = tess::tolerances();
-        let (mut model, root) = tess::read_blob(brep)?;
-        // The kernel compares faces in their own coordinates: a placed face
-        // (a pad's far end is its sketch's face moved along) is restated
-        // where it stands first, or its edges are measured where it was.
-        let root = ogeom::algo::baked_where_placed(&mut model, &root, tol)
-            .map_err(other)?
-            .shape;
         // A curvature the kernel could not read comes back infinite.
         let read = |k: f64| k.is_finite().then_some(k);
         let mut found: Vec<(Shape, f64, f64, Option<f64>)> = Vec::new();
-        for face in explore_unique(&model, &root, ShapeType::Face).map_err(other)? {
-            let contacts =
-                ogeom::fillet::analyse_blend(&model, &root, &face, STATIONS, tol).map_err(other)?;
-            for contact in contacts {
-                let bend = read(contact.curvature_error);
-                match found.iter_mut().find(|(e, ..)| e.is_same(&contact.edge)) {
-                    // Each shared edge is met from both its faces.
-                    Some((_, gap, angle, curvature)) => {
-                        *gap = gap.max(contact.gap);
-                        *angle = angle.max(contact.tangency_error);
-                        *curvature = match (*curvature, bend) {
-                            (Some(a), Some(b)) => Some(a.max(b)),
-                            (a, b) => a.or(b),
-                        };
-                    }
-                    None => found.push((contact.edge, contact.gap, contact.tangency_error, bend)),
+        let model = contacts(brep, None, |_, contact| {
+            let bend = read(contact.curvature_error);
+            match found.iter_mut().find(|(e, ..)| e.is_same(&contact.edge)) {
+                // Each shared edge is met from both its faces.
+                Some((_, gap, angle, curvature)) => {
+                    *gap = gap.max(contact.gap);
+                    *angle = angle.max(contact.tangency_error);
+                    *curvature = match (*curvature, bend) {
+                        (Some(a), Some(b)) => Some(a.max(b)),
+                        (a, b) => a.or(b),
+                    };
                 }
+                None => found.push((contact.edge, contact.gap, contact.tangency_error, bend)),
             }
-        }
+        })?;
         found
             .into_iter()
             .map(|(edge, gap, angle, curvature)| {
@@ -367,7 +411,7 @@ impl KernelQueries for OgeomQueries {
         &self,
         brep: &[u8],
     ) -> KernelResult<(Vec<kernel_api::RecognizedHole>, usize)> {
-        crate::holes::recognize_holes(brep)
+        crate::holes::recognize_holes(brep, None)
     }
 
     fn gap(&self, a: &[u8], b: &[u8], b_in_a: &[[f64; 4]; 4]) -> KernelResult<kernel_api::Gap> {
