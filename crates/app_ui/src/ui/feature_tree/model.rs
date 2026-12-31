@@ -210,17 +210,6 @@ impl DocumentTree {
         walk(&self.nodes)
     }
 
-    /// The problem after `from` in the tree's order, wrapping round to the
-    /// first; the first when `from` has none.
-    pub fn next_problem(&self, from: Option<TreeItemId>) -> Option<TreeItemId> {
-        let problems = self.problems();
-        let at = from.and_then(|id| problems.iter().position(|p| *p == id));
-        match at {
-            Some(i) => problems.get((i + 1) % problems.len()).copied(),
-            None => problems.first().copied(),
-        }
-    }
-
     /// The folded left bar's icons: every body and the features of its
     /// history in the tree's order, a feature listed under another body
     /// left out where it is only linked.
@@ -827,7 +816,12 @@ pub(super) fn mark_problems(nodes: &mut [TreeNode], document: &Document) {
                 };
                 match (&node.error, own) {
                     (Some(why), None) => problem("Needs package", Note::Error, why),
-                    (Some(why), Some(_)) if why.starts_with("not built") => {
+                    (Some(why), Some(_))
+                        if document
+                            .derived()
+                            .status(id)
+                            .is_some_and(|s| s.blocked_by.is_some()) =>
+                    {
                         problem("Not built", Note::Error, why)
                     }
                     (Some(why), Some(_)) if document.build_formula_error(id).is_some() => {

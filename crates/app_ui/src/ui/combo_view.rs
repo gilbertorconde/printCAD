@@ -172,7 +172,17 @@ pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboV
                 let selected_id = active_tree_selection
                     .or_else(|| active_document_object.map(TreeItemId::from))
                     .unwrap_or(TreeItemId::DocumentRoot);
-                let mut jump_to = None;
+                let panel_id = ui.id().with(("problems", document.id()));
+                let mut problems_panel = ui
+                    .data(|d| d.get_temp::<feature_tree::problems::Panel>(panel_id))
+                    .unwrap_or_default();
+                let jump_to = problems_panel.jump.take();
+                if let Some(row) = jump_to {
+                    filter.clear();
+                    result.commands.push(super::UiCommand::SelectLevel(
+                        crate::contract::SelectionLevel::Row(row),
+                    ));
+                }
 
                 // Header: "Model", the problem count and the filter box.
                 let (header, _) = ui.allocate_exact_size(
@@ -235,16 +245,12 @@ pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboV
                         };
                         let text =
                             format!("{problems} problem{}", if problems == 1 { "" } else { "s" });
-                        let pill = ui_kit::widgets::status_pill(
-                            ui,
-                            note,
-                            &text,
-                            "Click to go to the next one",
-                        )
-                        .interact(egui::Sense::click())
-                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                        let pill = ui_kit::widgets::status_pill(ui, note, &text, "Open Problems")
+                            .interact(egui::Sense::click())
+                            .on_hover_cursor(egui::CursorIcon::PointingHand);
+                        super::widget_map::note(ui.ctx(), || "problems-open".into(), pill.rect);
                         if pill.clicked() {
-                            jump_to = tree_model.next_problem(Some(selected_id));
+                            problems_panel.open = !problems_panel.open;
                         }
                     }
                 });
@@ -305,7 +311,13 @@ pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboV
                             .with_file_marks(read_only, read_only_links),
                         );
                         result.bench_command = tree_ui.bench_command;
-                        result.tree_selection = tree_ui.selection;
+                        if jump_to.is_none() {
+                            result.tree_selection = tree_ui.selection;
+                        }
+                        if let Some(row) = tree_ui.problem {
+                            problems_panel.open = true;
+                            problems_panel.focus = Some(row);
+                        }
                         if let Some(feature) = tree_ui.toggle_feature {
                             result
                                 .commands
@@ -344,6 +356,13 @@ pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboV
                     });
 
                 divider(ui, total, tree_share);
+                if problems_panel.open {
+                    problems_panel.draw(ui, &tree_model, document, &mut result.tree_activation);
+                }
+                ui.data_mut(|d| d.insert_temp(panel_id, problems_panel));
+                if problems_panel.open {
+                    return;
+                }
                 let props = property_panel::draw_property_panel(
                     ui,
                     document,
