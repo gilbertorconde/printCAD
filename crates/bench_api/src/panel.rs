@@ -549,6 +549,12 @@ pub struct Form<'e> {
     ids: Ids,
 }
 
+enum PickEdit<T> {
+    Move(usize),
+    Replace(T),
+    Remove,
+}
+
 /// A widget a [`Form`] binder declared, showing the value as it is after
 /// the event, and what the event did to it.
 #[derive(Debug, Clone, PartialEq)]
@@ -612,6 +618,71 @@ impl<'e> Form<'e> {
     /// Whether the event is a click on the button `id`, taken if it is.
     pub fn pressed(&mut self, id: &str) -> bool {
         matches!(self.take(id), Some(PanelEvent::Button { .. }))
+    }
+
+    /// One row per supplied pick. Moving or replacing a row edits just that
+    /// list, leaving later picks and the other lists in the task intact.
+    pub fn ordered_picks<T: Copy + PartialEq>(
+        &mut self,
+        key: &str,
+        items: &mut Vec<T>,
+        minimum_kept: usize,
+        replacement: Option<T>,
+        name: impl Fn(&T) -> String,
+    ) -> bool {
+        let replace = replacement.filter(|r| !items.contains(r));
+        let mut edit = None;
+        for (index, item) in items.iter().enumerate() {
+            let mut row = vec![
+                caption(&(index + 1).to_string(), Tone::Muted, true),
+                fill(caption(&name(item), Tone::Neutral, false)),
+            ];
+            let mut offer = |op: &str, icon: &str, hint: &str, change| {
+                let id = format!("{key}:{op}:{index}");
+                if self.pressed(&id) {
+                    edit = Some((index, change));
+                }
+                row.push(action(&id, icon, hint));
+            };
+            if index > 0 {
+                offer(
+                    "up",
+                    "chevron-up",
+                    "Move earlier",
+                    PickEdit::Move(index - 1),
+                );
+            }
+            if index + 1 < items.len() {
+                offer(
+                    "down",
+                    "chevron-down",
+                    "Move later",
+                    PickEdit::Move(index + 1),
+                );
+            }
+            if let Some(value) = replace {
+                offer(
+                    "replace",
+                    "refresh",
+                    "Replace with the selected input",
+                    PickEdit::Replace(value),
+                );
+            }
+            if items.len() > minimum_kept {
+                offer("out", "close", "Remove this input", PickEdit::Remove);
+            }
+            self.push(flow_no_wrap(row));
+        }
+        let Some((at, edit)) = edit else { return false };
+        match edit {
+            PickEdit::Move(to) => items.swap(at, to),
+            PickEdit::Replace(value) => items[at] = value,
+            PickEdit::Remove => {
+                items.remove(at);
+            }
+        }
+        self.mark_changed();
+        true
     }
 
     /// Whether the event changed a value the walk binds.

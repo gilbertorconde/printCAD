@@ -274,7 +274,16 @@ impl PrintCadApp {
                 .set_imported_object_visibility(node_id, visible);
         }
         if let Some(selection) = intents.select_tree_item.take() {
-            self.apply_tree_selection(selection);
+            // A row picked as a task input must not roll the preview back past its feature.
+            if self
+                .registry
+                .workbench(&self.session.active_workbench.0)
+                .is_ok_and(|wb| wb.editing_feature().is_some())
+            {
+                self.session.select_row(selection);
+            } else {
+                self.apply_tree_selection(selection);
+            }
         }
         if let Some(item) = intents.activate_tree_item.take() {
             self.apply_tree_activation(item);

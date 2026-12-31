@@ -78,7 +78,7 @@ fn into_frame(document: &Document, body: BodyId, other: BodyId) -> BodyPlacement
 
 /// Whether a surface step of `other` reads edges of `body`: then `body`
 /// may not read `other`'s, or each would rebuild the other forever.
-fn reads_edges_of(document: &Document, other: BodyId, body: BodyId) -> bool {
+pub(super) fn reads_edges_of(document: &Document, other: BodyId, body: BodyId) -> bool {
     surface_features_of_body(document, other)
         .iter()
         .any(|(_, f)| f.edge_bodies().contains(&body))
