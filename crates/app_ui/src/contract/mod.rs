@@ -27,7 +27,8 @@ pub use similar::{SimilarAction, SimilarKind, SimilarRow, SimilarSeed, SimilarVi
 pub use view::{
     BenchMenu, Example, HostCtxParams, InertiaReference, MarkArm, MarkEdit, MarkTool, MenuLocal,
     NoteCardView, OpenTask, PickFilter, PropertyTab, RadialView, SelectionLevel, ServerBadge,
-    TabInfo, TreeFeatureCommand, TreeItemId, UiHooks, ViewportMenu,
+    TabInfo, TreeFeatureCommand, TreeItemId, UiHooks, ViewportFaceAction, ViewportFaceTarget,
+    ViewportMenu,
 };
 
 use core_document::{ToolBehavior, ToolDescriptor, WorkbenchId};

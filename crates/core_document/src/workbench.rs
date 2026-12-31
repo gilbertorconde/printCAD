@@ -600,6 +600,8 @@ pub struct ViewportPick {
 pub enum MenuScope {
     /// The viewport's right-click menu on a body.
     ViewportBody(BodyId),
+    /// The indexed face under the viewport menu, on this body.
+    ViewportFace { body: BodyId, face: u32 },
     /// A feature row's menu in the tree.
     TreeFeature(FeatureId),
     /// A body row's menu in the tree.
