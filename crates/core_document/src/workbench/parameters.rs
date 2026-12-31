@@ -9,6 +9,21 @@ use crate::{Document, FeatureId};
 /// The values of an owned feature that formulas and the property panel
 /// set and read, and the inputs the panel's Inputs group swaps.
 pub trait BenchParameters {
+    fn repair_targets(&self, _doc: &Document, _id: FeatureId) -> Vec<crate::repair::Target> {
+        Vec::new()
+    }
+
+    /// Try one explicit pick on the host's private trial document.
+    fn reconnect(
+        &self,
+        _ctx: &mut WorkbenchRuntimeContext,
+        _id: FeatureId,
+        _key: &str,
+        _pick: crate::repair::Pick,
+    ) -> Result<crate::repair::Candidate, String> {
+        Err("This feature has no replaceable inputs".into())
+    }
+
     /// The numbers of an owned feature that formulas may set and read:
     /// where each is in its JSON and what kind of quantity it is. A field
     /// listed here builds from `Document::feature_values`, which has every

@@ -843,6 +843,24 @@ impl BenchBuild for SketchWorkbench {
 }
 
 impl BenchParameters for SketchWorkbench {
+    fn repair_targets(
+        &self,
+        doc: &core_document::Document,
+        id: core_document::FeatureId,
+    ) -> Vec<core_document::repair::Target> {
+        crate::reconnect::targets(doc, id)
+    }
+
+    fn reconnect(
+        &self,
+        ctx: &mut core_document::WorkbenchRuntimeContext,
+        id: core_document::FeatureId,
+        key: &str,
+        pick: core_document::repair::Pick,
+    ) -> Result<core_document::repair::Candidate, String> {
+        crate::reconnect::reconnect(ctx, id, key, pick)
+    }
+
     fn parameters(&self, node: &core_document::FeatureNode) -> Vec<core_document::Parameter> {
         params::parameters(node)
     }

@@ -32,6 +32,7 @@ pub mod rebuild;
 pub mod reference;
 pub mod registration;
 pub mod renamed;
+pub mod repair;
 pub mod runtime;
 pub mod sections;
 pub mod server;
