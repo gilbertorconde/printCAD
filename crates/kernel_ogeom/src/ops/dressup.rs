@@ -1776,24 +1776,110 @@ pub fn remove_faces(
     points: &[[f64; 3]],
     names: &[kernel_api::TopoName],
 ) -> Result<Shape, String> {
-    if points.is_empty() {
-        return Err("pick at least one face to delete".into());
+    let mut faces = faces_at(model, solid, points, names, "delete")?;
+    if faces.len() > 1 {
+        let mut selected = std::collections::HashSet::with_capacity(faces.len());
+        faces.retain(|face| selected.insert(ogeom::topo::SameKey(face.clone())));
     }
-    let mut faces = Vec::with_capacity(points.len());
-    for (i, p) in points.iter().enumerate() {
-        faces.push(face_named_or_nearest(
-            model,
-            solid,
-            names.get(i).copied(),
-            *p,
-        )?);
+    let blends = picked_blends(model, solid, &faces)?;
+    close_faces(model, solid, &faces, blends, "deleting the faces")
+}
+
+/// A picked round includes its whole tangent chain, including corner balls.
+/// Only the kernel decides whether the surviving rails give a unique crease.
+fn picked_blends(model: &Model, solid: &Shape, faces: &[Shape]) -> Result<bool, String> {
+    if !single_shell(model, solid) {
+        return Ok(false);
     }
-    ogeom::boolean::remove_faces(model, solid, &faces, tol())
-        .map(|b| {
-            crate::naming::record(&b.history);
-            b.shape
-        })
-        .map_err(|e| format!("deleting the faces failed: {e}"))
+    let mut rounds = false;
+    let mut chamfers = false;
+    for face in faces {
+        match blend_kind(model, face) {
+            Some(Blend::Round) => rounds = true,
+            Some(Blend::Chamfer) => chamfers = true,
+            None => return Ok(false),
+        }
+    }
+    let mut found = Vec::new();
+    if rounds {
+        found = ogeom::heal::find_rounds(model, solid, f64::MAX, tol())
+            .map_err(|e| format!("finding the rounds failed: {e}"))?;
+    }
+    if chamfers {
+        found.extend(
+            ogeom::heal::find_chamfers(model, solid, f64::MAX, tol())
+                .map_err(|e| format!("finding the chamfers failed: {e}"))?,
+        );
+    }
+    let mut covered = 0;
+    let mut partial = false;
+    for chain in found {
+        let selected = chain
+            .faces
+            .iter()
+            .filter(|f| faces.iter().any(|p| p.is_same(f)))
+            .count();
+        covered += selected;
+        partial |= selected != 0 && selected != chain.faces.len();
+    }
+    if covered != faces.len() {
+        return Ok(false);
+    }
+    if partial {
+        return Err(
+            "restoring sharp edges needs the complete blend chain, including its corner faces"
+                .into(),
+        );
+    }
+    Ok(true)
+}
+
+fn single_shell(model: &Model, solid: &Shape) -> bool {
+    model
+        .kind_of(solid)
+        .is_ok_and(|kind| kind == ShapeType::Solid)
+        && model
+            .node(solid)
+            .is_some_and(|node| node.children().len() == 1)
+}
+
+enum Blend {
+    Round,
+    Chamfer,
+}
+
+fn blend_kind(model: &Model, face: &Shape) -> Option<Blend> {
+    use ogeom::geom::SurfaceGeometry as Surface;
+    let NodeData::Face(data) = model.node(face)?.data() else {
+        return None;
+    };
+    let mut surface = model.geometry().surface(data.surface)?;
+    while let Surface::Trimmed(trim) = surface {
+        surface = trim.basis();
+    }
+    match surface {
+        Surface::Cylinder(_) | Surface::Torus(_) | Surface::Sphere(_) => Some(Blend::Round),
+        Surface::Plane(_) | Surface::Cone(_) => Some(Blend::Chamfer),
+        _ => None,
+    }
+}
+
+fn close_faces(
+    model: &mut Model,
+    solid: &Shape,
+    faces: &[Shape],
+    blends: bool,
+    what: &str,
+) -> Result<Shape, String> {
+    let built = if blends {
+        ogeom::boolean::remove_blends(model, solid, faces, tol())
+            .map_err(|e| format!("restoring sharp edges failed: {e}"))?
+    } else {
+        ogeom::boolean::remove_faces(model, solid, faces, tol())
+            .map_err(|e| format!("{what} failed: {e}"))?
+    };
+    crate::naming::record(&built.history);
+    Ok(built.shape)
 }
 
 /// The largest features [`defeature`] takes off, by kind; a kind whose
@@ -1822,24 +1908,26 @@ pub fn defeature(model: &mut Model, solid: &Shape, limits: SmallFeatures) -> Res
         f64,
         ogeom::core::Tolerances,
     ) -> ogeom::core::OgeomResult<Vec<ogeom::heal::FoundFeature>>;
-    let kinds: [(Option<f64>, &str, Finder); 4] = [
-        (limits.round_radius, "rounds", find_rounds),
-        (limits.chamfer_width, "chamfers", find_chamfers),
-        (limits.hole_diameter, "holes", find_holes),
-        (limits.slot_width, "slots", find_slots),
+    let kinds: [(Option<f64>, &str, Finder, bool); 4] = [
+        (limits.round_radius, "rounds", find_rounds, true),
+        (limits.chamfer_width, "chamfers", find_chamfers, true),
+        (limits.hole_diameter, "holes", find_holes, false),
+        (limits.slot_width, "slots", find_slots, false),
     ];
-    if kinds.iter().all(|(limit, _, _)| limit.is_none()) {
+    if kinds.iter().all(|(limit, ..)| limit.is_none()) {
         return Err("choose at least one kind of feature to remove".into());
     }
     let mut faces: Vec<Shape> = Vec::new();
-    for (limit, what, find) in kinds {
+    let mut blends = single_shell(model, solid);
+    for (limit, what, find, blend) in kinds {
         let Some(limit) = limit else {
             continue;
         };
         let found = find(model, solid, limit, tol())
             .map_err(|e| format!("finding the {what} failed: {e}"))?;
         for face in found.into_iter().flat_map(|f| f.faces) {
-            if !faces.iter().any(|kept| kept.node() == face.node()) {
+            blends = blends && blend && blend_kind(model, &face).is_some();
+            if !faces.iter().any(|kept| kept.is_same(&face)) {
                 faces.push(face);
             }
         }
@@ -1847,12 +1935,7 @@ pub fn defeature(model: &mut Model, solid: &Shape, limits: SmallFeatures) -> Res
     if faces.is_empty() {
         return Ok(solid.clone());
     }
-    ogeom::boolean::remove_faces(model, solid, &faces, tol())
-        .map(|b| {
-            crate::naming::record(&b.history);
-            b.shape
-        })
-        .map_err(|e| format!("removing the small features failed: {e}"))
+    close_faces(model, solid, &faces, blends, "removing the small features")
 }
 
 /// Hollow `solid` into walls `value` thick, opened at the faces named,

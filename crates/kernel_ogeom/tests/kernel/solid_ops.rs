@@ -5330,6 +5330,80 @@ fn regions_on_both_sides_or_stacked_past_the_pitch_sweep_together() {
     );
 }
 
+#[test]
+fn removing_blends_restores_the_sharp_solid_or_names_an_incomplete_chain() {
+    let round = |edges| SolidOp::Fillet {
+        radius: 2.0,
+        edges,
+        follow_tangent: false,
+        corner: Default::default(),
+        distances: None,
+        auto: false,
+        variable: None,
+        overflow: Default::default(),
+    };
+    let remove = |faces| SolidOp::RemoveFaces {
+        faces,
+        face_names: Vec::new(),
+    };
+    let recognized = SolidOp::Defeature {
+        max_round_radius: Some(2.1),
+        max_chamfer_width: Some(2.1),
+        max_hole_diameter: None,
+        max_slot_width: None,
+    };
+    let corner = round(EdgeSelection::Near(vec![
+        [10., 20., 10.],
+        [20., 10., 10.],
+        [20., 20., 5.],
+    ]));
+    let bands = vec![[10., 19.4, 9.4], [19.4, 10., 9.4], [19.4, 19.4, 5.]];
+    let err = try_chain(&[block(), corner.clone(), remove(bands.clone())])
+        .expect_err("corner ball missing");
+    assert_eq!(err.op_index, 2);
+    assert!(err.message.contains("complete blend chain"), "{err}");
+    let mut complete = bands;
+    complete.push([19.15, 19.15, 9.15]);
+    let bevel = SolidOp::Chamfer {
+        spec: ChamferSpec::EqualDistance { distance: 1. },
+        flip: false,
+        edges: near_top_edge(),
+        follow_tangent: false,
+        corner: Default::default(),
+        overflow: Default::default(),
+    };
+    for (base, detail, delete) in [
+        (
+            block(),
+            bevel,
+            remove(vec![[10., 0.5, 9.5], [12., 0.5, 9.5]]),
+        ),
+        (
+            block(),
+            round(near_top_edge()),
+            remove(vec![[10., 0.6, 9.4]]),
+        ),
+        (block(), corner.clone(), remove(complete)),
+        (block(), corner, recognized.clone()),
+        (
+            cylinder(10., 20.),
+            round(EdgeSelection::Near(vec![[10., 0., 20.]])),
+            recognized,
+        ),
+    ] {
+        let sharp = chain(std::slice::from_ref(&base));
+        let restored = chain(&[base, detail, delete]);
+        assert!(is_sound(&restored.brep_blob));
+        assert_eq!(face_count(&restored.mesh), face_count(&sharp.mesh));
+        let (low, high) = restored.bounds_mm.unwrap();
+        let (a, b) = sharp.bounds_mm.unwrap();
+        for axis in 0..3 {
+            assert!((a[axis] - low[axis]).abs() < 1e-4 && (b[axis] - high[axis]).abs() < 1e-4);
+        }
+        assert!((volume(&restored.brep_blob) - volume(&sharp.brep_blob)).abs() < 1e-4);
+    }
+}
+
 /// Defeature finds what it removes on the solid where it stands: the block
 /// with a 1 mm chamfer along one top edge, a 1 mm round along the opposite
 /// one and a 2 mm through hole. With every limit above those sizes it
