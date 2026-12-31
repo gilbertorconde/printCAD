@@ -19,6 +19,7 @@ pub fn draw_tab_bar(
     commands: &mut Vec<UiCommand>,
     actions: Option<&super::actions::Actions<'_>>,
     active: &mut super::ActiveTool,
+    trail: &mut super::breadcrumb::Trail<'_>,
 ) {
     egui::Panel::top("tab_bar")
         .exact_size(TAB_BAR)
@@ -38,8 +39,9 @@ pub fn draw_tab_bar(
                 } else {
                     0.0
                 };
-                let width = ((available - reserved) / n - 2.0).clamp(TAB_MIN, TAB_MAX);
-                let tab_space = (available - reserved).max(0.0);
+                // Keep room for the compact path even when nothing is picked.
+                let tab_space = (available - reserved - 96.0).max(0.0);
+                let width = (tab_space / n - 2.0).clamp(TAB_MIN, TAB_MAX);
                 let mut draw_tabs = |ui: &mut Ui| {
                     let mut reorder = TabReorder::default();
                     for tab in tabs {
@@ -84,6 +86,11 @@ pub fn draw_tab_bar(
                     .clicked()
                 {
                     commands.push(UiCommand::NewTab);
+                }
+                let room = ui.available_width() - reserved - SPACE_3;
+                if room >= 72.0 && !trail.levels.is_empty() {
+                    ui.add_space(SPACE_2);
+                    trail.show(ui, commands, room);
                 }
                 if let Some(actions) = actions {
                     ui.add_space((ui.available_width() - reserved).max(0.0));

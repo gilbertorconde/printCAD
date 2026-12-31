@@ -417,7 +417,7 @@ impl PrintCadApp {
         let ctrl = self.input.modifiers.control_key();
         if caught.is_empty() {
             if !ctrl {
-                self.clear_view_selection();
+                self.session.selection.clear_view();
                 app_log::info("Box selection: nothing inside");
             }
             return;
@@ -441,7 +441,7 @@ impl PrintCadApp {
                 bodies.push(body);
             }
         }
-        self.clear_view_selection();
+        self.session.selection.clear_view();
         self.session.selection.body = bodies.pop();
         self.session.selection.earlier_bodies = bodies;
         // As a double click on it does, the last body's row opens in the

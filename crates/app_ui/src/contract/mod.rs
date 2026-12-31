@@ -24,8 +24,8 @@ pub use measure::{
 };
 pub use view::{
     BenchMenu, Example, HostCtxParams, InertiaReference, MarkArm, MarkEdit, MarkTool, MenuLocal,
-    NoteCardView, OpenTask, PickFilter, PropertyTab, RadialView, ServerBadge, TabInfo,
-    TreeFeatureCommand, TreeItemId, UiHooks, ViewportMenu,
+    NoteCardView, OpenTask, PickFilter, PropertyTab, RadialView, SelectionLevel, ServerBadge,
+    TabInfo, TreeFeatureCommand, TreeItemId, UiHooks, ViewportMenu,
 };
 
 use core_document::{ToolBehavior, ToolDescriptor, WorkbenchId};
@@ -131,6 +131,7 @@ pub struct UiFrameOutput {
     pub card: Option<(String, bool)>,
     /// The tree row under the pointer.
     pub tree_hovered: Option<TreeItemId>,
+    pub hovered_level: Option<SelectionLevel>,
     /// The Print layout task is open after this frame.
     pub print_layout_open: bool,
     /// The marking tool in hand, while the Mark surface task is open.

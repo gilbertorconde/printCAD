@@ -22,6 +22,14 @@ pub enum TreeItemId {
     Array(core_document::ArrayId),
 }
 
+/// A step in the current selection, from a tree row down to a mesh pick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SelectionLevel {
+    Row(TreeItemId),
+    Face(BodyId, Option<u32>),
+    Edge(BodyId, u32),
+}
+
 impl From<FeatureId> for TreeItemId {
     fn from(value: FeatureId) -> Self {
         TreeItemId::Feature(value)

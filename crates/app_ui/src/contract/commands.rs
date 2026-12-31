@@ -203,6 +203,8 @@ pub enum UiCommand {
     },
     /// The whole body, as a double click would.
     SelectBody(core_document::BodyId),
+    /// Inspect this part of the selection without changing the build tip.
+    SelectLevel(super::SelectionLevel),
     /// The viewport's context menu was dismissed or used.
     CloseViewportMenu,
     /// Highlight one Select other row without changing the selection.

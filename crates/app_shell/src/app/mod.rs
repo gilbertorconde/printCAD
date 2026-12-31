@@ -8,6 +8,7 @@ pub(crate) mod app_state;
 pub(crate) mod array_handle;
 pub(crate) mod bench_hooks;
 pub(crate) mod box_select;
+pub(crate) mod breadcrumb;
 pub(crate) mod cards;
 pub(crate) mod chats;
 pub(crate) mod commands;
