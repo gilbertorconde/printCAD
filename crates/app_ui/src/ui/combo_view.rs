@@ -176,7 +176,11 @@ pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboV
                 let selected_id = active_tree_selection
                     .or_else(|| active_document_object.map(TreeItemId::from))
                     .unwrap_or(TreeItemId::DocumentRoot);
-                let mut jump_to = None;
+                let graph_jump = ui.id().with(("graph_jump", document.id()));
+                let inspect = ui
+                    .data_mut(|d| d.remove_temp::<Option<TreeItemId>>(graph_jump))
+                    .flatten();
+                let mut jump_to = inspect;
 
                 // Header: "Model", the problem count and the filter box.
                 let (header, _) = ui.allocate_exact_size(
@@ -257,6 +261,62 @@ pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboV
                     }
                 });
 
+                if !tree_model.rollbacks.is_empty() {
+                    egui::ScrollArea::vertical()
+                        .id_salt("history_stops")
+                        .max_height(118.0)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            for stop in &tree_model.rollbacks {
+                                let Some(feature) = document.get_feature_meta(stop.feature) else {
+                                    continue;
+                                };
+                                let Some(body) = document.body(stop.body) else {
+                                    continue;
+                                };
+                                egui::Frame::new()
+                                    .fill(BG2)
+                                    .inner_margin(egui::Margin::symmetric(10, 5))
+                                    .show(ui, |ui| {
+                                        ui.set_width(ui.available_width());
+                                        let title = format!(
+                                            "Insert after {} · {}",
+                                            feature.name, body.name
+                                        );
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(&title)
+                                                    .font(sans_medium(FONT_SM))
+                                                    .color(TEXT1),
+                                            )
+                                            .truncate(),
+                                        )
+                                        .on_hover_text(title);
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "Rollback · {} excluded",
+                                                    stop.excluded
+                                                ))
+                                                .font(sans(FONT_XS))
+                                                .color(ACCENT),
+                                            );
+                                            if ui_kit::widgets::small_secondary_button(
+                                                ui,
+                                                "Return to latest",
+                                            )
+                                            .clicked()
+                                            {
+                                                result.commands.push(
+                                                    super::UiCommand::MoveTipToEnd(stop.body),
+                                                );
+                                            }
+                                        });
+                                    });
+                            }
+                        });
+                }
+
                 // The active workbench's own panel content.
                 if registry.workbench_mut(&active_workbench.0).is_ok() {
                     let wb = bench_panel::bench_ui(registry, &active_workbench.0);
@@ -313,7 +373,8 @@ pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboV
                             .with_file_marks(read_only, read_only_links),
                         );
                         result.bench_command = tree_ui.bench_command;
-                        result.tree_selection = tree_ui.selection;
+                        result.tree_selection =
+                            tree_ui.selection.filter(|row| Some(*row) != inspect);
                         if let Some(feature) = tree_ui.toggle_feature {
                             result
                                 .commands
@@ -382,6 +443,21 @@ pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboV
                     rename_buffer,
                     variables,
                 );
+                if let Some(target) = props.graph_target {
+                    let row = if let TreeItemId::Body(body) = target {
+                        tree_model
+                            .path_to_body(body)
+                            .and_then(|p| p.last().copied())
+                            .unwrap_or(target)
+                    } else {
+                        target
+                    };
+                    filter.clear();
+                    ui.data_mut(|d| d.insert_temp(graph_jump, Some(row)));
+                    result.commands.push(super::UiCommand::SelectLevel(
+                        crate::contract::SelectionLevel::Row(row),
+                    ));
+                }
                 result.commands.extend(props.commands);
                 if props.feature_command.is_some() {
                     result.tree_feature_command = props.feature_command;

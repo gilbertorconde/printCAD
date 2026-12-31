@@ -76,6 +76,14 @@ pub struct TreeUiResult {
 pub struct DocumentTree {
     document_label: String,
     nodes: Vec<TreeNode>,
+    pub(super) rollbacks: Vec<Rollback>,
+}
+
+#[derive(Debug)]
+pub(super) struct Rollback {
+    pub body: BodyId,
+    pub feature: FeatureId,
+    pub excluded: usize,
 }
 
 #[derive(Debug)]
@@ -1031,6 +1039,16 @@ fn node_row(
             tooltip: Some("The body's shape stops at this feature".to_string()),
             opens_details: false,
         });
+    } else if node.after_tip {
+        badges.push(Badge {
+            text: "LATER",
+            color: ACCENT,
+            tooltip: Some(
+                "Beyond the history marker. Return to latest to include this step in the history."
+                    .into(),
+            ),
+            opens_details: false,
+        });
     }
     if node.textured {
         badges.push(Badge {
@@ -1458,7 +1476,17 @@ mod tests {
         let second = doc.create_body(Some("Second".into()));
         let c = feature(&mut doc, second, "C");
         doc.set_body_tip(first, Some(a));
-        let rail = tree(&doc).rail();
+        let model = tree(&doc);
+        let [rollback] = model.rollbacks.as_slice() else {
+            panic!("only the first body is rolled back")
+        };
+        assert_eq!(
+            (rollback.body, rollback.feature, rollback.excluded),
+            (first, a, 1)
+        );
+        doc.set_body_tip(first, None);
+        assert!(tree(&doc).rollbacks.is_empty());
+        let rail = model.rail();
         let row = |item: &RailItem| (item.id, item.body, item.after_tip);
         assert_eq!(
             rail.iter().map(row).collect::<Vec<_>>(),

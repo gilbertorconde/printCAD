@@ -757,6 +757,18 @@ impl Workbench for SurfaceWorkbench {
 }
 
 impl BenchFeatures for SurfaceWorkbench {
+    fn geometry_inputs(
+        &self,
+        document: &core_document::Document,
+        node: &core_document::FeatureNode,
+        _features: &mut Vec<FeatureId>,
+        bodies: &mut Vec<BodyId>,
+    ) {
+        if let Some(step) = document.read_feature::<SurfaceFeature>(node.id) {
+            bodies.extend(step.edge_bodies());
+        }
+    }
+
     fn feature_info(&self, node: &core_document::FeatureNode) -> FeatureInfo {
         let kind = SurfaceFeature::from_json(&node.data).ok().map(|f| f.kind());
         FeatureInfo {
