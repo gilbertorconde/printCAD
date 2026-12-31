@@ -422,6 +422,9 @@ faces of the solid clicked in the view are what a sweep takes:
   section and the faces follow. Its task's **Use selected faces** adds the
   faces picked since, and it says what to add while it has fewer than two
   sections.
+  Move a section earlier or later with its arrows. Use **Replace** and
+  its row number to choose a different sketch, or pick one flat face and
+  use the replace icon. Later sections keep their positions.
 - A **pipe** sweeps the picked face along the body's latest sketch, or
   along the curves picked on a sketch. Its task's **Use selected face**
   takes another face, and **Use selected edges** runs it along edges of the
