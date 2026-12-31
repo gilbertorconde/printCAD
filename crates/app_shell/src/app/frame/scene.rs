@@ -42,7 +42,12 @@ impl PrintCadApp {
                 let curve_lit = hovered_curve
                     .as_ref()
                     .is_some_and(|(f, _)| *f == feature_id);
-                let is_hovered = (self.session.hover.feature == Some(feature_id) && !curve_lit)
+                let in_path = self.session.hover.level
+                    == Some(contract::SelectionLevel::Row(
+                        contract::TreeItemId::Feature(feature_id),
+                    ));
+                let is_hovered = in_path
+                    || (self.session.hover.feature == Some(feature_id) && !curve_lit)
                     || self.session.hover.tree
                         == Some(crate::contract::TreeItemId::Feature(feature_id));
                 let palette = core_document::SketchPalette::default();
@@ -50,7 +55,7 @@ impl PrintCadApp {
                     core_document::PassiveTint::Plain => palette.geometry,
                     core_document::PassiveTint::External => palette.external,
                 };
-                let color = if is_selected {
+                let color = if is_selected && !in_path {
                     palette.selected
                 } else if is_hovered {
                     HOVER_PAINT
@@ -241,7 +246,13 @@ impl PrintCadApp {
                 // Selection is painted by the overlay below, never by a
                 // tint; hover brightens, and a peer's selection tints
                 // subordinate to it, so your own interaction always wins.
-                let is_hovered = !previewing && self.session.hover.body == Some(body_id.0);
+                let is_hovered = !previewing
+                    && (self.session.hover.body == Some(body_id.0)
+                        || crate::app::breadcrumb::lights_body(
+                            &self.session.document,
+                            self.session.hover.level,
+                            *body_id,
+                        ));
                 let is_peer_selected = self
                     .session
                     .connection
@@ -676,7 +687,15 @@ impl PrintCadApp {
                 id: self.overlay_ids.face_highlight,
                 revision: face.revision,
                 mesh: Arc::clone(&face.mesh),
-                color: paint,
+                color: if self.session.hover.level
+                    == Some(contract::SelectionLevel::Face(
+                        core_document::BodyId(face.body),
+                        face.face,
+                    )) {
+                    HOVER_PAINT
+                } else {
+                    paint
+                },
                 opacity,
                 highlight: HighlightState::None,
                 is_wireframe: false,
@@ -763,20 +782,30 @@ impl PrintCadApp {
             });
         }
 
-        // The body a tree row under the pointer stands for, translucent in
-        // the hover paint, unless it is selected already.
-        if let Some(body) = self.tree_hovered_body()
-            && self.session.selection.body != Some(body.0)
-            && !self.session.builds.previews.contains_key(&body)
-            && let Some(geometry) = self.session.document.derived().imported_geometry(body)
-        {
+        // A feature in the path lights only the faces it contributed. A tree
+        // row still lights the whole body when it is not already selected.
+        let row_paint = self.session.hovered_maker().or_else(|| {
+            let body = self.tree_hovered_body()?;
+            if self.session.selection.body == Some(body.0)
+                || self.session.builds.previews.contains_key(&body)
+            {
+                return None;
+            }
+            let geometry = self.session.document.derived().imported_geometry(body)?;
             let (hi, lo) = body.0.as_u64_pair();
+            Some((
+                body,
+                Arc::clone(&geometry.mesh),
+                geometry.revision ^ hi ^ lo,
+            ))
+        });
+        if let Some((body, mesh, revision)) = row_paint {
             overlay_bodies.push((self.overlay_ids.tree_hover, body.0));
             all_meshes.push(BodySubmission {
                 scalar: None,
                 id: self.overlay_ids.tree_hover,
-                revision: geometry.revision ^ hi ^ lo,
-                mesh: Arc::clone(&geometry.mesh),
+                revision,
+                mesh,
                 color: HOVER_PAINT,
                 opacity: opacity * 0.5,
                 highlight: HighlightState::None,
@@ -883,6 +912,24 @@ impl PrintCadApp {
         }
         let mut by_body: std::collections::BTreeMap<uuid::Uuid, Vec<u32>> = Default::default();
         for hit in &self.session.selection.edges {
+            if self.session.hover.level
+                == Some(contract::SelectionLevel::Edge(
+                    core_document::BodyId(hit.body),
+                    hit.edge,
+                ))
+            {
+                if let Some(submission) = crate::app::edges::highlight_submission(
+                    self,
+                    self.overlay_ids.tree_hover,
+                    hit.body,
+                    &[hit.edge],
+                    HOVER_PAINT,
+                ) {
+                    overlay_bodies.push((submission.id, hit.body));
+                    all_meshes.push(submission);
+                }
+                continue;
+            }
             by_body.entry(hit.body).or_default().push(hit.edge);
         }
         for (i, (body, edges)) in by_body.iter().enumerate() {

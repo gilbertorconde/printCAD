@@ -530,12 +530,16 @@ impl PrintCadApp {
                     .session
                     .selection
                     .last_face_hit
-                    .filter(|_| self.session.selection.face_highlight.is_some())
+                    .filter(|(body, _)| {
+                        self.session.selection.body == Some(*body)
+                            && self.session.selection.face_highlight.is_some()
+                    })
                     .and_then(|(body, face)| {
                         self.session
                             .document
                             .face_maker(core_document::BodyId(body), face.name)
                     });
+                let selection_path = self.session.selection_path(face_maker);
                 let ui_started = Instant::now();
                 let ui_result = ui_layer.run(
                     window,
@@ -569,6 +573,7 @@ impl PrintCadApp {
                         pivot_screen_pos,
                         axis_system: self.session.view.camera.axis_system(),
                         tree_selection: self.session.selection.tree,
+                        selection_path: &selection_path,
                         tree_also: &tree_also,
                         active_document_object: self.session.active_document_object,
                         editing_feature,
@@ -738,6 +743,10 @@ impl PrintCadApp {
                     self.session.gestures.take_mark();
                 }
                 self.session.hover.tree = ui_result.tree_hovered;
+                if self.session.hover.level != ui_result.hovered_level {
+                    self.session.hover.level = ui_result.hovered_level;
+                    self.redraw_needed = true;
+                }
 
                 // The window title follows the document and its dirty state.
                 let title = if self.session.screen == crate::contract::Screen::Start {
@@ -1034,7 +1043,7 @@ impl PrintCadApp {
         // An edit session opening on a picked face or body: the pick has
         // done its work, and left painted it would cover what is edited.
         if editing && !self.session.plane_session_open {
-            self.clear_view_selection();
+            self.session.selection.clear_view();
         }
         self.session.plane_session_open = editing;
         let pixels_per_point = self.pixels_per_point();

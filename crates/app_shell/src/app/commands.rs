@@ -210,6 +210,10 @@ impl PrintCadApp {
                 self.session.selection.reveal_body = Some(body);
             }
             UiCommand::SelectBody(body) => self.select_whole_body(body),
+            UiCommand::SelectLevel(level) => {
+                self.session.select_level(level);
+                self.redraw_needed = true;
+            }
             UiCommand::CloseViewportMenu => {
                 self.session.viewport_menu = None;
                 self.session.bench_menu = None;
@@ -582,7 +586,7 @@ impl PrintCadApp {
             self.session.return_workbench = Some(self.session.active_workbench.clone());
             // The face or body picked to start the session has done its
             // work: left painted, it would cover what is edited on it.
-            self.clear_view_selection();
+            self.session.selection.clear_view();
         }
         let old = self.session.active_workbench.0.clone();
         self.keep_or_return_view(&old, &target);
@@ -677,54 +681,9 @@ impl PrintCadApp {
     }
 
     pub(crate) fn apply_tree_selection(&mut self, selection: TreeItemId) {
-        // A row is the whole feature, never parts of it.
-        self.session.selection.parts = None;
-        self.session.selection.tree = Some(selection);
-        self.session.selection.tree_also = None;
-        // A selection made here is not a viewport click, so the next click
-        // on that body picks a face instead of undoing this.
-        self.session.selection.last_select_click = None;
-        match selection {
-            TreeItemId::DocumentRoot => {
-                self.session.active_document_object = None;
-                self.session.active_body_id = None;
-                self.session.selection.body = None;
-            }
-            TreeItemId::Body(id) => {
-                self.session.active_body_id = Some(id);
-                self.session.active_document_object = None;
-                self.session.selection.body = Some(id.0);
-            }
-            TreeItemId::Feature(id) => {
-                if self.session.active_document_object != Some(id) {
-                    app_log::info(format!("Selected feature {:?}", id));
-                }
-                self.session.active_document_object = Some(id);
-                self.move_in_time_to(id);
-            }
-            TreeItemId::ImportedObject(node_id) => {
-                self.session.active_document_object = None;
-                self.session.active_body_id =
-                    self.session.document.body_of_imported_object(node_id);
-                self.session.selection.body = self.session.active_body_id.map(|id| id.0);
-            }
-            TreeItemId::Component(_) | TreeItemId::Array(_) => {
-                self.session.active_document_object = None;
-                self.session.active_body_id = None;
-                self.session.selection.body = None;
-            }
-            // A note draws in the selection paint itself; its body stays
-            // the target without its overlay.
-            TreeItemId::Notes(body) => {
-                self.session.active_document_object = None;
-                self.session.active_body_id = Some(body);
-                self.session.selection.body = None;
-            }
-            TreeItemId::Note(id) => {
-                self.session.active_document_object = None;
-                self.session.active_body_id = self.session.document.note(id).map(|(b, _)| b);
-                self.session.selection.body = None;
-            }
+        self.session.select_row(selection);
+        if let TreeItemId::Feature(id) = selection {
+            self.move_in_time_to(id);
         }
     }
 

@@ -1149,18 +1149,6 @@ impl PrintCadApp {
         Some((Vec3::from_array(origin), Vec3::from_array(direction)))
     }
 
-    /// Drop what is picked in the view: the body, its faces and its edges.
-    pub(crate) fn clear_view_selection(&mut self) {
-        self.session.selection.body = None;
-        self.session.selection.last_face_hit = None;
-        self.session.selection.earlier_faces.clear();
-        self.session.selection.earlier_bodies.clear();
-        self.session.selection.face_highlight = None;
-        self.session.selection.edges.clear();
-        self.session.selection.parts = None;
-        self.session.selection.last_select_click = None;
-    }
-
     pub(crate) fn toggle_body_under_cursor_selection(&mut self) -> bool {
         // A click picks one body at most; the others a box took go.
         self.session.selection.earlier_bodies.clear();
@@ -1332,7 +1320,7 @@ impl PrintCadApp {
             || !self.session.selection.edges.is_empty()
             || self.session.selection.parts.is_some()
         {
-            self.clear_view_selection();
+            self.session.selection.clear_view();
             app_log::info("Deselected (clicked empty space)");
         }
         true

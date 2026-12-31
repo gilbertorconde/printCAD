@@ -36,6 +36,7 @@ struct FrameOut {
     card: Option<(String, bool)>,
     tree_selection: Option<TreeItemId>,
     tree_hovered: Option<TreeItemId>,
+    hovered_level: Option<SelectionLevel>,
     step_import_dialog: StepImportDialogAction,
     export_dialog: StepImportDialogAction,
     /// Menu entries that change the window, acted on once the frame is
@@ -83,6 +84,7 @@ impl UiLayer {
             card: None,
             tree_selection: None,
             tree_hovered: None,
+            hovered_level: None,
             step_import_dialog: StepImportDialogAction::default(),
             export_dialog: StepImportDialogAction::default(),
             locals: Vec::new(),
@@ -376,13 +378,29 @@ impl UiLayer {
                 }
                 choices
             });
+        let mut trail = breadcrumb::Trail {
+            doc: ctx.document,
+            levels: if inputs.screen == Screen::Workspace
+                && inputs.editing_feature.is_none()
+                && inputs.task.is_none()
+                && self.host_task.is_none()
+                && !inputs.measuring
+            {
+                inputs.selection_path
+            } else {
+                &[]
+            },
+            hovered: None,
+        };
         tab_bar::draw_tab_bar(
             ui,
             tabs,
             &mut out.commands,
             actions.as_ref(),
             &mut out.active_tool,
+            &mut trail,
         );
+        out.hovered_level = trail.hovered;
 
         // About lands on its page; Preferences keeps the last group.
         let unit = f.unit;
@@ -1228,6 +1246,7 @@ impl UiLayer {
             task_open: out.task_open,
             card: out.card,
             tree_hovered: out.tree_hovered,
+            hovered_level: out.hovered_level,
             print_layout_open: matches!(
                 self.host_task,
                 Some((_, host_tasks::HostTask::PrintLayout))

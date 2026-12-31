@@ -227,9 +227,17 @@ pub fn face_frame(mesh: &kernel_api::TriMesh, face: u32) -> Option<(glam::Vec3, 
 /// whichever way the face is wound. A copy lifted along the winding normal
 /// would sink into the solid on a face wound inward and never show.
 pub fn face_submesh_by_id(mesh: &kernel_api::TriMesh, face: u32) -> Option<kernel_api::TriMesh> {
+    faces_submesh(mesh, |id| id == face)
+}
+
+/// Extract a set of kernel faces in one pass through their triangles.
+pub fn faces_submesh(
+    mesh: &kernel_api::TriMesh,
+    include: impl Fn(u32) -> bool,
+) -> Option<kernel_api::TriMesh> {
     let mut out = kernel_api::TriMesh::default();
     for (tri, id) in mesh.indices.as_chunks::<3>().0.iter().zip(&mesh.faces) {
-        if *id != face {
+        if !include(*id) {
             continue;
         }
         let a = glam::Vec3::from_array(*mesh.positions.get(tri[0] as usize)?);

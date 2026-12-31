@@ -5,6 +5,7 @@
 mod actions;
 mod assistant;
 mod bench_ui;
+mod breadcrumb;
 mod combo_view;
 mod command_palette;
 mod console_view;

@@ -184,6 +184,17 @@ The command behind it is `project.import` ([Scripting](SCRIPTING.md)).
 
 ![Select other previews a face behind the foreground plate before committing the pick](images/pick-through.png)
 
+The **selection path** beside the tabs shows where a picked face or edge
+belongs. Hover a name to highlight it in the model. Click **Pad**, for
+example, to select it while keeping the holes cut by a later Pocket. The
+history marker stays put. Clicking a feature in the tree still moves it.
+
+![Selection path from Carriage through Support and Mount to the Pad and the selected face](images/selection-path.png)
+
+An edge can border faces made by two features. A slash separates their
+names; either can be selected. If the maker is unknown, the path skips it.
+When space is tight, click **Selection** or the shortened path for the list.
+
 With a selection, look to the right of the document tabs for up to four
 suggested tools. **More** lists the rest. Narrow windows use one **Actions**
 button. Nothing opens when you select geometry. In **Preferences → Input →

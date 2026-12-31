@@ -162,7 +162,14 @@ mod tests {
                     has_file: true,
                 })
                 .collect();
+            let mut doc = core_document::Document::new("Test");
+            let body = doc.create_body(Some("Bracket".into()));
+            let path = [
+                crate::contract::SelectionLevel::Row(crate::contract::TreeItemId::Body(body)),
+                crate::contract::SelectionLevel::Face(body, Some(4)),
+            ];
             let frame = |ranked: Vec<usize>| {
+                let picked = !ranked.is_empty();
                 let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(width, 480.0));
                 let mut view = egui::Rect::NOTHING;
                 let mut output = ctx.run_ui(
@@ -181,6 +188,11 @@ mod tests {
                                 full_menu: None,
                             }),
                             &mut ActiveTool::default(),
+                            &mut crate::ui::breadcrumb::Trail {
+                                doc: &doc,
+                                levels: if picked { &path } else { &[] },
+                                hovered: None,
+                            },
                         );
                         view = ui.available_rect_before_wrap();
                     },
@@ -195,6 +207,12 @@ mod tests {
                             _ => None,
                         })
                 };
+                if picked {
+                    let step = position(if count == 8 { "Selection" } else { "Face 5" }).unwrap();
+                    assert!(
+                        step.x > position("+").unwrap().x && step.x < position(menu).unwrap().x
+                    );
+                }
                 (view, position("+").unwrap(), position(menu))
             };
             let (empty, plus, _) = frame(Vec::new());

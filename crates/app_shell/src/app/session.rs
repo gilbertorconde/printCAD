@@ -78,6 +78,56 @@ pub(crate) struct DocumentSession {
 }
 
 impl DocumentSession {
+    pub(super) fn select_row(&mut self, selection: TreeItemId) {
+        // A row is the whole feature, never parts of it.
+        self.selection.parts = None;
+        self.selection.tree = Some(selection);
+        self.selection.tree_also = None;
+        // A selection made here is not a viewport click, so the next click
+        // on that body picks a face instead of undoing this.
+        self.selection.last_select_click = None;
+        match selection {
+            TreeItemId::DocumentRoot => {
+                self.active_document_object = None;
+                self.active_body_id = None;
+                self.selection.body = None;
+            }
+            TreeItemId::Body(id) => {
+                self.active_body_id = Some(id);
+                self.active_document_object = None;
+                self.selection.body = Some(id.0);
+            }
+            TreeItemId::Feature(id) => {
+                if self.active_document_object != Some(id) {
+                    app_log::info(format!("Selected feature {:?}", id));
+                }
+                self.active_document_object = Some(id);
+            }
+            TreeItemId::ImportedObject(node_id) => {
+                self.active_document_object = None;
+                self.active_body_id = self.document.body_of_imported_object(node_id);
+                self.selection.body = self.active_body_id.map(|id| id.0);
+            }
+            TreeItemId::Component(_) | TreeItemId::Array(_) => {
+                self.active_document_object = None;
+                self.active_body_id = None;
+                self.selection.body = None;
+            }
+            // A note draws in the selection paint itself; its body stays
+            // the target without its overlay.
+            TreeItemId::Notes(body) => {
+                self.active_document_object = None;
+                self.active_body_id = Some(body);
+                self.selection.body = None;
+            }
+            TreeItemId::Note(id) => {
+                self.active_document_object = None;
+                self.active_body_id = self.document.note(id).map(|(b, _)| b);
+                self.selection.body = None;
+            }
+        }
+    }
+
     /// Hand the document's outbox to the server: the edits recorded since
     /// the last send, in order. Every way a tab's document or connection
     /// ends calls it, so a held gesture's ops are never left behind. While
@@ -478,6 +528,90 @@ mod tests {
             PathBuf::new(),
             server,
         )
+    }
+
+    #[test]
+    fn breadcrumb_selects_a_maker_without_rewinding_or_extending_history() {
+        use crate::contract::SelectionLevel as Level;
+        let mut tab = session_on(crate::app::server::fallback());
+        let body = tab.document.create_body(Some("Bracket".into()));
+        let group = tab.document.create_component("Pair".into(), None).unwrap();
+        let inner = tab
+            .document
+            .create_component("Mount".into(), Some(group))
+            .unwrap();
+        tab.document.set_body_component(body, Some(inner)).unwrap();
+        let [pad, pocket, round] = ["Pad", "Pocket", "Round"].map(|name| {
+            tab.document.add_feature_of_kind(
+                core_document::WorkbenchId::new("test.solid"),
+                name.into(),
+                Some(body),
+                Vec::new(),
+                serde_json::json!({}),
+                Default::default(),
+            )
+        });
+        let tags = [pad, pocket].map(|id| kernel_api::naming::name_of_id(id.0.as_bytes()));
+        tab.document.derived_mut().set_imported_geometry(
+            body,
+            core_document::ImportedGeometry {
+                mesh: kernel_api::TriMesh {
+                    positions: vec![[0., 0., 0.], [1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
+                    indices: vec![0, 1, 2, 0, 2, 3],
+                    faces: vec![0, 1],
+                    face_names: vec![7, 8],
+                    face_makers: tags.to_vec(),
+                    ..Default::default()
+                }
+                .into(),
+                mesh_path: None,
+                source_asset: None,
+                revision: 0,
+                bounds_mm: None,
+                brep_blob_path: None,
+                face_colors_path: None,
+                health: None,
+            },
+        );
+        tab.document.set_body_tip(body, Some(round));
+        let seq = tab.document.mutation_seq();
+        tab.selection.body = Some(body.0);
+        tab.selection.edges.push(crate::app::edges::EdgeHit {
+            body: body.0,
+            edge: 3,
+            point: [0.; 3],
+            direction: [1., 0., 0.],
+            length_mm: 1.,
+            circle: None,
+            faces: [7, 8],
+        });
+        let path = tab.selection_path(None);
+        let maker = Level::Row(TreeItemId::Feature(pad));
+        assert_eq!(
+            path,
+            [
+                Level::Row(TreeItemId::Component(group)),
+                Level::Row(TreeItemId::Component(inner)),
+                Level::Row(TreeItemId::Body(body)),
+                maker,
+                Level::Row(TreeItemId::Feature(pocket)),
+                Level::Edge(body, 3)
+            ]
+        );
+        tab.hover.level = Some(maker);
+        let (_, mesh, _) = tab.hovered_maker().unwrap();
+        assert_eq!(mesh.positions, [[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]]);
+        assert_eq!(tab.selection.edges.len(), 1);
+        tab.select_level(maker);
+        assert_eq!(tab.active_document_object, Some(pad));
+        assert!(tab.selection.edges.is_empty());
+        assert_eq!(tab.selection_path(None), path[..4]);
+        tab.select_level(path[2]);
+        assert_eq!(tab.selection.whole_body(), Some(body.0));
+        tab.select_level(path[0]);
+        assert_eq!(tab.selection.tree, Some(TreeItemId::Component(group)));
+        assert_eq!(tab.document.body(body).unwrap().tip, Some(round));
+        assert_eq!(tab.document.mutation_seq(), seq);
     }
 
     /// A tab with a document opening or a linked file's read under way

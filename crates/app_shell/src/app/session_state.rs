@@ -77,6 +77,7 @@ pub(crate) struct Hover {
     pub pick_depths: Option<render_wgpu::DepthWindow>,
     /// The tree row under the pointer: what it stands for lights up.
     pub tree: Option<crate::contract::TreeItemId>,
+    pub level: Option<crate::contract::SelectionLevel>,
 }
 
 /// What is picked in the view and the tree.
@@ -418,6 +419,7 @@ pub(crate) struct Builds {
 /// What the view drew last and the meshes made for drawing.
 #[derive(Default)]
 pub(crate) struct Drawn {
+    pub(super) maker_paint: Option<super::breadcrumb::MakerPaint>,
     /// The bodies last drawn with their document mesh's triangles, in its
     /// order: by body, the revision it was submitted with and its
     /// geometry's revision. A textured body is drawn with its triangles
@@ -508,6 +510,18 @@ impl Hover {
 }
 
 impl Selection {
+    /// Drop what is picked in the view: the body, its faces and its edges.
+    pub(crate) fn clear_view(&mut self) {
+        self.body = None;
+        self.last_face_hit = None;
+        self.earlier_faces.clear();
+        self.earlier_bodies.clear();
+        self.face_highlight = None;
+        self.edges.clear();
+        self.parts = None;
+        self.last_select_click = None;
+    }
+
     /// The features Ctrl-clicked into the tree's selection beside the
     /// selected row.
     pub fn tree_also(&self) -> &[FeatureId] {
