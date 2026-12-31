@@ -526,6 +526,7 @@ impl UiLayer {
                 workbench_tabs: settings.workbench_tabs,
                 workbench_order: &settings.workbench_order,
                 panels: settings.tabbed_tool_ribbon,
+                expanded_tooltips: settings.expanded_tooltips,
                 pins: &settings.tool_panel_pins,
             },
             &mut out.active_workbench,

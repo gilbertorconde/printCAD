@@ -66,7 +66,7 @@ pub struct MenuBarInputs<'a> {
 }
 
 /// The guides on the website, which Help opens.
-const GUIDES: &str = "https://gilbertorconde.github.io/printCAD/docs/";
+pub(super) const GUIDES: &str = "https://gilbertorconde.github.io/printCAD/docs/";
 
 /// Menu-driven requests that are UI-local state rather than app commands.
 #[derive(Default)]

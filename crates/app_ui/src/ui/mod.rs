@@ -38,6 +38,7 @@ mod status_bar;
 mod step_import_modal;
 mod tab_bar;
 mod task_panel;
+mod tool_help;
 mod toolbar;
 mod unsaved_modal;
 mod view_toolbar;

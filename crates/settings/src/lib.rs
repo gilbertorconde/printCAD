@@ -103,6 +103,9 @@ pub struct UserSettings {
     /// Reserve space beside the tabs for tools relevant to the selection.
     #[serde(default = "default_true")]
     pub show_selection_actions: bool,
+    /// Show illustrated help after a deliberate pause on a tool.
+    #[serde(default = "default_true")]
+    pub expanded_tooltips: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hidden_actions: Vec<String>,
     /// How often each tool was started, by its id: a workbench that
@@ -562,6 +565,7 @@ impl Default for UserSettings {
             recent_commands: Vec::new(),
             radial: BTreeMap::new(),
             show_selection_actions: true,
+            expanded_tooltips: true,
             hidden_actions: Vec::new(),
             tool_uses: BTreeMap::new(),
             autosave_minutes: default_autosave_minutes(),
