@@ -211,6 +211,14 @@ how to supply the missing input. In **Ctrl+K**, highlight the tool to read
 the same hint without leaving the keyboard. Enter does not run a blocked
 tool. A tool that takes more picks after it starts can still be available.
 
+Pause over a tool such as **Pad** to expand its short hint, or press **F1**
+while the button is focused or under the pointer. Illustrated tips show
+the change, what to select and an example. Choose **Open guide** for the
+full workflow. The pictures are static. Turn off **Expanded tooltips** in
+**Preferences → General → Interface** to keep only the short hints.
+
+![The expanded Pad tooltip shows a profile and its solid, the required pick and a guide link](images/tool-help.png)
+
 ![Pocket in command search with the missing solid explained below the results](images/pocket-requirements.png)
 
 Tools are enabled only when their input exists:
