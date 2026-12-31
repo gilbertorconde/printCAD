@@ -327,6 +327,19 @@ impl PrintCadApp {
                 return;
             }
         }
+        if self.session.tools.measure.is_some()
+            && (self.input.cursor_in_viewport.is_some() || self.input.cursor_in_side.is_some())
+            && let WindowEvent::KeyboardInput { event: ke, .. } = &event
+            && ke.state == ElementState::Pressed
+            && matches!(ke.logical_key, Key::Named(winit::keyboard::NamedKey::Tab))
+        {
+            if let Some(gfx) = &mut self.gfx {
+                gfx.ui_layer.swallow_key(egui::Key::Tab);
+            }
+            self.measure_action(crate::contract::MeasureAction::CycleSnap);
+            self.redraw_needed = true;
+            return;
+        }
         // Escape puts the measure tool away before anything else sees it.
         if let WindowEvent::KeyboardInput { event: ke, .. } = &event
             && matches!(ke.state, ElementState::Pressed)
@@ -334,8 +347,9 @@ impl PrintCadApp {
                 ke.logical_key,
                 Key::Named(winit::keyboard::NamedKey::Escape)
             )
-            && self.session.tools.measure.take().is_some()
+            && self.session.tools.measure.is_some()
         {
+            self.stop_measuring();
             self.redraw_needed = true;
             return;
         }
@@ -645,9 +659,9 @@ impl PrintCadApp {
         &mut self,
         event: &WindowEvent,
     ) -> core_document::InputResult {
-        // With the note tool armed in an edit session, a left click is the
-        // note tool's, not the bench's.
-        if self.session.tools.note_tool
+        // The host owns both ends of a measuring click, even in an edit.
+        if (self.session.tools.measure.is_some()
+            || (self.session.tools.note_tool && self.edited_feature().is_some()))
             && matches!(
                 event,
                 WindowEvent::MouseInput {
@@ -655,7 +669,6 @@ impl PrintCadApp {
                     ..
                 }
             )
-            && self.edited_feature().is_some()
         {
             return core_document::InputResult::ignored();
         }
@@ -848,50 +861,30 @@ impl PrintCadApp {
     /// a datum, else the face, else the point, joins the chain of picks; a
     /// click on nothing starts over.
     fn measure_click(&mut self) -> bool {
-        use crate::app::measure::{MeasurePick, pick_at, readout};
-        let edge = self.session.hover.edge.map(|edge| MeasurePick::Edge {
-            point: edge.point,
-            direction: edge.direction,
-            length: edge.length_mm,
-            circle: edge.circle,
-            body: Some(core_document::BodyId(edge.body)),
-        });
-        let datum = edge.is_none().then(|| self.datum_under_cursor()).flatten();
-        let mesh = self.session.hover.body.and_then(|body| {
-            self.session
-                .document
-                .derived()
-                .imported_geometry(core_document::BodyId(body))
-        });
-        let pick = datum.or_else(|| {
-            pick_at(
-                edge,
-                mesh.map(|geometry| &*geometry.mesh),
-                self.session.hover.world_pos,
-                |face| {
-                    let body = self.session.hover.body?;
-                    self.solid_face_area(core_document::BodyId(body), face)
-                },
-            )
-        });
+        let reading = self.measure_candidate();
         let unit = self.measure_unit();
-        let Some(picks) = self.session.tools.measure.as_mut() else {
+        let Some(chain) = &mut self.session.tools.measure else {
             return false;
         };
-        let Some(mut pick) = pick else {
-            // Empty space: the chain starts over.
-            let had = !picks.is_empty();
-            picks.clear();
-            self.session.tools.measure_gap = None;
+        let Some(reading) = reading else {
+            if self.session.hover.body.is_some() || self.session.hover.edge.is_some() {
+                return false;
+            }
+            let had = !chain.picks.is_empty();
+            self.clear_measure();
             return had;
         };
-        if let MeasurePick::Face { body, .. } = &mut pick {
-            *body = self.session.hover.body.map(core_document::BodyId);
-        }
-        picks.push(pick);
-        app_log::info(format!("Measured {}", readout(picks, unit).join(", ")));
-        self.ask_measure_gap();
+        chain.push(reading);
+        app_log::info(format!("Measured {}", chain.lines(unit).join(", ")));
+        self.measure_changed();
         true
+    }
+
+    pub(crate) fn stop_measuring(&mut self) {
+        self.session.tools.measure = None;
+        self.session.tools.measurements.reset_active();
+        self.session.hover.edge = None;
+        self.session.hover.vertex = None;
     }
 
     /// The datum under the cursor, placed in the world, as a measure pick.
@@ -907,13 +900,6 @@ impl PrintCadApp {
             datum,
             point,
         })
-    }
-
-    /// With the last two picks faces or edges of solids, ask the kernel for
-    /// the least distance between them; otherwise drop the last answer.
-    fn ask_measure_gap(&mut self) {
-        let picks = self.session.tools.measure.clone().unwrap_or_default();
-        self.session.tools.measure_gap = self.ask_gap(&picks);
     }
 
     /// The status bar's quick measure of the selection, a line each: asked
@@ -1027,40 +1013,40 @@ impl PrintCadApp {
         &mut self,
         picks: &[crate::app::measure::MeasurePick],
     ) -> Option<crate::app::measure::MeasureGap> {
-        use crate::app::measure::{MeasureGap, gap_operands};
+        use crate::app::measure::{Part, gap_operands};
         let [(a, part_a, pa), (b, part_b, pb)] = gap_operands(picks)?;
-        let document = &self.session.document;
-        let (Some(first), Some(second)) = (
-            document.derived().imported_brep_blob_arc(a),
-            document.derived().imported_brep_blob_arc(b),
-        ) else {
-            return None;
-        };
-        self.session.tools.gap_token += 1;
-        let token = self.session.tools.gap_token;
-        let (place_a, place_b) = (document.body_placement(a), document.body_placement(b));
-        let local = |placement: core_document::BodyPlacement, p: [f32; 3]| {
-            placement.inverse().point(p).map(f64::from)
-        };
-        let relative = place_a.inverse().after(&place_b);
-        let rows = relative.rows();
-        self.kernel_worker
-            .request_min_distance(kernel_worker::KernelRequest::MinDistance {
-                body_id: a.0,
-                token,
-                first,
-                first_part: part_a,
-                first_near: local(place_a, pa),
-                second,
-                second_part: part_b,
-                second_near: local(place_b, pb),
-                second_in_first: rows,
-            });
-        Some(MeasureGap {
-            token,
-            first_placement: place_a,
+        let first = Part::brep(&self.session.document, a, part_a, pa)?;
+        let second = Part::brep(&self.session.document, b, part_b, pb)?;
+        Some(Self::submit_gap(
+            &mut self.kernel_worker,
+            &mut self.session.tools.gap_token,
+            a,
+            &first,
+            &second,
+        ))
+    }
+
+    pub(crate) fn submit_gap(
+        worker: &mut kernel_worker::KernelWorker,
+        token: &mut u64,
+        body: core_document::BodyId,
+        first: &crate::app::measure::Part,
+        second: &crate::app::measure::Part,
+    ) -> crate::app::measure::MeasureGap {
+        *token += 1;
+        let relative = first.placement.inverse().after(&second.placement);
+        worker.request_min_distance(kernel_worker::KernelRequest::MinDistance {
+            body_id: body.0,
+            token: *token,
+            first: first.geometry.clone(),
+            second: second.geometry.clone(),
+            second_in_first: relative.rows(),
+        });
+        crate::app::measure::MeasureGap {
+            token: *token,
+            first_placement: first.placement,
             found: None,
-        })
+        }
     }
 
     /// Where the pointer is over the window, in points: where a menu opened

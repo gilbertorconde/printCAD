@@ -30,11 +30,11 @@ pub(crate) use holes::{
     sketch_circle_diameter, threaded_bores, threaded_bores_of,
 };
 use holes::{cross3, hole_ops};
-pub(crate) use inputs::bodies_reach;
 use inputs::{
-    answer_lent_faces, boolean_inputs, borrow_inputs, datum_probes, followed_bodies,
-    following_datums, measure_probes, sketch_projections, tools_reach,
+    answer_lent_faces, boolean_inputs, borrow_inputs, datum_probes, following_datums,
+    measure_probes, sketch_projections, tools_reach,
 };
+pub(crate) use inputs::{bodies_reach, followed_bodies};
 pub(crate) use patterns::{
     Mat4, fill_frame, occurrence_steps, occurrence_transforms, transform_point,
 };

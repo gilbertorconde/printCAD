@@ -6,6 +6,7 @@
 //! native-format text bytes (`ogeom::io::native`).
 
 mod annotations;
+pub mod body_clearance;
 mod chain;
 mod convert;
 mod deviation;
@@ -16,10 +17,12 @@ mod health;
 mod holes;
 mod import;
 mod limit_reading;
+mod measure;
 mod orient;
 pub use chain::ChainCache;
 pub use import::is_iges;
 pub use limit_reading::LimitReading;
+pub use measure::{MeasureGeometry, minimum_distance};
 mod mesh;
 mod mesh_edit;
 mod mesh_intake;

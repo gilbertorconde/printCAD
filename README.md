@@ -75,9 +75,9 @@ Parametric CAD for designing 3D-printed parts. Linux, Windows and macOS; Rust an
   window come back on the next start.
 - **View:** GPU picking of faces and edges, a clipping plane, body and
   face colours, and 6-DoF mouse support.
-- **Measure:** lengths, radii, areas, least distances and angles between
-  picks, chained picks that add up, and a body's mass and inertia; see
-  [docs/MEASURE.md](docs/MEASURE.md).
+- **[Measure](docs/MEASURE.md):** pick faces, edges and points across
+  solids, open surfaces and meshes. Pin dimensions in the view, check wall
+  thickness and clearance, or use a measurement in a formula.
 - **Scripting:** a Lua console that reaches every command of the
   application and the workbenches, with worked
   [recipes](docs/recipes/) to start from.

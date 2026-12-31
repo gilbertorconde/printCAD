@@ -333,7 +333,7 @@ impl Note {
 /// The edge `key` names on `mesh` (by its faces' names, else its index;
 /// of several between the same faces, the one nearest `p`) and its point
 /// nearest `p`.
-fn find_edge(mesh: &TriMesh, key: EdgeKey, p: Vec3) -> Option<(u32, Vec3)> {
+pub(crate) fn find_edge(mesh: &TriMesh, key: EdgeKey, p: Vec3) -> Option<(u32, Vec3)> {
     let named = key.faces.iter().all(|n| *n != 0) && !mesh.edge_faces.is_empty();
     let candidates: Vec<u32> = if named {
         let mut wanted = key.faces;

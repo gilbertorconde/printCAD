@@ -76,6 +76,12 @@ pub trait BenchBuild {
         Vec::new()
     }
 
+    /// Other bodies whose solids this body's build reads, beyond its
+    /// feature dependencies. Reference dimensions must not drive them.
+    fn followed_bodies(&self, _document: &Document, _body: BodyId) -> Vec<BodyId> {
+        Vec::new()
+    }
+
     /// The bodies whose derived solid this bench must rebuild now, each
     /// with its plan. Called on every bench each frame. The bench settles
     /// the dirty flags of every feature a plan consumed before returning,

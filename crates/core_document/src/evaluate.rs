@@ -103,6 +103,8 @@ pub struct Evaluation {
     pub data: HashMap<FeatureId, Value>,
     /// Every slot of every feature that has one, in order.
     pub slots: HashMap<FeatureId, Vec<SlotValue>>,
+    /// Read-only dimensions whose evaluation is also their build status.
+    pub(crate) references: Vec<FeatureId>,
     /// Each feature's data as the values left it, before its bench settled
     /// it (`BenchBuild::settle`): the same input next time reuses `data`.
     pub unsettled: HashMap<FeatureId, Value>,
@@ -118,6 +120,7 @@ pub struct Evaluation {
 enum Source {
     Literal(f64),
     Formula(String),
+    Reference(Box<crate::reference::Reading>),
 }
 
 struct Slot {
@@ -162,6 +165,19 @@ impl Graph {
         let slot = &self.slots[i];
         let result = match &slot.source {
             Source::Literal(v) => Ok(Quantity::new(v / slot.scale, slot.dim.unwrap_or_default())),
+            Source::Reference(reading) => self
+                .slots
+                .iter()
+                .enumerate()
+                // Traverse the geometry's inputs while this slot is Busy.
+                // A route back through other properties or variables is a
+                // regular formula loop, even with a mesh available on disk.
+                .filter(|(_, input)| {
+                    matches!(&input.source, Source::Formula(_))
+                        && reading.inputs.contains(&input.feature)
+                })
+                .try_for_each(|(j, _)| self.value(j).map(|_| ()))
+                .and_then(|()| reading.result.clone()),
             Source::Formula(text) => {
                 let ctx = Context {
                     length_unit: self.unit,
@@ -246,7 +262,17 @@ pub fn evaluate_document(
     document: &Document,
     parameters: &dyn Fn(&FeatureNode) -> Vec<Parameter>,
 ) -> Evaluation {
-    evaluate_graph(document, graph(document, parameters))
+    evaluate_graph(document, graph(document, parameters, None))
+}
+
+pub(crate) fn evaluate_registered(
+    document: &Document,
+    registry: &crate::DocumentService,
+) -> Evaluation {
+    evaluate_graph(
+        document,
+        graph(document, &|node| registry.parameters(node), Some(registry)),
+    )
 }
 
 /// Work out every formula of `document`, a draft of a document the
@@ -266,7 +292,7 @@ pub fn evaluate_with_retained_parameters(
     let parameters = |node: &FeatureNode| {
         own(node).unwrap_or_else(|| kept.get(&node.id).cloned().unwrap_or_default())
     };
-    evaluate_graph(document, graph(document, &parameters))
+    evaluate_graph(document, graph(document, &parameters, None))
 }
 
 fn evaluate_graph(document: &Document, graph: Graph) -> Evaluation {
@@ -280,6 +306,10 @@ fn evaluate_graph(document: &Document, graph: Graph) -> Evaluation {
         let formula = match &slot.source {
             Source::Formula(text) => Some(text.clone()),
             Source::Literal(_) => None,
+            Source::Reference(_) => {
+                out.references.push(slot.feature);
+                None
+            }
         };
         if let (Some(pointer), Some(_), Ok(q)) = (&slot.pointer, &formula, &result) {
             let data = out.data.entry(slot.feature).or_insert_with(|| {
@@ -315,7 +345,17 @@ pub fn evaluate_formula(
     text: &str,
     want: Option<Dim>,
 ) -> Result<Quantity, String> {
-    let graph = graph(document, parameters);
+    formula_with_registry(document, parameters, text, want, None)
+}
+
+pub(crate) fn formula_with_registry(
+    document: &Document,
+    parameters: &dyn Fn(&FeatureNode) -> Vec<Parameter>,
+    text: &str,
+    want: Option<Dim>,
+    registry: Option<&crate::DocumentService>,
+) -> Result<Quantity, String> {
+    let graph = graph(document, parameters, registry);
     let ctx = Context {
         length_unit: graph.unit,
         resolve: &graph,
@@ -328,7 +368,11 @@ pub fn evaluate_formula(
 }
 
 /// Every slot of `document`, ready to be worked out.
-fn graph(document: &Document, parameters: &dyn Fn(&FeatureNode) -> Vec<Parameter>) -> Graph {
+fn graph(
+    document: &Document,
+    parameters: &dyn Fn(&FeatureNode) -> Vec<Parameter>,
+    registry: Option<&crate::DocumentService>,
+) -> Graph {
     let mut slots = Vec::new();
     let mut listed = HashMap::new();
     let mut objects: HashMap<String, Vec<FeatureId>> = HashMap::new();
@@ -341,6 +385,21 @@ fn graph(document: &Document, parameters: &dyn Fn(&FeatureNode) -> Vec<Parameter
     nodes.sort_by_key(|(_, n)| n.seq);
     for (id, node) in nodes {
         objects.entry(node.name.clone()).or_default().push(*id);
+        if node.workbench_id.as_str() == crate::reference::REFERENCE_KIND {
+            let reading = crate::reference::reading(document, node, registry);
+            slots.push(Slot {
+                feature: *id,
+                key: "value".into(),
+                name: Some("value".into()),
+                label: "Reference dimension".into(),
+                dim: None,
+                source: Source::Reference(Box::new(reading)),
+                pointer: None,
+                scale: 1.0,
+                integer: false,
+            });
+            continue;
+        }
         if node.workbench_id.as_str() == VARIABLES_KIND {
             let Ok(set) = VariableSet::from_json(&node.data) else {
                 continue;

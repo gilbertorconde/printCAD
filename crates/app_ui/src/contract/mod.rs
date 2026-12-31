@@ -9,6 +9,7 @@
 
 mod commands;
 mod inputs;
+mod measure;
 mod view;
 
 pub use commands::{
@@ -16,10 +17,13 @@ pub use commands::{
     StartKind, UiCommand,
 };
 pub use inputs::{FileMarks, HoverCard, Physical, SelectionMass, UiFrameInputs};
+pub use measure::{
+    MeasureAction, MeasureBar, MeasureDimension, MeasureEntry, MeasureMode, MeasureRow,
+};
 pub use view::{
-    BenchMenu, Example, HostCtxParams, InertiaReference, MarkArm, MarkEdit, MarkTool, MeasureBar,
-    MenuLocal, NoteCardView, OpenTask, OtherPick, PickFilter, PropertyTab, RadialView, ServerBadge,
-    TabInfo, TreeFeatureCommand, TreeItemId, UiHooks, ViewportMenu,
+    BenchMenu, Example, HostCtxParams, InertiaReference, MarkArm, MarkEdit, MarkTool, MenuLocal,
+    NoteCardView, OpenTask, OtherPick, PickFilter, PropertyTab, RadialView, ServerBadge, TabInfo,
+    TreeFeatureCommand, TreeItemId, UiHooks, ViewportMenu,
 };
 
 use core_document::{ToolBehavior, ToolDescriptor, WorkbenchId};

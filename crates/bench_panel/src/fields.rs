@@ -360,7 +360,11 @@ fn quantity_control(
     if q.focus {
         ui.memory_mut(|m| m.request_focus(key));
     }
-    ui.add_enabled_ui(q.enabled, |ui| {
+    let binding = q.bind.as_ref().map(|bind| (&bind.feature, &bind.key));
+    ui.push_id((key, binding), |ui| {
+        if !q.enabled {
+            ui.disable();
+        }
         if let Some(stepper) = &q.stepper {
             ui.horizontal(|ui| {
                 let down = ui
@@ -469,7 +473,17 @@ fn quantity_control(
             if q.decimals == 0 {
                 drag = drag.fixed_decimals(0);
             }
-            let response = ui.add(drag);
+            let mut response = ui.add(drag);
+            let limits = q.min.unwrap_or(f64::MIN)..=q.max.unwrap_or(f64::MAX);
+            if let Some(value) = widgets::measured_number(
+                ui,
+                &mut response,
+                Some(ui.make_persistent_id(&q.id)),
+                unit,
+                &limits,
+            ) {
+                v = value;
+            }
             if response.has_focus() {
                 out.focused = Some(q.id.clone());
             }

@@ -379,7 +379,21 @@ impl PrintCadApp {
             UiCommand::SetSection(toggle) => self.set_section(toggle),
             UiCommand::SavedSection(action) => self.saved_section_action(action),
             UiCommand::SetMeasureUnit(unit) => self.set_measure_unit(unit),
+            UiCommand::Measure(action) => self.measure_action(action),
             UiCommand::ClearMeasure => self.clear_measure(),
+            UiCommand::CompareMeasure(pair) => {
+                if let Some(chain) = &mut self.session.tools.measure
+                    && chain.compare(pair)
+                {
+                    self.measure_changed();
+                }
+            }
+            UiCommand::RemoveLastMeasure => {
+                if let Some(chain) = &mut self.session.tools.measure {
+                    chain.remove_last();
+                    self.measure_changed();
+                }
+            }
             UiCommand::RecomputeAll => intents.recompute_all = true,
             UiCommand::TaskClosed { outcome, take_back } => {
                 intents.task_closed = Some((outcome, take_back));

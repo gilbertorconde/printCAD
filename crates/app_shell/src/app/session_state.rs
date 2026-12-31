@@ -318,10 +318,8 @@ pub(crate) struct Connection {
 pub(crate) struct HostTools {
     /// The measure tool: armed with the points, edges, faces and datums
     /// picked so far, in the order picked.
-    pub measure: Option<Vec<crate::app::measure::MeasurePick>>,
-    /// The least distance between the measure tool's last two faces or
-    /// edges, asked of the kernel.
-    pub measure_gap: Option<crate::app::measure::MeasureGap>,
+    pub measure: Option<crate::app::measure::MeasureChain>,
+    pub measurements: crate::app::measure::Book,
     /// The status bar's quick measure: the selection it read, and the
     /// least distance asked of the kernel between its last two picks.
     pub quick_measure: Option<crate::app::measure::QuickMeasure>,

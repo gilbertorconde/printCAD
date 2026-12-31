@@ -29,6 +29,7 @@ pub mod palette;
 pub mod patch;
 pub mod placement;
 pub mod rebuild;
+pub mod reference;
 pub mod registration;
 pub mod renamed;
 pub mod runtime;
@@ -698,6 +699,7 @@ impl Document {
                     "the formula of {} (`{formula}`) fails: {why}",
                     slot.label
                 )),
+                (None, Err(why)) => Some(why.clone()),
                 _ => None,
             })
     }
@@ -794,6 +796,13 @@ impl Document {
                 self.invalidate_feature_pipe_errors(*id);
                 self.feature_tree.mark_dirty(*id);
             }
+        }
+        // No solid build lands a status for a reference. Its result is
+        // the one the tree should show, even when no formula reads it.
+        for id in &evaluation.references {
+            let error = evaluation.slots[id][0].result.as_ref().err().cloned();
+            self.derived.set_feature_error(*id, error);
+            self.clear_feature_dirty(*id);
         }
         let mut moved = std::mem::take(&mut self.evaluated.moved);
         for id in &changed {
@@ -962,6 +971,11 @@ impl Document {
             .feature_tree
             .get_node(feature_id)
             .ok_or(DocumentError::FeatureNotFound(feature_id))?;
+        if node.workbench_id.as_str() == reference::REFERENCE_KIND {
+            return Err(DocumentError::Refused(
+                "A reference dimension is read-only".into(),
+            ));
+        }
         if node.formulas.get(&key) != formula.as_ref() {
             // The plain numbers take what the formulas gave them, this
             // one's among them, before it goes.

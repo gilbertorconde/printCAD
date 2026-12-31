@@ -166,6 +166,14 @@ impl DocumentService {
     /// How `node` presents, asked of the bench that claimed its kind;
     /// `None` when no bench did.
     pub fn feature_info(&self, node: &FeatureNode) -> Option<FeatureInfo> {
+        if node.workbench_id.as_str() == crate::reference::REFERENCE_KIND {
+            return Some(FeatureInfo {
+                icon: "expression",
+                kind_label: "Reference dimension".into(),
+                family_label: "Variables".into(),
+                builds_solid: false,
+            });
+        }
         if node.workbench_id.as_str() == crate::configurations::CONFIGURATIONS_KIND {
             return Some(FeatureInfo {
                 icon: "expression",
@@ -358,6 +366,19 @@ impl DocumentService {
             .unwrap_or_default()
     }
 
+    pub(crate) fn reference_inputs(
+        &self,
+        document: &Document,
+        body: BodyId,
+        bodies: &mut Vec<BodyId>,
+        features: &mut Vec<FeatureId>,
+    ) {
+        for bench in self.benches() {
+            bodies.extend(bench.followed_bodies(document, body));
+            features.extend(bench.linked_features(document, body));
+        }
+    }
+
     /// Work out the document's formulas when it changed since they last
     /// were; features whose values moved are marked for rebuilding.
     pub fn evaluate(&self, document: &mut Document) {
@@ -369,8 +390,7 @@ impl DocumentService {
             }
             return;
         }
-        let mut evaluation =
-            crate::evaluate::evaluate_document(document, &|node| self.parameters(node));
+        let mut evaluation = crate::evaluate::evaluate_registered(document, self);
         // What features take from the ones they follow, in history order so
         // a follower sees its leader's working data.
         let mut nodes: Vec<&FeatureNode> = document
@@ -679,7 +699,13 @@ impl DocumentService {
         text: &str,
         want: Option<crate::expr::Dim>,
     ) -> Result<crate::expr::Quantity, String> {
-        crate::evaluate::evaluate_formula(document, &|node| self.parameters(node), text, want)
+        crate::evaluate::formula_with_registry(
+            document,
+            &|node| self.parameters(node),
+            text,
+            want,
+            Some(self),
+        )
     }
 
     /// Every bench's rebuilds, in registration order, after the formulas

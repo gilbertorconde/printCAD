@@ -537,33 +537,35 @@ impl PrintCadApp {
             screen_space_labels.push(label);
         }
 
-        // The measurement in progress: its picks pinned and numbered, the
-        // path joining them and the readout of the last two, drawn over the
-        // scene; a pick on a body the split view's side pane shows is
-        // pinned there.
-        if let Some(picks) = &self.session.tools.measure {
-            let unit = self.measure_unit();
+        // The last pin of a hover preview is a candidate, not a saved pick.
+        if let Some(active) = &self.session.tools.measure {
+            let preview = self.session.tools.measurements.preview();
+            let chain = preview.unwrap_or(active);
             let color = HOVER_PAINT;
             let vp = self.session.view.camera.viewport_info();
             let vp = (vp.0 as u32, vp.1 as u32, vp.2, vp.3);
             let side = self.side_pane_view(vp);
-            let px: Vec<Option<(f32, f32)>> = picks
+            let project = |i: usize, point: [f32; 3]| match (&side, chain.picks[i].body()) {
+                (Some(side), Some(body)) if side.bodies.contains(&body.0) => {
+                    core_document::runtime::world_to_viewport(side.view_proj, vp, point)
+                        .map(|(x, y)| (x + side.offset.0, y + side.offset.1))
+                }
+                _ => self
+                    .session
+                    .view
+                    .camera
+                    .world_to_viewport(Vec3::from_array(point)),
+            };
+            let px: Vec<_> = chain
+                .picks
                 .iter()
-                .map(|p| match (&side, p.body()) {
-                    (Some(side), Some(body)) if side.bodies.contains(&body.0) => {
-                        core_document::runtime::world_to_viewport(side.view_proj, vp, p.point())
-                            .map(|(x, y)| (x + side.offset.0, y + side.offset.1))
-                    }
-                    _ => self
-                        .session
-                        .view
-                        .camera
-                        .world_to_viewport(Vec3::from_array(p.point())),
-                })
+                .enumerate()
+                .map(|(i, reading)| project(i, reading.pick.point()))
                 .collect();
-            let [r, g, b, _] = ui_kit::tokens::WARNING.to_normalized_gamma_f32();
+            let [r, g, b, _] = ui_kit::tokens::ACCENT.to_normalized_gamma_f32();
             let (marks, labels) = core_document::numbered_pins(
-                px.iter()
+                px[..active.picks.len()]
+                    .iter()
                     .enumerate()
                     .filter_map(|(i, at)| at.map(|(x, y)| ([x, y], i + 1))),
                 [r, g, b],
@@ -571,39 +573,17 @@ impl PrintCadApp {
             );
             data.marks.extend(marks);
             screen_space_labels.extend(labels);
-            let mut lines = crate::app::measure::readout(picks, unit);
-            // The kernel's least distance between the last two picks, with
-            // the closest points joined.
-            if let Some(gap) = &self.session.tools.measure_gap {
-                match (&gap.found, gap.in_world()) {
-                    (_, Some((distance, a, b))) => {
-                        lines.insert(
-                            0,
-                            format!(
-                                "Least distance {}",
-                                crate::app::measure::length(distance, unit)
-                            ),
-                        );
-                        let camera = &self.session.view.camera;
-                        if let (Some(a), Some(b)) =
-                            (camera.world_to_viewport(a), camera.world_to_viewport(b))
-                        {
-                            let mut line = core_document::ScreenSpaceOverlay::new(
-                                [a.0, a.1],
-                                [b.0, b.1],
-                                color,
-                                2.0,
-                            );
-                            line.dash = Some((5.0, 3.0));
-                            data.overlays.push(line);
-                        }
-                    }
-                    (None, _) => lines.insert(0, "Least distance …".to_string()),
-                    (Some(Err(why)), _) => {
-                        lines.insert(0, format!("Least distance unknown: {why}"));
-                    }
-                    _ => {}
-                }
+            if preview.is_some()
+                && let Some(Some((x, y))) = px.last()
+            {
+                let [r, g, b, _] = ui_kit::tokens::WARNING.to_normalized_gamma_f32();
+                let (marks, labels) = core_document::numbered_pins(
+                    std::iter::once(([*x, *y], px.len())),
+                    [r, g, b],
+                    self.pixels_per_point(),
+                );
+                data.marks.extend(marks);
+                screen_space_labels.extend(labels);
             }
             for pair in px.windows(2) {
                 if let [Some(pa), Some(pb)] = pair {
@@ -614,41 +594,6 @@ impl PrintCadApp {
                         1.5,
                     ));
                 }
-            }
-            // The readout between the last two picks, one line a row.
-            let anchor = match px.as_slice() {
-                [.., Some(pa), Some(pb)] => Some(((pa.0 + pb.0) / 2.0, (pa.1 + pb.1) / 2.0)),
-                [.., last] => *last,
-                [] => None,
-            };
-            if let Some(anchor) = anchor {
-                for (i, line) in lines.into_iter().enumerate() {
-                    screen_space_labels.push(
-                        core_document::ScreenSpaceLabel::new(
-                            [anchor.0 + 14.0, anchor.1 - 12.0 + 20.0 * i as f32],
-                            line,
-                            color,
-                            12.0,
-                        )
-                        .pill(),
-                    );
-                }
-            }
-            if let Some((x, y)) = self.input.cursor_in_viewport {
-                let prompt = match picks.len() {
-                    0 => "Measure: pick a point, an edge, a face or a datum",
-                    1 => "Measure: pick a second one to measure between",
-                    _ => "Measure: pick another to go on, or empty space to start over",
-                };
-                screen_space_labels.push(
-                    core_document::ScreenSpaceLabel::new(
-                        [x + 14.0, y + 14.0],
-                        prompt.to_string(),
-                        color,
-                        11.0,
-                    )
-                    .pill(),
-                );
             }
         }
 
@@ -843,6 +788,7 @@ impl PrintCadApp {
         // The hovered face, translucent in the hover paint, unless it is the
         // selected face already.
         if let Some(hover) = &self.session.hover.face
+            && self.session.tools.measure.is_none()
             && self.session.hover.edge.is_none()
             && self.session.view.pick_filter.faces()
             && !self
@@ -883,6 +829,7 @@ impl PrintCadApp {
         // The hovered edge and the picked edges, drawn as line bodies over
         // the outline in the hover and selection paints.
         if let Some(hit) = &self.session.hover.edge
+            && self.session.tools.measure.is_none()
             && !self
                 .session
                 .selection
@@ -921,6 +868,7 @@ impl PrintCadApp {
                 all_meshes.push(submission);
             }
         }
+        self.measure_paints(all_meshes, &mut overlay_bodies);
         // A paint over a body the section leaves whole is left whole too.
         if self.frame_submission.clip_plane.is_some() {
             for (slot, body) in &overlay_bodies {

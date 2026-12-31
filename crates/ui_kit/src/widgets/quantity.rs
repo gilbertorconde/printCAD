@@ -187,7 +187,7 @@ impl<'a> QtyField<'a> {
                         ui.spacing_mut().interact_size.x = ui.available_width();
                     }
                     let mut v = self.value.get();
-                    let resp = ui.add_enabled(
+                    let mut resp = ui.add_enabled(
                         !self.dim,
                         // The range bounds what is dragged or typed; a value
                         // outside it is shown as it is, never changed by
@@ -204,14 +204,18 @@ impl<'a> QtyField<'a> {
                     let wheeled = (!self.dim)
                         .then(|| wheel_step(ui, &resp, v, self.decimals, &stops))
                         .flatten();
-                    if let Some(w) = wheeled {
-                        v = w;
+                    let sent = transfer::number(ui, &mut resp, None, self.unit, &self.range);
+                    if let Some(value) = sent.or(wheeled) {
+                        v = value;
                     }
                     if resp.changed() || wheeled.is_some() {
                         self.value.set(v);
                         changed = true;
                     }
-                    settled = resp.drag_stopped() || resp.lost_focus() || wheeled.is_some();
+                    settled = sent.is_some()
+                        || resp.drag_stopped()
+                        || resp.lost_focus()
+                        || wheeled.is_some();
                     hover = Some(resp);
                     if let Some(err) = self.error {
                         ui.label(RichText::new(err).font(sans(FONT_XS)).color(DANGER));

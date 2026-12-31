@@ -7,7 +7,7 @@ use kernel_api::{
     ShapeProbe, TessellationSettings, TriMesh,
 };
 use ogeom::algo::{MedialGraph, linear_properties, medial_graph, volume_properties};
-use ogeom::algo::{ProjectedCurve, distance_between_shapes, project_edge_onto_plane};
+use ogeom::algo::{ProjectedCurve, project_edge_onto_plane};
 use ogeom::core::Tolerances;
 use ogeom::geom::Curve3d as _;
 use ogeom::math::{Plane, Point, Vector};
@@ -371,28 +371,9 @@ impl KernelQueries for OgeomQueries {
     }
 
     fn gap(&self, a: &[u8], b: &[u8], b_in_a: &[[f64; 4]; 4]) -> KernelResult<kernel_api::Gap> {
-        let tol = tess::tolerances();
         let (mut model, first) = tess::read_blob(a)?;
         let second = crate::chain::absorb_shape(&mut model, b).map_err(other)?;
-        let second = crate::ops::pattern::moved(&mut model, &second, b_in_a).map_err(other)?;
-        let found = distance_between_shapes(
-            &model,
-            &first,
-            &second,
-            ogeom::intersect::ExtremaOptions::default(),
-            tol,
-        )
-        .map_err(other)?;
-        let pair = found
-            .pairs
-            .first()
-            .ok_or_else(|| other("the shapes have nothing to measure between"))?;
-        let at = |p: Point| array(p);
-        Ok(kernel_api::Gap {
-            distance_mm: found.distance,
-            on_a: at(pair.point_a),
-            on_b: at(pair.point_b),
-        })
+        crate::measure::shape_gap(&mut model, &first, second, b_in_a)
     }
 
     fn mirror(&self, brep: &[u8], point: [f64; 3], normal: [f64; 3]) -> KernelResult<Vec<u8>> {

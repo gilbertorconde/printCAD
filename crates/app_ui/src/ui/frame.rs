@@ -139,6 +139,9 @@ impl UiLayer {
     fn follow_tabs_and_tasks(&mut self, inputs: &UiFrameInputs<'_>, commands: &mut Vec<UiCommand>) {
         let document = &*inputs.document;
         let active_tab = inputs.tabs.iter().find(|t| t.active).map(|t| t.tab);
+        if active_tab != self.active_tab {
+            ui_kit::widgets::clear_measure_target(&self.ctx);
+        }
         self.active_tab = active_tab;
         self.bench_task_open = inputs.task.is_some();
         if self
@@ -939,7 +942,7 @@ impl UiLayer {
                 section: inputs.section.clone(),
                 section_prompt: inputs.section_prompt.clone(),
                 scene_bounds: inputs.scene_bounds,
-                measure: inputs.measure_bar,
+                measure: inputs.measure_bar.as_ref(),
                 notes: inputs.note_tool,
                 print_bed: inputs.settings.printing.show_bed,
                 annotations: inputs.settings.rendering.show_annotations,
@@ -948,6 +951,7 @@ impl UiLayer {
             &f.keymap,
             &mut out.commands,
         );
+        super::measure::dimensions(ctx, viewport, &inputs.measure_dimensions, &mut out.commands);
     }
 
     /// The cards over the viewport: the note card, the bench's floating

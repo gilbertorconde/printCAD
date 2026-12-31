@@ -3,9 +3,8 @@
 //! and annotations, projection, and in perspective its field of view. In
 //! a viewport too narrow for all of it, the less used groups fold into a
 //! menu at its end. With the clipping plane on, a second pill under it aims
-//! the plane, moves it along its normal and sets its side; with the measure
-//! tool armed, another
-//! sets the unit it reads in and starts its chain over.
+//! the plane, moves it along its normal and sets its side. Measure has a
+//! movable readout beside the picks.
 
 use egui::{Align2, Area, Context, Vec2};
 use settings::{DrawStyle, ProjectionMode};
@@ -145,7 +144,7 @@ fn toggled(
 }
 
 /// The view state the toolbar shows.
-pub struct ViewToolbarState {
+pub struct ViewToolbarState<'a> {
     pub pick_filter: PickFilter,
     pub projection: ProjectionMode,
     pub field_of_view_deg: f32,
@@ -156,7 +155,7 @@ pub struct ViewToolbarState {
     /// The box around what the scene draws: the clipping plane's range.
     pub scene_bounds: Option<(glam::Vec3, glam::Vec3)>,
     /// The measure tool, while it is armed.
-    pub measure: Option<MeasureBar>,
+    pub measure: Option<&'a MeasureBar>,
     /// The note tool is armed.
     pub notes: bool,
     /// The print bed is drawn.
@@ -169,7 +168,7 @@ pub struct ViewToolbarState {
 pub fn draw_view_toolbar(
     ctx: &Context,
     viewport: egui::Rect,
-    state: &ViewToolbarState,
+    state: &ViewToolbarState<'_>,
     document: &core_document::Document,
     keymap: &Keymap,
     commands: &mut Vec<UiCommand>,
@@ -420,7 +419,7 @@ pub fn draw_view_toolbar(
         below += BUTTON + 8.0;
     }
     if let Some(bar) = measure {
-        draw_measure_bar(ctx, viewport, below, bar, commands);
+        super::measure::card(ctx, viewport, below, bar, commands);
     }
 }
 
@@ -435,7 +434,7 @@ fn separator(ui: &mut egui::Ui) {
 fn draw_item(
     ui: &mut egui::Ui,
     item: Item,
-    state: &ViewToolbarState,
+    state: &ViewToolbarState<'_>,
     with_key: &dyn Fn(&str, &str) -> String,
     commands: &mut Vec<UiCommand>,
 ) {
@@ -494,7 +493,7 @@ fn field_of_view(ui: &mut egui::Ui, degrees: f32, commands: &mut Vec<UiCommand>)
 fn overflow_menu(
     ui: &mut egui::Ui,
     folded: Vec<Group>,
-    state: &ViewToolbarState,
+    state: &ViewToolbarState<'_>,
     with_key: &dyn Fn(&str, &str) -> String,
     commands: &mut Vec<UiCommand>,
 ) {
@@ -562,64 +561,6 @@ fn overflow_menu(
             }
         });
     });
-}
-
-/// The measure tool's pill: the unit its readout is in (the document's
-/// unless another is picked) and a button starting the chain over.
-fn draw_measure_bar(
-    ctx: &Context,
-    viewport: egui::Rect,
-    top: f32,
-    bar: MeasureBar,
-    commands: &mut Vec<UiCommand>,
-) {
-    use core_document::Unit;
-    Area::new(egui::Id::new("view_toolbar_measure"))
-        .order(super::hud::VIEW_LAYER)
-        .pivot(Align2::CENTER_TOP)
-        .fixed_pos(viewport.center_top() + Vec2::new(0.0, top))
-        .show(ctx, |ui| {
-            egui::Frame::new()
-                .fill(OVERLAY_CARD)
-                .stroke(egui::Stroke::new(1.0, BORDER))
-                .corner_radius(7)
-                .inner_margin(egui::Margin::symmetric(8, 3))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
-                        ui.label(ui_kit::widgets::text("Measure in", FONT_SM, TEXT2));
-                        let shown = bar.unit.unwrap_or(bar.document_unit);
-                        let document = format!("Document ({})", bar.document_unit.short_label());
-                        if ui
-                            .selectable_label(bar.unit.is_none(), document)
-                            .on_hover_text("Read in the document's unit")
-                            .clicked()
-                        {
-                            commands.push(UiCommand::SetMeasureUnit(None));
-                        }
-                        for unit in Unit::ALL {
-                            if ui
-                                .selectable_label(
-                                    bar.unit.is_some() && shown == unit,
-                                    unit.short_label(),
-                                )
-                                .on_hover_text(unit.long_label())
-                                .clicked()
-                            {
-                                commands.push(UiCommand::SetMeasureUnit(Some(unit)));
-                            }
-                        }
-                        vseparator(ui, 18.0);
-                        if ui
-                            .add_enabled(bar.picks > 0, egui::Button::new("Start over"))
-                            .on_hover_text("Drop the picks; a click on empty space does too")
-                            .clicked()
-                        {
-                            commands.push(UiCommand::ClearMeasure);
-                        }
-                    });
-                });
-        });
 }
 
 /// What clicks in the view pick: a button showing the filter, its list

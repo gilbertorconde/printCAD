@@ -1,6 +1,6 @@
-//! Edge picking: the outline segments of the body under the cursor are
-//! tested on the CPU, in pixels, and the nearest within reach names its
-//! kernel edge. The hovered and selected edges are drawn as line bodies
+//! Edge picking: outline segments are tested on the CPU, in pixels, and
+//! the nearest within reach names its kernel edge. Measure also picks
+//! untagged mesh segments. Hovered and selected edges draw as line bodies
 //! over the scene.
 
 use std::sync::Arc;
@@ -27,8 +27,8 @@ const VERTEX_REACH_PT: f32 = 6.0;
 #[cfg(test)]
 const EDGE_PICK_PX: f32 = EDGE_REACH_PT;
 
-/// An edge under the cursor or picked: the body, the kernel edge, the
-/// point on it nearest the cursor, its direction there and its length.
+/// An edge under the cursor or picked: the body, the kernel edge (or a mesh
+/// segment in Measure), a point on it, its direction there and its length.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct EdgeHit {
     pub body: Uuid,
@@ -62,6 +62,7 @@ impl PrintCadApp {
     /// drew it in front, at its own pixel.
     pub(crate) fn edge_under_cursor(&self) -> Option<EdgeHit> {
         let (cx, cy) = self.input.cursor_in_viewport?;
+        let measuring = self.session.tools.measure.is_some();
         let scale = self
             .gfx
             .as_ref()
@@ -77,6 +78,7 @@ impl PrintCadApp {
         // The view's matrix is built once, not per point: the search
         // projects both ends of every outline segment it reaches.
         let view_proj = camera.view_projection();
+        let projection_w = glam::Mat4::from_cols_array_2d(&view_proj).row(3);
         let vp = camera.viewport_info();
         let viewport = (vp.0 as u32, vp.1 as u32, vp.2, vp.3);
         let project =
@@ -129,7 +131,10 @@ impl PrintCadApp {
                 continue;
             }
             let mesh = &*geometry.mesh;
-            if mesh.edges.is_empty() || mesh.edge_ids.len() != mesh.edges.len() / 2 {
+            if mesh.edges.is_empty()
+                || (mesh.edge_ids.len() != mesh.edges.len() / 2
+                    && !(measuring && mesh.edge_ids.is_empty()))
+            {
                 continue;
             }
             // A body whose projected bounds miss the cursor has no edge
@@ -144,9 +149,18 @@ impl PrintCadApp {
             // body the section cuts.
             let clip = self.clip_of(*body_id);
             let project_kept = |p: [f32; 3]| {
-                clip.is_none_or(|plane| view_camera::section::keeps(plane, Vec3::from_array(p)))
-                    .then(|| project(p))
-                    .flatten()
+                if clip
+                    .is_some_and(|plane| !view_camera::section::keeps(plane, Vec3::from_array(p)))
+                {
+                    return None;
+                }
+                let (x, y) = project(p)?;
+                let w = if measuring {
+                    projection_w.dot(Vec3::from_array(p).extend(1.0))
+                } else {
+                    1.0
+                };
+                Some((Vec2::new(x, y), w))
             };
             let Some(hit) = nearest_segment(
                 mesh,
@@ -167,25 +181,7 @@ impl PrintCadApp {
             }
         }
         let (hit, body, mesh) = best?;
-        let edge = mesh.edge_ids[hit.segment];
-        let pair = &mesh.edges[hit.segment * 2..hit.segment * 2 + 2];
-        let a = Vec3::from_array(mesh.positions[pair[0] as usize]);
-        let b = Vec3::from_array(mesh.positions[pair[1] as usize]);
-        let direction = (b - a).normalize_or_zero();
-        let (length_mm, circle) = edge_measure(mesh, edge);
-        Some(EdgeHit {
-            body,
-            edge,
-            point: a.lerp(b, 0.5).to_array(),
-            direction: direction.to_array(),
-            length_mm,
-            circle,
-            faces: mesh
-                .edge_faces
-                .get(edge as usize)
-                .copied()
-                .unwrap_or_default(),
-        })
+        hit.edge_hit(mesh, body, measuring)
     }
 
     /// A line body of the given edges of a body, for drawing over the scene.
@@ -196,23 +192,7 @@ impl PrintCadApp {
             .derived()
             .imported_geometry(BodyId(body))?;
         let mesh = &geometry.mesh;
-        let mut out = TriMesh::default();
-        for (segment, pair) in mesh.edges.chunks(2).enumerate() {
-            let Some(id) = mesh.edge_ids.get(segment) else {
-                break;
-            };
-            if !edges.contains(id) {
-                continue;
-            }
-            let base = out.positions.len() as u32;
-            out.positions.push(mesh.positions[pair[0] as usize]);
-            out.positions.push(mesh.positions[pair[1] as usize]);
-            out.normals.push([0.0, 0.0, 1.0]);
-            out.normals.push([0.0, 0.0, 1.0]);
-            out.edges.push(base);
-            out.edges.push(base + 1);
-        }
-        (!out.positions.is_empty()).then_some(out)
+        outline_mesh(mesh, edges, self.session.tools.measure.is_some())
     }
 
     /// The faces selected in the view, as their body's mesh numbers them,
@@ -274,9 +254,47 @@ impl PrintCadApp {
     }
 }
 
+/// The world endpoints of an untagged outline segment. Its id is local to
+/// this mesh's drawn segments, never a kernel edge number.
+pub(crate) fn mesh_segment(mesh: &TriMesh, edge: u32) -> Option<[[f32; 3]; 2]> {
+    if !mesh.edge_ids.is_empty() {
+        return None;
+    }
+    let pair = mesh.edges.as_chunks::<2>().0.get(edge as usize)?;
+    Some([
+        *mesh.positions.get(pair[0] as usize)?,
+        *mesh.positions.get(pair[1] as usize)?,
+    ])
+}
+
+fn outline_mesh(mesh: &TriMesh, edges: &[u32], measuring: bool) -> Option<TriMesh> {
+    let mut out = TriMesh::default();
+    for (segment, pair) in mesh.edges.as_chunks::<2>().0.iter().enumerate() {
+        let id = if measuring && mesh.edge_ids.is_empty() {
+            segment as u32
+        } else {
+            let Some(&id) = mesh.edge_ids.get(segment) else {
+                break;
+            };
+            id
+        };
+        if !edges.contains(&id) {
+            continue;
+        }
+        let base = out.positions.len() as u32;
+        out.positions.push(mesh.positions[pair[0] as usize]);
+        out.positions.push(mesh.positions[pair[1] as usize]);
+        out.normals.push([0.0, 0.0, 1.0]);
+        out.normals.push([0.0, 0.0, 1.0]);
+        out.edges.push(base);
+        out.edges.push(base + 1);
+    }
+    (!out.positions.is_empty()).then_some(out)
+}
+
 /// Where a kernel edge's outline ends, and the way it runs out of each
 /// end. A closed edge (a full circle) has none.
-fn edge_ends(mesh: &TriMesh, edge: u32) -> Vec<(Vec3, Vec3)> {
+pub(crate) fn edge_ends(mesh: &TriMesh, edge: u32) -> Vec<(Vec3, Vec3)> {
     let key = |p: Vec3| (p * 1000.0).round().as_ivec3();
     let segments: Vec<(Vec3, Vec3)> = mesh
         .edges
@@ -627,6 +645,7 @@ struct SegmentHit {
     segment: usize,
     distance_px: f32,
     depth: f32,
+    point: [f32; 3],
 }
 
 impl SegmentHit {
@@ -639,6 +658,43 @@ impl SegmentHit {
         } else {
             self.distance_px < other.distance_px
         }
+    }
+
+    fn edge_hit(self, mesh: &TriMesh, body: Uuid, measuring: bool) -> Option<EdgeHit> {
+        let pair = mesh.edges.as_chunks::<2>().0.get(self.segment)?;
+        let a = Vec3::from_array(mesh.positions[pair[0] as usize]);
+        let b = Vec3::from_array(mesh.positions[pair[1] as usize]);
+        let (edge, length_mm, circle, faces) = match mesh.edge_ids.get(self.segment).copied() {
+            Some(edge) => {
+                let (length, circle) = edge_measure(mesh, edge);
+                let faces = mesh
+                    .edge_faces
+                    .get(edge as usize)
+                    .copied()
+                    .unwrap_or_default();
+                (edge, length, circle, faces)
+            }
+            None if measuring && mesh.edge_ids.is_empty() => (
+                u32::try_from(self.segment).ok()?,
+                a.distance(b),
+                None,
+                [0; 2],
+            ),
+            None => return None,
+        };
+        Some(EdgeHit {
+            body,
+            edge,
+            point: if measuring {
+                self.point
+            } else {
+                a.lerp(b, 0.5).to_array()
+            },
+            direction: (b - a).normalize_or_zero().to_array(),
+            length_mm,
+            circle,
+            faces,
+        })
     }
 }
 
@@ -722,10 +778,11 @@ fn bounds_reach(
 /// The outline segment of `mesh` nearest the cursor within reach, skipping
 /// those hidden: by what the pick pass drew at the edge's own pixel, as
 /// `shows` answers, or where it cannot, by lying deeper than
-/// `hidden_beyond`, the surface under the cursor.
+/// `hidden_beyond`, the surface under the cursor. The projection carries
+/// homogeneous W so the nearest world point follows perspective foreshortening.
 fn nearest_segment(
     mesh: &TriMesh,
-    project: impl Fn([f32; 3]) -> Option<(f32, f32)>,
+    project: impl Fn([f32; 3]) -> Option<(Vec2, f32)>,
     depth_of: impl Fn(Vec3) -> f32,
     cursor: Vec2,
     reach_px: f32,
@@ -733,20 +790,21 @@ fn nearest_segment(
     shows: impl Fn(Vec2, f32) -> Option<bool>,
 ) -> Option<SegmentHit> {
     let mut best: Option<SegmentHit> = None;
-    for (segment, pair) in mesh.edges.chunks(2).enumerate() {
+    for (segment, pair) in mesh.edges.as_chunks::<2>().0.iter().enumerate() {
         let a = mesh.positions[pair[0] as usize];
         let b = mesh.positions[pair[1] as usize];
-        let (Some(pa), Some(pb)) = (project(a), project(b)) else {
+        let (Some((pa, wa)), Some((pb, wb))) = (project(a), project(b)) else {
             continue;
         };
-        let (pa, pb) = (Vec2::new(pa.0, pa.1), Vec2::new(pb.0, pb.1));
         let ab = pb - pa;
         let t = core_document::mesh_query::segment_param(cursor, pa, pb);
         let distance_px = (pa + ab * t - cursor).length();
         if distance_px > reach_px {
             continue;
         }
-        let depth = depth_of(Vec3::from_array(a).lerp(Vec3::from_array(b), t));
+        let world_t = t * wa / ((1.0 - t) * wb + t * wa);
+        let point = Vec3::from_array(a).lerp(Vec3::from_array(b), world_t);
+        let depth = depth_of(point);
         // What the pick pass drew at the edge's own pixel decides; where
         // that is unknown, the surface under the cursor does.
         let hidden = match shows(pa + ab * t, depth) {
@@ -760,6 +818,7 @@ fn nearest_segment(
             segment,
             distance_px,
             depth,
+            point: point.to_array(),
         };
         if best.is_none_or(|current| hit.beats(&current)) {
             best = Some(hit);
@@ -885,7 +944,7 @@ mod tests {
     ) -> Option<SegmentHit> {
         nearest_segment(
             mesh,
-            project,
+            |p| project(p).map(|(x, y)| (Vec2::new(x, y), 1.0)),
             depth_of,
             cursor,
             EDGE_PICK_PX,
@@ -968,5 +1027,56 @@ mod tests {
             Vec2::new(104.0, 50.0),
             EDGE_PICK_PX
         ));
+    }
+
+    #[test]
+    fn untagged_segments_measure_and_highlight_only_in_measure() {
+        let mesh = TriMesh {
+            positions: vec![[0.0; 3], [10.0, 0.0, 0.0], [10.0, 3.0, 4.0]],
+            edges: vec![0, 1, 1, 2],
+            ..TriMesh::default()
+        };
+        let hit = pick(&mesh, project, depth_of, Vec2::new(100.0, 10.0), None)
+            .expect("the untagged line within reach");
+        assert!(hit.edge_hit(&mesh, Uuid::nil(), false).is_none());
+        let measured = hit.edge_hit(&mesh, Uuid::nil(), true).expect("a mesh edge");
+        assert!((measured.length_mm - 5.0).abs() < 1e-5);
+        assert_eq!(measured.circle, None);
+        assert_eq!(measured.faces, [0; 2]);
+        assert!(
+            (Vec3::from_array(measured.point) - Vec3::new(10.0, 1.0, 4.0 / 3.0)).length() < 1e-5
+        );
+        let endpoints = mesh_segment(&mesh, measured.edge).expect("the measured segment");
+        assert_eq!(endpoints, [[10.0, 0.0, 0.0], [10.0, 3.0, 4.0]]);
+        assert!(mesh_segment(&mesh, 2).is_none());
+        assert!(outline_mesh(&mesh, &[measured.edge], false).is_none());
+        let highlight = outline_mesh(&mesh, &[measured.edge], true).expect("the hovered line");
+        assert_eq!(highlight.positions, endpoints);
+        assert_eq!(highlight.edges, [0, 1]);
+        assert!(highlight.edge_ids.is_empty());
+    }
+
+    #[test]
+    fn a_measure_pick_tracks_the_drawn_point_in_perspective() {
+        let mesh = outline(&[&[[0.0, 0.0, 2.0], [12.0, 0.0, 6.0]]]);
+        let project = |p: [f32; 3]| Some((Vec2::new(100.0 * p[0] / p[2], 0.0), p[2]));
+        let hit = nearest_segment(
+            &mesh,
+            project,
+            |p| p.z,
+            Vec2::new(100.0, 2.0),
+            EDGE_PICK_PX,
+            Some(3.1),
+            |_, _| None,
+        )
+        .expect("the visible point is at depth 3, not the midpoint's depth 4");
+        let measured = hit.edge_hit(&mesh, Uuid::nil(), true).expect("an edge");
+        assert!((Vec3::from_array(measured.point) - Vec3::new(3.0, 0.0, 3.0)).length() < 1e-5);
+        assert!((project(measured.point).unwrap().0.x - 100.0).abs() < 1e-5);
+        let selected = hit
+            .edge_hit(&mesh, Uuid::nil(), false)
+            .expect("a kernel edge");
+        assert_eq!(selected.point, [6.0, 0.0, 4.0]);
+        assert!(mesh_segment(&mesh, selected.edge).is_none());
     }
 }
