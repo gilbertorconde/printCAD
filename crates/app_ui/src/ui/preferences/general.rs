@@ -19,6 +19,8 @@ pub(super) fn general_page(
                         .hint("Choose a workbench from tabs instead of a dropdown"),
                     PrefRow::toggle("Tool panels", &mut draft.tabbed_tool_ribbon)
                         .hint("Group tools into panels with pinned buttons and dropdown menus"),
+                    PrefRow::toggle("Expanded tooltips", &mut draft.expanded_tooltips)
+                        .hint("Show an illustrated example after a longer hover or F1"),
                     PrefRow::toggle("Tool card", &mut draft.tool_hint.show).hint(
                         "Name the active tool and its keys over the view; drag it to move it",
                     ),

@@ -27,6 +27,7 @@ mod transfer;
 pub use buttons::{
     TOOL_MENU_STRIP, ToolButtonState, accent_outline_button, check_row, destructive_button,
     icon_button, primary_button, secondary_button, small_secondary_button, toggle, tool_button,
+    tool_icon,
 };
 pub use chips::{ChipLook, PickChipOutcome, badges, chip, chip_width, chips, pick_chip};
 pub use display::{
