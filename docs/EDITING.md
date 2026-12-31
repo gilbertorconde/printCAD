@@ -890,6 +890,12 @@ pipe's path.
   **Insert here**. The body builds through that row. The next feature goes
   immediately after it. Right-click the marked row and choose **Return to
   latest** to include the rest again.
+- When a body is rolled back, the top of the Model panel names the body
+  and the feature a new step would follow. The count includes later
+  features inside collapsed branches and rows outside the filter. **LATER**
+  marks an excluded row, separate from its visibility eye, suppression
+  strike or error badge. **Return to latest** restores that body's full
+  history without changing those other states.
 - To browse the build by clicking rows, enable **Preferences → Input →
   Selection actions → Move the history marker when selecting a feature**.
   Selecting the last feature shows the full history.
