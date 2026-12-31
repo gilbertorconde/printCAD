@@ -342,8 +342,9 @@ pub(crate) fn tools() -> Vec<Tool> {
                  printed}} when an error stops it. The whole script is one undo step; a \
                  script an error stops changes nothing. It has Lua's base, table, string, \
                  math, utf8 and coroutine libraries, not io or os: files are read and \
-                 written by commands. It stops after {} s of running Lua (waiting for \
-                 commands does not count) or {} MB of memory.",
+                 written by commands. Subtract two pc.clock_ms() readings in one script \
+                 for elapsed milliseconds including command waits. It stops after {} s \
+                 of running Lua (waiting for commands does not count) or {} MB of memory.",
                 scripting::AGENT_TIME_LIMIT.as_secs(),
                 scripting::DEFAULT_MEMORY_LIMIT / (1024 * 1024)
             ),
