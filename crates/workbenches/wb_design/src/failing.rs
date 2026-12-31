@@ -143,6 +143,9 @@ impl DesignWorkbench {
         else {
             return Vec::new();
         };
+        if node.dirty {
+            return Vec::new();
+        }
         let Some(body) = node.body else {
             return Vec::new();
         };
@@ -175,6 +178,37 @@ impl DesignWorkbench {
     }
 }
 
+#[cfg(feature = "egui")]
+pub(crate) fn show_failed(ctx: &mut WorkbenchRuntimeContext, id: FeatureId) {
+    let Some(node) = ctx.document.get_feature_meta(id).filter(|node| !node.dirty) else {
+        return;
+    };
+    let Some(body) = node.body else { return };
+    let placement = ctx.document.body_placement(body);
+    let points = ctx
+        .document
+        .derived()
+        .refused_edges(id)
+        .failing
+        .iter()
+        .flat_map(|edge| &edge.points)
+        .map(|p| glam::Vec3::from(placement.point(p.map(|v| v as f32))))
+        .filter(|p| p.is_finite());
+    let (min, max) = points.fold(
+        (
+            glam::Vec3::splat(f32::INFINITY),
+            glam::Vec3::splat(f32::NEG_INFINITY),
+        ),
+        |(min, max), p| (min.min(p), max.max(p)),
+    );
+    if min.is_finite() && min != max {
+        ctx.request(core_document::HostRequest::FrameBounds {
+            min: min.into(),
+            max: max.into(),
+        });
+    }
+}
+
 /// The size a fillet or chamfer asks for: its radius, or its first size.
 pub(crate) fn asked_size(feature: &DesignFeature) -> Option<f32> {
     match feature {
@@ -194,11 +228,9 @@ fn shrunk(size: f32, share: f64) -> f32 {
 /// all its edges, while its sizes are set by hand (no formula binds them).
 pub(crate) fn largest_size(document: &Document, id: FeatureId) -> Option<f32> {
     let node = document.get_feature_meta(id)?;
-    let share = document
-        .derived()
-        .refused_edges(id)
-        .fits
-        .filter(|_| !node.dirty)?;
+    let share = document.derived().refused_edges(id).fits.filter(|share| {
+        !node.dirty && *share > 0.0 && *share < 1.0 && document.derived().error(id).is_some()
+    })?;
     let feature = DesignFeature::from_json(&node.data).ok()?;
     let keys: &[&str] = match feature {
         DesignFeature::Fillet { .. } => &["radius"],
@@ -247,6 +279,7 @@ pub(crate) fn use_largest(ctx: &mut WorkbenchRuntimeContext, id: FeatureId) -> R
 #[cfg(feature = "egui")]
 pub(crate) struct Rows {
     pub leave_sharp: bool,
+    pub show: bool,
     pub use_largest: bool,
 }
 
@@ -263,11 +296,18 @@ pub(crate) fn rows(
     sharp: usize,
 ) -> Rows {
     use bench_api::{ButtonStyle, GapSize, Item, ItemList, Tone};
+    let show = f.button(
+        "Show failing edges",
+        ButtonStyle::Small,
+        failing.iter().any(|edge| edge.points.len() > 1),
+        "Frame the edges reported by the kernel without editing the feature",
+    );
     let items = failing
         .iter()
         .map(|edge| {
             let alone = edge
                 .fits
+                .filter(|share| *share > 0.0 && *share < 1.0)
                 .zip(asked)
                 .map(|(share, size)| format!("fits {:.2} mm alone · ", shrunk(size, share)))
                 .unwrap_or_default();
@@ -290,13 +330,13 @@ pub(crate) fn rows(
             ..Default::default()
         },
     );
-    let use_largest = largest.is_some_and(|size| {
+    let use_largest = largest.zip(asked).is_some_and(|(size, requested)| {
         f.gap(GapSize::Small);
         f.flow("", false, |f| {
-            let text = format!("Largest that fits all edges: {size:.2} mm");
+            let text = format!("Requested {requested:.2} mm · fits {size:.2} mm");
             f.caption(&text, Tone::Neutral, false, false);
             f.button(
-                "Use",
+                "Apply fit",
                 ButtonStyle::Small,
                 true,
                 "Sets the size to it. Undo puts the size back.",
@@ -315,6 +355,7 @@ pub(crate) fn rows(
     };
     Rows {
         leave_sharp,
+        show,
         use_largest,
     }
 }
