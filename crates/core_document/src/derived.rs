@@ -72,6 +72,7 @@ pub struct Derived {
     /// Each body's mesh as the scene draws and picks it: placed where the
     /// body sits. Saved with the document (`saved_meshes`).
     pub(crate) imported_meshes: HashMap<BodyId, ImportedGeometry>,
+    pub(crate) histories: HashMap<BodyId, Arc<dyn kernel_api::StepHistory>>,
     /// The meshes of placed bodies in their own frame, beside the placed
     /// copies in `imported_meshes`, with their bounds: rebuilt from the
     /// placed copy on load.
@@ -130,6 +131,11 @@ pub struct Derived {
 }
 
 impl Derived {
+    /// Feature geometry retained by the body's last interactive build.
+    pub fn step_history(&self, body: BodyId) -> Option<&Arc<dyn kernel_api::StepHistory>> {
+        self.histories.get(&body)
+    }
+
     /// A body's mesh as the scene draws and picks it, placed where the
     /// body sits.
     pub fn imported_geometry(&self, body: BodyId) -> Option<&ImportedGeometry> {
@@ -505,6 +511,11 @@ pub struct DerivedMut<'a> {
 }
 
 impl<'a> DerivedMut<'a> {
+    /// Attach the build history to the mesh just landed for this body.
+    pub fn set_step_history(&mut self, body: BodyId, history: Arc<dyn kernel_api::StepHistory>) {
+        self.doc.derived.histories.insert(body, history);
+    }
+
     /// Keep a successful build's certified pipe bounds only while its
     /// input stamp holds, mapping operation indices to current features.
     pub fn store_pipe_errors(
