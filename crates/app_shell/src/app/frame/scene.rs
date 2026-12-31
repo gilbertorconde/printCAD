@@ -793,8 +793,8 @@ impl PrintCadApp {
             });
         }
 
-        // A feature in the path lights only the faces it contributed. A tree
-        // row still lights the whole body when it is not already selected.
+        // Tree and path rows share the maker's faces. A tree row without
+        // face attribution falls back to the visible, unselected body.
         let row_paint = self.session.hovered_maker().or_else(|| {
             let body = self.tree_hovered_body()?;
             if self.session.selection.body == Some(body.0)

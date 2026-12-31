@@ -97,24 +97,26 @@ pub(super) fn attach_feature_menu(
                 command = Some(TreeFeatureCommand::SetVisible(!node.visible));
                 ui.close();
             }
-            if node.is_tip {
-                if ui
-                    .button("Clear tip")
-                    .on_hover_text("Expose the full history again")
-                    .clicked()
-                {
-                    command = Some(TreeFeatureCommand::ClearTip);
+            if let Some(body) = body
+                && document.is_some_and(|doc| !doc.is_mesh_body(body))
+            {
+                let (label, hint, action) = if node.is_tip {
+                    (
+                        "Return to latest",
+                        "Build the full history again",
+                        TreeFeatureCommand::ClearTip,
+                    )
+                } else {
+                    (
+                        "Insert here",
+                        "Build through this feature and insert the next feature right after it",
+                        TreeFeatureCommand::SetTip,
+                    )
+                };
+                if ui.button(label).on_hover_text(hint).clicked() {
+                    command = Some(action);
                     ui.close();
                 }
-            } else if ui
-                .button("Set as tip")
-                .on_hover_text(
-                    "Preview the history up to this feature; later features are excluded",
-                )
-                .clicked()
-            {
-                command = Some(TreeFeatureCommand::SetTip);
-                ui.close();
             }
             ui.separator();
             if ui

@@ -665,6 +665,11 @@ mod tests {
         let (_, mesh, _) = tab.hovered_maker().unwrap();
         assert_eq!(mesh.positions, [[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]]);
         assert_eq!(tab.selection.edges.len(), 1);
+        tab.hover.level = None;
+        tab.hover.tree = Some(TreeItemId::Feature(pocket));
+        let (_, mesh, _) = tab.hovered_maker().unwrap();
+        assert_eq!(mesh.positions, [[0., 0., 0.], [0., 1., 0.], [0., 0., 1.]]);
+        tab.hover.tree = None;
         tab.select_level(maker);
         assert_eq!(tab.active_document_object, Some(pad));
         assert!(tab.selection.edges.is_empty());

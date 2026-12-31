@@ -95,6 +95,9 @@ pub struct UserSettings {
     /// palette's own keys: it lists them first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recent_commands: Vec<String>,
+    /// Move the history marker with the selected feature instead of inspecting it in place.
+    #[serde(default)]
+    pub history_follows_selection: bool,
     /// The radial menu's slices the user chose, by workbench id: tool and
     /// command ids clockwise from the top. A workbench not listed offers
     /// its own.
@@ -563,6 +566,7 @@ impl Default for UserSettings {
             tabbed_tool_ribbon: false,
             tool_panel_pins: BTreeMap::new(),
             recent_commands: Vec::new(),
+            history_follows_selection: false,
             radial: BTreeMap::new(),
             show_selection_actions: true,
             expanded_tooltips: true,

@@ -154,6 +154,50 @@ impl DesignWorkbench {
         _active_feature: Option<FeatureId>,
     ) -> Vec<core_document::ScreenSpaceLabel> {
         let mut labels = self.centre_labels(ctx);
+        if (ctx.hovered_face.is_some() || ctx.hovered_edge.is_some())
+            && let Some(id) = self.task_feature()
+            && let Some(body) = ctx.document.get_feature_meta(id).and_then(|n| n.body)
+            && let Some(data) = ctx
+                .document
+                .read_feature::<crate::feature::DesignFeature>(id)
+        {
+            let target = if let Some(edge) = &ctx.hovered_edge {
+                (edge.body == body.0 && matches!(data, crate::feature::DesignFeature::Pipe { .. }))
+                    .then_some((edge.point, "Path edge"))
+            } else {
+                ctx.hovered_face
+                    .filter(|f| {
+                        ctx.hovered_body_id == Some(body.0)
+                            && matches!(
+                                f.surface,
+                                None | Some(kernel_api::FaceSurface::Plane { .. })
+                            )
+                    })
+                    .and_then(|face| {
+                        if matches!(data, crate::feature::DesignFeature::Loft { .. }) {
+                            Some((face.point, "Section face"))
+                        } else if matches!(data, crate::feature::DesignFeature::Pipe { .. }) {
+                            Some((face.point, "Profile face"))
+                        } else {
+                            None
+                        }
+                    })
+            };
+            if let Some((point, label)) = target
+                && let Some((x, y)) = ctx.world_to_viewport(point)
+            {
+                let s = ctx.pixels_per_point;
+                labels.push(
+                    core_document::ScreenSpaceLabel::new(
+                        [x, y - 22.0 * s],
+                        label,
+                        ctx.sketch_palette.fully_constrained,
+                        11.0 * s,
+                    )
+                    .pill(),
+                );
+            }
+        }
         if let Some((handle, typed)) = &self.tab.typed {
             labels.extend(handles::typed_label(ctx, handle, typed));
         } else if let Some(handle) = &self.tab.held {

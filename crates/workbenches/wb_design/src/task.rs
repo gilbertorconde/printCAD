@@ -1861,6 +1861,68 @@ mod tests {
         assert_eq!(click(&mut wb, &mut doc, "Mode", 2).0, Split);
     }
 
+    #[test]
+    fn loft_profile_replacement_and_reorder_keep_the_remaining_sections() {
+        use crate::feature::LoftSection::Feature;
+        let Scene {
+            mut doc,
+            first,
+            second,
+            ..
+        } = scene();
+        let body = doc.get_feature_meta(first).unwrap().body;
+        let extra = doc
+            .add_feature_in_body(rect_sketch(), "Middle".into(), body)
+            .unwrap();
+        let spare = doc
+            .add_feature_in_body(rect_sketch(), "Spare".into(), body)
+            .unwrap();
+        let id = doc
+            .add_feature_in_body(
+                DesignFeature::Loft {
+                    sections: vec![Feature(first), Feature(second), Feature(extra)],
+                    ruled: true,
+                    closed: false,
+                    start: Default::default(),
+                    end: Default::default(),
+                    subtractive: false,
+                    keep_inside: false,
+                    refine: false,
+                    boolean_tolerance: None,
+                },
+                "Loft".into(),
+                body,
+            )
+            .unwrap();
+        let mut wb = DesignWorkbench::default();
+        open(&mut wb, &panel(), &mut doc, id);
+        let mut ctx = core_document::testing::ctx(&mut doc);
+        ctx.active_document_object = Some(id);
+        wb.task_event(
+            &mut ctx,
+            id,
+            &PanelEvent::Choice {
+                id: "Replace 1".into(),
+                index: 0,
+            },
+        );
+        wb.task_event(
+            &mut ctx,
+            id,
+            &PanelEvent::Button {
+                id: "Sections:up:1".into(),
+            },
+        );
+        let DesignFeature::Loft {
+            sections, ruled, ..
+        } = ctx.document.feature_as::<DesignFeature>(id).unwrap()
+        else {
+            unreachable!()
+        };
+        assert_eq!(sections, [Feature(second), Feature(spare), Feature(extra)]);
+        assert!(ruled);
+    }
+
     /// A loft's start set tangent to a face takes no face until one is
     /// picked; "Use selected face" then takes the picked face, as the
     /// kernel's probe finds it, and the strength typed stays with it.

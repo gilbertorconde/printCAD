@@ -208,7 +208,7 @@ impl PrintCadApp {
             selected_edges: self.session.selection.edge_refs(),
             selected_parts: self.session.selected_parts(),
             hovered_face: self.session.hover.face_ref,
-            hovered_edge: None,
+            hovered_edge: self.session.hover.edge.map(|edge| edge.as_ref()),
             hovered_vertex: None,
             marking: self.marked_surface(),
             // Held keys change where a click lands (Shift's angle step,
