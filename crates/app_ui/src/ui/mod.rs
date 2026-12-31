@@ -342,6 +342,19 @@ impl UiLayer {
         self.ctx.egui_wants_keyboard_input()
     }
 
+    pub fn popup_open(&self) -> bool {
+        egui::Popup::is_any_open(&self.ctx)
+    }
+
+    /// A hold never transfers focus out of a widget or a dialog.
+    pub fn radial_available(&self) -> bool {
+        !self.preferences.open
+            && !self.palette.open
+            && !self.wants_keyboard_input()
+            && !self.popup_open()
+            && !self.pointer_over_floating_ui()
+    }
+
     /// Whether something floating owns the pointer: a modal, a menu, a
     /// tooltip, a combo list.
     ///
@@ -489,12 +502,25 @@ impl UiLayer {
         });
     }
 
+    /// A radial shortcut owns both the translated key and any text it typed.
+    /// Return its press immediately, paired by the host with the physical release.
     pub fn on_window_event(
         &mut self,
         window: &Window,
         event: &WindowEvent,
-    ) -> egui_winit::EventResponse {
-        self.state.on_window_event(window, event)
+        radial: Option<(&WorkbenchId, bool)>,
+    ) -> (egui_winit::EventResponse, bool) {
+        let start = self.state.egui_input().events.len();
+        let response = self.state.on_window_event(window, event);
+        let held = radial.is_some_and(|(bench, numeric)| {
+            self.state.egui_input().events[start..]
+                .iter()
+                .any(|event| self.keymap.radial_press(event, bench, numeric))
+        });
+        if held {
+            self.state.egui_input_mut().events.truncate(start);
+        }
+        (response, held)
     }
 }
 

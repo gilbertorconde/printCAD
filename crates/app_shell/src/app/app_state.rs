@@ -157,6 +157,7 @@ pub(crate) struct InputState {
     /// Which of the left, right and middle buttons are down, whoever took
     /// their presses: the camera lets go of a drag whose button is not.
     pub held_buttons: [bool; 3],
+    pub radial: super::radial::RadialInput,
     /// Latest keyboard modifiers from `WindowEvent::ModifiersChanged`.
     pub modifiers: winit::keyboard::ModifiersState,
     /// The paste key went down since the last frame.
@@ -178,6 +179,7 @@ impl Default for InputState {
             last_input_time: None,
             mouse_buttons_down: 0,
             held_buttons: [false; 3],
+            radial: Default::default(),
             modifiers: winit::keyboard::ModifiersState::default(),
             paste_pressed: false,
             window_focused: true,

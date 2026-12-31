@@ -129,6 +129,7 @@ impl PrintCadApp {
                 self.input.window_focused = false;
                 self.input.mouse_buttons_down = 0;
                 self.input.held_buttons = [false; 3];
+                self.input.radial = Default::default();
                 self.end_gestures(crate::app::gesture::GestureEnd::Lost);
             }
             _ => {}
@@ -255,8 +256,23 @@ impl PrintCadApp {
             || self.input.cursor_in_side.is_some())
             && !floating_ui_owns_pointer;
 
+        // A held key's release and Escape belong to the ring before they
+        // can reach fields or the bench. Mouse releases still go to egui
+        // so its button state stays in sync.
+        let radial_took = self.radial_event(&event, event_loop);
+        if radial_took
+            && let WindowEvent::KeyboardInput { event: key, .. } = &event
+            && key.state.is_pressed()
+        {
+            return;
+        }
+        let radial_target = self
+            .radial_key_focus(&event)
+            .map(|numeric| (&self.session.active_workbench.0, numeric));
         if let Some(gfx) = self.gfx.as_mut() {
-            let response = gfx.ui_layer.on_window_event(&gfx.window, &event);
+            let (response, radial_press) =
+                gfx.ui_layer
+                    .on_window_event(&gfx.window, &event, radial_target);
             // egui answers `repaint: true` to RedrawRequested itself;
             // re-requesting there would chain compositor frame callbacks into
             // a display-rate loop that never idles. That event is satisfied
@@ -264,6 +280,24 @@ impl PrintCadApp {
             if response.repaint && !matches!(event, WindowEvent::RedrawRequested) {
                 self.redraw_needed = true;
                 gfx.window.request_redraw();
+            }
+            if radial_took {
+                return;
+            }
+            if radial_press
+                && let WindowEvent::KeyboardInput { event: key, .. } = &event
+                && let Some(centre) = vp_cursor
+            {
+                self.radial_key_pressed(key.physical_key, centre);
+                return;
+            }
+            // Escape belongs to the fixed More popup too.
+            if let WindowEvent::KeyboardInput { event: key, .. } = &event
+                && key.logical_key == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape)
+                && gfx.ui_layer.popup_open()
+            {
+                self.input.radial.escape = key.state.is_pressed();
+                return;
             }
             // egui-winit marks MouseWheel consumed whenever `wants_pointer_input()`
             // is true, which is most of the central panel, so the camera would
@@ -284,15 +318,15 @@ impl PrintCadApp {
             {
                 return;
             }
-            // A press on the viewport is on no widget: egui would keep the
-            // last text field focused and swallow every key after it.
-            if matches!(
-                event,
-                WindowEvent::MouseInput {
-                    state: ElementState::Pressed,
-                    ..
-                }
-            ) && self.input.cursor_in_viewport.is_some()
+            // A viewport click leaves the last field. A potential radial
+            // hold must not surrender that field's focus.
+            if let WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button,
+                ..
+            } = &event
+                && *button != MouseButton::Right
+                && self.input.cursor_in_viewport.is_some()
             {
                 gfx.ui_layer.release_focus();
             }
@@ -369,9 +403,7 @@ impl PrintCadApp {
         if self.side_pane_input(&event, boxed) {
             return;
         }
-        // Escape ends what the host holds (a box, a stroke, a handle, the
-        // radial menu) and stops a pick that aims the clipping plane,
-        // before a bench sees it.
+        // End a box, stroke, handle or clipping plane pick before a bench sees Escape.
         if let WindowEvent::KeyboardInput { event: ke, .. } = &event
             && matches!(ke.state, ElementState::Pressed)
             && ke.logical_key == Key::Named(winit::keyboard::NamedKey::Escape)
@@ -481,31 +513,15 @@ impl PrintCadApp {
             ));
         }
 
-        // A right press held still opens the radial menu; letting go
-        // starts the slice pointed at, and is no click for the view.
-        let cursor = self.input.cursor_in_viewport.map(|(x, y)| Vec2::new(x, y));
-        let mut radial_took = false;
-        match &event {
-            WindowEvent::MouseInput {
-                button: MouseButton::Right,
-                state: ElementState::Pressed,
-                ..
-            } => {
-                if let Some(cursor) = cursor {
-                    self.radial_pressed(cursor);
-                }
-            }
-            WindowEvent::MouseInput {
-                button: MouseButton::Right,
-                state: ElementState::Released,
-                ..
-            } => radial_took = self.radial_released(event_loop),
-            WindowEvent::CursorMoved { .. } => {
-                if let Some(cursor) = cursor {
-                    self.radial_moved(cursor);
-                }
-            }
-            _ => {}
+        // Only a press the workbench left for the camera can become a hold.
+        if let WindowEvent::MouseInput {
+            button: MouseButton::Right,
+            state: ElementState::Pressed,
+            ..
+        } = &event
+            && let Some(cursor) = vp_cursor
+        {
+            self.radial_pressed(cursor);
         }
 
         let orbit_pick = self.session.hover.world_pos.map(Vec3::from_array);
@@ -528,7 +544,6 @@ impl PrintCadApp {
         }
         // A right click that opened the bench's own menu opens no other.
         if matches!(cam_res, CameraPointerResult::RmbReleasedMaybeMenu)
-            && !radial_took
             && self.session.bench_menus_opened == menus_before
         {
             self.session.bench_menu = None;

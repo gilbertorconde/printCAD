@@ -35,8 +35,9 @@ pub(super) fn radial_page(ui: &mut Ui, state: &mut PreferencesState, registry: &
         ui,
         Note::Info,
         None,
-        "Hold the right button still over the view to open the menu, move toward a slice \
-         and let go to start it. A quick right click still opens the view's menu.",
+        "Hold the right button still or hold the Radial menu shortcut over the view. \
+         Release toward a slice to start it, or press Escape to cancel. Custom slices \
+         keep their places instead of following the selection.",
     );
     ui.add_space(SPACE_2);
     let names: Vec<(usize, &str)> = benches
@@ -49,14 +50,11 @@ pub(super) fn radial_page(ui: &mut Ui, state: &mut PreferencesState, registry: &
         select_field(ui, "radial_bench", &mut state.radial_bench, &names, 200.0);
     });
     let (bench, _, declared, tools) = &benches[state.radial_bench];
-    let own = state.draft.radial.get(bench.as_str()).cloned();
+    let custom = state.draft.radial.contains_key(bench.as_str());
     let shown = crate::contract::RadialView::chosen_ids(
         bench,
         declared,
-        &registry
-            .tools_for(bench)
-            .map(<[_]>::to_vec)
-            .unwrap_or_default(),
+        registry.tools_for(bench).unwrap_or_default(),
         &state.draft,
     );
     // A slot's choices: nothing, the bench's tools, and a command the
@@ -73,7 +71,7 @@ pub(super) fn radial_page(ui: &mut Ui, state: &mut PreferencesState, registry: &
         .enumerate()
         .map(|(i, (_, label))| (i, label.as_str()))
         .collect();
-    let mut slots: Vec<String> = shown.clone();
+    let mut slots = shown;
     slots.resize(core_document::RADIAL_SLOTS, String::new());
     let mut changed = false;
     for (i, slot) in slots.iter_mut().enumerate() {
@@ -91,16 +89,10 @@ pub(super) fn radial_page(ui: &mut Ui, state: &mut PreferencesState, registry: &
         });
     }
     if changed {
-        slots.retain(|id| !id.is_empty());
         state.draft.radial.insert(bench.as_str().to_string(), slots);
     }
     ui.add_space(SPACE_2);
-    let label = if declared.is_empty() {
-        "Most used tools"
-    } else {
-        "The workbench's own"
-    };
-    if own.is_some() && secondary_button(ui, label).clicked() {
+    if custom && secondary_button(ui, "Use selection suggestions and defaults").clicked() {
         state.draft.radial.remove(bench.as_str());
     }
 }

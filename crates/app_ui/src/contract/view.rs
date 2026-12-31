@@ -204,8 +204,8 @@ pub struct TabInfo {
 pub struct RadialView {
     /// Its middle, in the view's physical pixels.
     pub centre: [f32; 2],
-    /// Each slice's icon and name.
-    pub slices: Vec<(&'static str, String)>,
+    /// Each slot's icon, display label and availability. Empty slots keep their angle.
+    pub slices: Vec<(&'static str, String, bool)>,
     pub pointed: Option<usize>,
 }
 
@@ -385,6 +385,10 @@ pub struct UiHooks {
 }
 
 impl RadialView {
+    /// Space for the ring and its caption, in points.
+    pub const RADIUS: f32 = 90.0;
+    pub const CAPTION: f32 = 28.0;
+
     /// The ids the menu offers for `bench`: the user's, the bench's, or its
     /// tools by how often each was started, then in their own order.
     pub fn chosen_ids(

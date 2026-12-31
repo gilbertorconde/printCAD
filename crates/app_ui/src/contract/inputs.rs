@@ -136,8 +136,10 @@ pub struct UiFrameInputs<'a> {
     pub tabs: Vec<super::TabInfo>,
     /// The measure tool is armed.
     pub measuring: bool,
-    /// The radial menu, while a held right press has it open.
+    /// The radial menu while the initiating button or key is held.
     pub radial: Option<super::RadialView>,
+    /// Open the fixed selection area's More popup this frame.
+    pub open_selection_actions: bool,
     pub measure_dimensions: Vec<super::MeasureDimension>,
     pub measure_bar: Option<super::MeasureBar>,
     /// The note tool is armed.

@@ -626,6 +626,9 @@ impl PrintCadApp {
                         },
                         tabs,
                         measuring: self.session.tools.measure.is_some(),
+                        open_selection_actions: std::mem::take(
+                            &mut self.input.radial.open_selection_actions,
+                        ),
                         radial: self.session.gestures.radial.as_ref().map(|radial| {
                             let scale = self.session.view.camera.pixels_per_point();
                             let cursor = self
@@ -637,7 +640,7 @@ impl PrintCadApp {
                                 slices: radial
                                     .slices
                                     .iter()
-                                    .map(|s| (s.icon, s.label.clone()))
+                                    .map(|s| (s.icon, s.label.clone(), s.action.is_some()))
                                     .collect(),
                                 pointed: radial.pointed(cursor, scale),
                             }

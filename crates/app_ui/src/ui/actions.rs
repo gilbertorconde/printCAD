@@ -13,6 +13,7 @@ const FULL: f32 = 182.0;
 pub(super) struct Actions<'a> {
     tools: &'a [ToolDescriptor],
     ranked: Vec<usize>,
+    full_menu: Option<egui::Id>,
 }
 
 impl<'a> Actions<'a> {
@@ -30,7 +31,40 @@ impl<'a> Actions<'a> {
         } else {
             Vec::new()
         };
-        Self { tools, ranked }
+        Self {
+            tools,
+            ranked,
+            full_menu: None,
+        }
+    }
+
+    pub fn open_list(
+        &mut self,
+        popup: egui::Id,
+        registry: &core_document::DocumentService,
+        bench: &core_document::WorkbenchId,
+        settings: &settings::UserSettings,
+        ctx: &WorkbenchRuntimeContext,
+    ) {
+        self.full_menu = Some(popup);
+        if self.ranked.is_empty()
+            && let Ok(owner) = registry.workbench(bench)
+        {
+            let declared = registry
+                .descriptor(bench)
+                .map_or(&[][..], |d| d.radial.as_slice());
+            for id in crate::contract::RadialView::chosen_ids(bench, declared, self.tools, settings)
+            {
+                if let Some(i) = self
+                    .tools
+                    .iter()
+                    .position(|t| t.id == id && t.planned.is_none())
+                    && owner.tool_state(&id, ctx).reason.is_none()
+                {
+                    self.ranked.push(i);
+                }
+            }
+        }
     }
 
     pub fn width(available: f32, spare: f32) -> f32 {
@@ -45,7 +79,7 @@ impl<'a> Actions<'a> {
         if self.ranked.is_empty() {
             return;
         }
-        let direct = if width >= FULL {
+        let direct = if width >= FULL && self.full_menu.is_none() {
             self.ranked.len().min(4)
         } else {
             0
@@ -82,7 +116,11 @@ impl<'a> Actions<'a> {
                 if !rest.is_empty() {
                     let button = ui.button(if direct == 0 { "Actions" } else { "More" });
                     super::widget_map::note(ui.ctx(), || "selection-actions".into(), button.rect);
-                    Popup::menu(&button).show(|ui| {
+                    let mut popup = Popup::menu(&button);
+                    if let Some(id) = self.full_menu {
+                        popup = popup.id(id);
+                    }
+                    popup.show(|ui| {
                         fitted_menu(ui, |ui| {
                             for &i in rest {
                                 let tool = &self.tools[i];
@@ -140,6 +178,7 @@ mod tests {
                             Some(&Actions {
                                 tools: &tools,
                                 ranked: ranked.clone(),
+                                full_menu: None,
                             }),
                             &mut ActiveTool::default(),
                         );
