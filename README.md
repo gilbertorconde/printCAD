@@ -242,8 +242,15 @@ Pointing at a row of the tree lights up its body in the view.
 
 A file dropped on the window opens (a `.prtcad`) or imports (a model
 file), where the windowing system delivers drops. File › Save view as
-picture writes the view as drawn to a PNG. The command palette lists what
-you ran lately first.
+picture writes the view as drawn to a PNG.
+
+Open the command palette with **Ctrl+K**. Leave it blank for recent commands,
+or type what you want to do: `round corner` finds Fillet, `bevel` finds
+Chamfer and `extrude` finds Pad. Try `cut`, `make hollow`, `make copies`,
+`screw hole` or `make it fit`. `make printable` finds checks such as wall
+thickness and overhangs; `fix STL` finds mesh repairs such as Fill holes.
+Exact command names and IDs come first. Among equally good matches, tools
+that suit the selection come first. Disabled tools say what they need.
 
 A body's **Surface texture…** (tree and view menus) presses a pattern into
 chosen faces for printing: knurling, ribs, hexagons, noise or your own

@@ -1301,6 +1301,8 @@ pub struct ToolDescriptor {
     /// Default keys that activate the tool while its workbench is active,
     /// as a click on its button would. The user can rebind them.
     pub shortcuts: Vec<crate::shortcut::Chord>,
+    /// Alternate terms a user might type to find the tool.
+    pub search_terms: Vec<String>,
 }
 
 /// One entry of a tool's variant dropdown.
@@ -1359,6 +1361,7 @@ impl ToolDescriptor {
             row: 1,
             align_end: false,
             shortcuts: Vec::new(),
+            search_terms: Vec::new(),
         }
     }
 
@@ -1382,6 +1385,7 @@ impl ToolDescriptor {
             row: 1,
             align_end: false,
             shortcuts: Vec::new(),
+            search_terms: Vec::new(),
         }
     }
 
@@ -1404,6 +1408,7 @@ impl ToolDescriptor {
             row: 1,
             align_end: false,
             shortcuts: Vec::new(),
+            search_terms: Vec::new(),
         }
     }
 
@@ -1425,6 +1430,7 @@ impl ToolDescriptor {
             row: 1,
             align_end: false,
             shortcuts: Vec::new(),
+            search_terms: Vec::new(),
         }
     }
 

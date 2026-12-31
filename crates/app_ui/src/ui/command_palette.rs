@@ -10,6 +10,7 @@ use core_document::{
 };
 use egui::{Align2, Key, Modifiers, RichText, Sense, Stroke, Vec2, pos2, vec2};
 use settings::ProjectionMode;
+use std::cmp::Reverse;
 use ui_kit::tokens::*;
 use ui_kit::widgets::key_chip;
 use ui_kit::{sans, sans_medium};
@@ -223,6 +224,7 @@ struct Entry {
     scope: String,
     icon: &'static str,
     keys: Option<String>,
+    relevance: u8,
     /// Disabled in the current state, or planned.
     inert: bool,
     planned: Option<&'static str>,
@@ -231,10 +233,11 @@ struct Entry {
 }
 
 enum EntryKind {
-    Shell(ShellAction),
+    Shell(&'static ShellEntry),
     Tool {
         bench: WorkbenchId,
         id: String,
+        search_terms: Vec<String>,
     },
     Script(std::path::PathBuf),
     /// A feature, or one of its parameters: selected as a tree click would.
@@ -263,6 +266,7 @@ fn call_entry(query: &str, specs: &[CommandSpec]) -> Option<Entry> {
         scope: "Command".to_string(),
         icon: "console",
         keys: None,
+        relevance: 0,
         inert,
         planned: None,
         reason: None,
@@ -325,6 +329,7 @@ fn feature_entries(document: &Document, registry: &DocumentService) -> Vec<Entry
                 .map_or_else(|| "Feature".to_string(), |i| i.kind_label.clone()),
             icon: info.as_ref().map_or("tree-feature", |i| i.icon),
             keys: None,
+            relevance: 0,
             inert: false,
             planned: None,
             reason: None,
@@ -351,6 +356,7 @@ fn feature_entries(document: &Document, registry: &DocumentService) -> Vec<Entry
                 scope: "Parameter".to_string(),
                 icon: "expression",
                 keys: None,
+                relevance: 0,
                 inert: false,
                 planned: None,
                 reason: None,
@@ -388,12 +394,14 @@ fn entries(
                 scope: bench_label.clone(),
                 icon: tool.icon.unwrap_or("tree-feature"),
                 keys: keymap.text(&tool.id),
+                relevance: state.relevance,
                 inert: state.reason.is_some() || tool.planned.is_some(),
                 reason: state.reason.map(str::to_owned),
                 planned: tool.planned,
                 kind: EntryKind::Tool {
                     bench: bench.clone(),
                     id: tool.id.clone(),
+                    search_terms: tool.search_terms.clone(),
                 },
             });
         }
@@ -404,10 +412,11 @@ fn entries(
             scope: "printCAD".to_string(),
             icon: shell.icon,
             keys: shell.binding.and_then(|id| keymap.text(id)),
+            relevance: 0,
             inert: false,
             planned: None,
             reason: None,
-            kind: EntryKind::Shell(shell.action),
+            kind: EntryKind::Shell(shell),
         });
     }
     // The scripts folder's scripts are in the keymap, as every command is.
@@ -418,6 +427,7 @@ fn entries(
                 scope: binding.group.clone(),
                 icon: "script",
                 keys: binding.keys.first().map(ToString::to_string),
+                relevance: 0,
                 inert: false,
                 planned: None,
                 reason: None,
@@ -431,36 +441,106 @@ fn entries(
 /// How many recent commands the palette keeps.
 pub const RECENT_KEPT: usize = 8;
 
+/// Search the registered tools, never create an action for an intention.
+fn intentions(id: &str) -> &'static [&'static str] {
+    match id {
+        "design.fillet" | "sketch.fillet" | "surface.fillet" => &["round corner", "round edge"],
+        "design.chamfer" => &["bevel"],
+        "design.pad" | "surface.extrude" => &["extrude"],
+        "design.pocket" => &["cut", "remove material"],
+        "design.boolean" | "mesh.boolean" => &["cut", "subtract"],
+        "mesh.cut" | "surface.trim" => &["cut"],
+        "design.thickness" | "mesh.thicken" => &["make hollow", "shell"],
+        "design.linear_pattern"
+        | "design.polar_pattern"
+        | "design.circular_pattern"
+        | "design.path_pattern"
+        | "design.point_pattern"
+        | "design.fill_pattern"
+        | "sketch.array" => &["make copies", "array"],
+        "design.clone" | "asm.copy" | "sketch.copy" => &["make copies", "duplicate"],
+        "design.hole" => &[
+            "screw hole",
+            "drill",
+            "countersink",
+            "counterbore",
+            "tapped hole",
+        ],
+        "inspect.clearance" | "asm.interference" => &["make it fit", "clearance"],
+        "design.scale_body" | "design.offset_faces" => &["make it fit", "resize"],
+        "inspect.walls" | "inspect.overhang" | "surface.thicken" => &["make printable"],
+        "mesh.fill" | "mesh.repair_intersections" => &["fix stl", "repair mesh", "make printable"],
+        "mesh.intersections" | "mesh.flip" | "mesh.islands" => &["fix stl", "repair mesh"],
+        _ => &[],
+    }
+}
+
 impl Entry {
     /// What names the entry among runs: the recent list keeps these.
     fn key(&self) -> String {
         match &self.kind {
             EntryKind::Shell(_) => format!("shell:{}", self.label),
-            EntryKind::Tool { bench, id } => format!("tool:{}:{id}", bench.as_str()),
+            EntryKind::Tool { bench, id, .. } => format!("tool:{}:{id}", bench.as_str()),
             EntryKind::Script(path) => format!("script:{}", path.display()),
             EntryKind::Feature(id) => format!("feature:{}", id.0),
             EntryKind::Call { id, .. } => format!("call:{id}"),
         }
     }
+
+    /// Exact names and ids beat literal matches, which beat scattered letters.
+    /// Match each alias separately so a query cannot straddle unrelated terms.
+    fn rank(&self, needle: &str) -> Option<u8> {
+        if needle.is_empty() {
+            return Some(0);
+        }
+        let mut text = self.label.to_lowercase();
+        if text == needle || text.strip_suffix('…') == Some(needle) {
+            return Some(u8::from(matches!(self.kind, EntryKind::Feature(_))));
+        }
+        match &self.kind {
+            EntryKind::Shell(shell) if shell.binding == Some(needle) => return Some(0),
+            EntryKind::Tool {
+                id, search_terms, ..
+            } => {
+                if id.eq_ignore_ascii_case(needle) {
+                    return Some(0);
+                }
+                if intentions(id).iter().any(|s| s.contains(needle))
+                    || search_terms
+                        .iter()
+                        .any(|s| s.to_lowercase().contains(needle))
+                {
+                    return Some(2);
+                }
+            }
+            _ => {}
+        }
+        text.push(' ');
+        text.push_str(&self.scope.to_lowercase());
+        ui_kit::search::match_rank(&text, needle).map(|rank| rank + 2)
+    }
 }
 
-/// The order entries show in: the better match first; among matches as
-/// good, what was run lately, the latest first; then as listed.
+/// Among equally good hits prefer available tools suited to the selection,
+/// then recent runs and finally registration order. A blank query keeps recents first.
 fn order(all: &[Entry], needle: &str, recent: &[String]) -> Vec<usize> {
-    let mut shown: Vec<(u8, usize, usize)> = all
+    let mut shown: Vec<_> = all
         .iter()
         .enumerate()
         .filter_map(|(i, e)| {
-            let text = format!("{} {}", e.label.to_lowercase(), e.scope.to_lowercase());
-            let lately = recent
-                .iter()
-                .position(|k| *k == e.key())
-                .unwrap_or(usize::MAX);
-            ui_kit::search::match_rank(&text, needle).map(|rank| (rank, lately, i))
+            let rank = e.rank(needle)?;
+            let context = (!needle.is_empty()).then_some((e.inert, Reverse(e.relevance)));
+            let lately = if recent.is_empty() || matches!(e.kind, EntryKind::Feature(_)) {
+                None
+            } else {
+                let key = e.key();
+                recent.iter().position(|k| *k == key)
+            };
+            Some((rank, context, lately.unwrap_or(usize::MAX), i))
         })
         .collect();
-    shown.sort();
-    shown.into_iter().map(|(_, _, i)| i).collect()
+    shown.sort_unstable();
+    shown.into_iter().map(|(_, _, _, i)| i).collect()
 }
 
 fn run(entry: &Entry, commands: &mut Vec<UiCommand>, result: &mut PaletteResult) {
@@ -478,7 +558,7 @@ fn run(entry: &Entry, commands: &mut Vec<UiCommand>, result: &mut PaletteResult)
         )));
     }
     match &entry.kind {
-        EntryKind::Shell(action) => match action {
+        EntryKind::Shell(shell) => match &shell.action {
             ShellAction::File(f) => commands.push(UiCommand::File(*f)),
             ShellAction::StartPage => commands.push(UiCommand::ShowStartPage),
             ShellAction::Preferences => result.show_preferences = true,
@@ -493,7 +573,7 @@ fn run(entry: &Entry, commands: &mut Vec<UiCommand>, result: &mut PaletteResult)
             ShellAction::PrintLayout => result.print_layout = true,
             ShellAction::SaveAll => commands.push(UiCommand::SaveAll),
         },
-        EntryKind::Tool { bench, id } => {
+        EntryKind::Tool { bench, id, .. } => {
             result.activate_tool = Some((ActiveWorkbench(bench.clone()), id.clone()));
         }
         EntryKind::Script(path) => commands.push(UiCommand::RunScriptFile(path.clone())),
@@ -787,25 +867,73 @@ mod tests {
         }
     }
 
-    /// What ran lately comes first, the latest first, but never ahead of
-    /// a better match: a substring before letters spread out, and a miss
-    /// not at all.
-    #[test]
-    fn recent_commands_come_first_among_equal_matches() {
-        let tool = |label: &str| Entry {
-            label: label.to_string(),
-            scope: "Design".to_string(),
+    fn tool(id: &str, label: &str, relevance: u8, terms: &[&str]) -> Entry {
+        Entry {
+            label: label.into(),
+            scope: "Design".into(),
             icon: "pad",
             keys: None,
+            relevance,
             inert: false,
             planned: None,
             reason: None,
             kind: EntryKind::Tool {
                 bench: WorkbenchId::from("wb.test"),
-                id: format!("test.{}", label.to_lowercase()),
+                id: id.into(),
+                search_terms: terms.iter().map(|s| s.to_string()).collect(),
             },
-        };
-        let all = [tool("Pad"), tool("Pocket"), tool("Fillet"), tool("Chamfer")];
+        }
+    }
+
+    #[test]
+    fn a_selection_can_change_the_best_cut_but_not_hide_a_disabled_exact_match() {
+        let mut all = [
+            tool("mesh.cut", "Cut by plane", 0, &[]),
+            tool("design.pocket", "Pocket", 90, &[]),
+            tool("test.slice", "Cut", 0, &[]),
+        ];
+        all[2].inert = true;
+        let recent = [all[0].key()];
+        assert_eq!(order(&all, "cut", &recent), [2, 1, 0]);
+        assert_eq!(order(&all, "", &recent), [0, 1, 2]);
+        all[1].inert = true;
+        all[1].relevance = 0;
+        assert_eq!(order(&all, "cut", &[]), [2, 0, 1]);
+    }
+
+    #[test]
+    fn package_terms_share_the_search_without_shadowing_tool_ids_or_duplicating_rows() {
+        let all = [
+            tool(
+                "test.seal",
+                "Seal",
+                85,
+                &["Fix STL", "fix stl gaps", "mesh.fill"],
+            ),
+            tool("mesh.fill", "Fill holes", 0, &[]),
+            tool(
+                "mesh.repair_intersections",
+                "Repair self-intersections",
+                95,
+                &[],
+            ),
+        ];
+        assert_eq!(order(&all, "fix stl", &[]), [2, 0, 1]);
+        assert_eq!(order(&all, "mesh.fill", &[]), [1, 0]);
+        assert_eq!(order(&all, "make printable", &[]), [2, 1]);
+    }
+
+    /// What ran lately comes first, the latest first, but never ahead of
+    /// a better match: a substring before letters spread out, and a miss
+    /// not at all.
+    #[test]
+    fn recent_commands_come_first_among_equal_matches() {
+        let all = [
+            tool("test.pad", "Pad", 0, &[]),
+            tool("test.pocket", "Pocket", 0, &[]),
+            tool("test.fillet", "Fillet", 0, &[]),
+            tool("test.chamfer", "Chamfer", 0, &[]),
+        ];
         let recent = vec![all[2].key(), all[1].key()];
         let labels = |needle: &str| -> Vec<&str> {
             order(&all, needle, &recent)
