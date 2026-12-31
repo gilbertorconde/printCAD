@@ -4,6 +4,7 @@
 //! sketcher's own state and code paths.
 
 use super::*;
+use core_document::workbench::ToolState;
 use std::borrow::Cow;
 
 impl Workbench for SketchWorkbench {
@@ -341,6 +342,38 @@ impl BenchFeatures for SketchWorkbench {
     }
 }
 
+/// Examples of valid picks when a constraint cannot take this selection,
+/// even with more picks. Applicability stays with the constraint solver.
+fn constraint_picks(which: &str) -> &'static str {
+    match which {
+        "coincident" => "Select two points, a point and a curve, or two round curves.",
+        "point_on_object" => "Select one point and one curve.",
+        "midpoint" => "Select one point and one line.",
+        "vertical" | "horizontal" | "horizontal_vertical" => "Select lines or two points.",
+        "parallel" | "collinear" => "Select two or more lines.",
+        "perpendicular" => "Select two curves, such as two lines.",
+        "tangent" => "Select a line and an arc, two circles, or two curve ends.",
+        "equal" => "Select at least two lines, two round curves or two ellipses of the same kind.",
+        "symmetric" => "Select two points and a symmetry line, or three points.",
+        "lock" => "Select one point to lock.",
+        "distance_x" | "distance_y" => "Select one or two points, or one or two lines.",
+        "dimension" | "distance" => "Select a line or two points to measure.",
+        "gap" => "Select two lines, two circles, or a point and a line or circle.",
+        "radius" => "Select one circle, arc or ellipse.",
+        "diameter" | "radius_diameter" => "Select a circle or arc.",
+        "ellipse_minor" => "Select one ellipse.",
+        "angle" => "Select two lines or two curves and their intersection point.",
+        "angle_x" | "angle_y" => "Select one line.",
+        "arc_length" | "arc_angle" => "Select an arc.",
+        "angle_three_points" => "Pick three points in order: arm, corner, arm.",
+        "angle_at_point" => "Select two lines or circular curves and the point where they meet.",
+        "refraction" => {
+            "Select two rays, their meeting point and a line or circle as the interface."
+        }
+        _ => "Select sketch geometry other than the origin and axes.",
+    }
+}
+
 impl BenchTools for SketchWorkbench {
     fn tool_history(
         &mut self,
@@ -387,75 +420,126 @@ impl BenchTools for SketchWorkbench {
         self.handle_input(event, active_tool, ctx)
     }
 
-    fn is_tool_enabled(&self, tool_id: &str, ctx: &WorkbenchRuntimeContext) -> bool {
+    fn tool_state(&self, tool_id: &str, ctx: &WorkbenchRuntimeContext) -> ToolState<'_> {
+        let tool = base_tool_id(tool_id);
         if self.editing_generated(ctx) {
-            return tool_id == "sketch.finish";
+            return if tool == "sketch.finish" {
+                ToolState::ready(0)
+            } else {
+                ToolState::blocked(
+                    "Edit this profile in the generator, or close it and open a regular sketch.",
+                )
+            };
         }
         let editing = self.tab.active_sketch_id.is_some();
-        if let Some(rest) = tool_id.strip_prefix("sketch.constrain.") {
-            let which = tool_variant(tool_id).unwrap_or(rest);
-            // A tool the selection does not fit yet arms, to take more picks.
-            let armable = self.tab.armable.1.contains(which);
-            if which == "dimension" {
-                return editing && (dimension_for(&self.tab.selection_shape).is_some() || armable);
+        match tool {
+            "sketch.create" => {
+                return if ctx.active_object_plane.is_some() {
+                    ToolState::ready(100)
+                } else if ctx.selected_body_id.is_some() {
+                    ToolState::ready(if ctx.selected_face.is_some() { 90 } else { 0 })
+                } else {
+                    ToolState::blocked("Select a body or a feature that provides a sketch plane.")
+                };
             }
-            return editing && (constrain::fits(which, &self.tab.selection_shape) || armable);
-        }
-        match tool_id {
-            "sketch.create" => ctx.selected_body_id.is_some() || ctx.active_object_plane.is_some(),
+            "sketch.edit" if editing => {
+                return ToolState::blocked("Close the current sketch first.");
+            }
             "sketch.edit" => {
-                !editing
-                    && ctx
-                        .active_document_object
-                        .is_some_and(|id| self.is_sketch_feature(ctx, id))
+                return if ctx
+                    .active_document_object
+                    .is_some_and(|id| self.is_sketch_feature(ctx, id))
+                {
+                    ToolState::ready(100)
+                } else {
+                    ToolState::blocked("Select a sketch in the tree.")
+                };
             }
-            "sketch.attach" => editing && ctx.selected_face.is_some(),
-            "sketch.fit_scan" => editing && !self.scan_guides(ctx).is_empty(),
-            "sketch.design_values" => editing,
-            "sketch.fit_edge" => {
-                editing
-                    && self
-                        .frame_sketch(ctx)
-                        .is_some_and(|f| !f.sketch.images.is_empty())
+            _ if !editing => {
+                return ToolState::blocked("Create a sketch or double-click one to edit it.");
             }
-            "sketch.save_dxf" | "sketch.save_svg" | "sketch.save_csv" => editing,
-            "sketch.array" => editing && !self.tab.selected.is_empty(),
-            "sketch.bspline_convert" => {
-                editing
-                    && self.tab.selection_shape.all.len() > self.tab.selection_shape.points.len()
+            _ => {}
+        }
+        let shape = &self.tab.selection_shape;
+        if let Some(rest) = tool.strip_prefix("sketch.constrain.") {
+            let which = tool_variant(tool_id).unwrap_or(rest);
+            let fits = if which == "dimension" {
+                dimension_for(shape).is_some()
+            } else {
+                constrain::fits(which, shape)
+            };
+            return if fits {
+                ToolState::ready(match which {
+                    "dimension" => 100,
+                    "radius" | "diameter" | "parallel" | "coincident" | "tangent" => 90,
+                    "block" | "group" => 0,
+                    _ => 70,
+                })
+            } else if self.tab.armable.1.contains(which) {
+                ToolState::ready(0)
+            } else {
+                ToolState::blocked(constraint_picks(which))
+            };
+        }
+        let curves = shape.all.len() - shape.points.len();
+        let diagnosis = self.tab.last_diagnosis.as_ref();
+        match tool {
+            "sketch.attach" if ctx.selected_face.is_none() => {
+                ToolState::blocked("Pick a support face for the open sketch.")
             }
-            "sketch.bspline_degree_up" | "sketch.bspline_degree_down" => {
-                editing && !self.tab.selection_shape.others.is_empty()
+            "sketch.attach" => ToolState::ready(85),
+            "sketch.fit_scan" if self.scan_guides(ctx).is_empty() => {
+                ToolState::blocked("Show a scan that intersects the sketch plane.")
             }
-            "sketch.internal_geometry" => editing && self.tab.internal_target,
-            "sketch.remove_axis_alignment" => editing && !self.tab.selection_shape.lines.is_empty(),
-            "sketch.join" => {
-                editing
-                    && self.tab.selection_shape.all.len() - self.tab.selection_shape.points.len()
-                        >= 2
+            "sketch.fit_edge"
+                if self
+                    .frame_sketch(ctx)
+                    .is_none_or(|f| f.sketch.images.is_empty()) =>
+            {
+                ToolState::blocked("Import a reference picture into this sketch.")
             }
-            "sketch.toggle_driving" | "sketch.toggle_active" | "sketch.park_constraints" => {
-                editing && !self.tab.selected_constraints.is_empty()
+            "sketch.array" | "sketch.select_constraints" if self.tab.selected.is_empty() => {
+                ToolState::blocked("Select one or more sketch elements.")
             }
-            "sketch.select_constraints" => editing && !self.tab.selected.is_empty(),
-            "sketch.select_elements" => editing && !self.tab.selected_constraints.is_empty(),
-            "sketch.select_conflicting" => {
-                editing
-                    && self
-                        .tab
-                        .last_diagnosis
-                        .as_ref()
-                        .is_some_and(|d| !d.conflicting.is_empty())
+            "sketch.array" => ToolState::ready(50),
+            "sketch.bspline_convert" if curves == 0 => {
+                ToolState::blocked("Select a curve to convert.")
             }
-            "sketch.select_redundant" => {
-                editing
-                    && self
-                        .tab
-                        .last_diagnosis
-                        .as_ref()
-                        .is_some_and(|d| !d.redundant.is_empty())
+            "sketch.bspline_degree_up" | "sketch.bspline_degree_down"
+                if shape.others.is_empty() =>
+            {
+                ToolState::blocked("Select a B-spline to change its degree.")
             }
-            _ => editing,
+            "sketch.internal_geometry" if !self.tab.internal_target => {
+                ToolState::blocked("Select an ellipse, conic or B-spline.")
+            }
+            "sketch.remove_axis_alignment" if shape.lines.is_empty() => {
+                ToolState::blocked("Select a horizontal or vertical line.")
+            }
+            "sketch.join" if curves == 0 => {
+                ToolState::blocked("Select at least two curves to join.")
+            }
+            "sketch.join" if curves == 1 => {
+                ToolState::blocked("One curve selected. Pick another to join it.")
+            }
+            "sketch.join" => ToolState::ready(60),
+            "sketch.toggle_driving"
+            | "sketch.toggle_active"
+            | "sketch.park_constraints"
+            | "sketch.select_elements"
+                if self.tab.selected_constraints.is_empty() =>
+            {
+                ToolState::blocked("Select a constraint in the sketch or the constraints list.")
+            }
+            "sketch.select_conflicting" if diagnosis.is_none_or(|d| d.conflicting.is_empty()) => {
+                ToolState::blocked(
+                    "Solve the sketch first. No conflicting constraints are reported.",
+                )
+            }
+            "sketch.select_redundant" if diagnosis.is_none_or(|d| d.redundant.is_empty()) => {
+                ToolState::blocked("Solve the sketch first. No redundant constraints are reported.")
+            }
+            _ => ToolState::ready(0),
         }
     }
 

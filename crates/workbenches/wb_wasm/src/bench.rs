@@ -531,17 +531,38 @@ impl WasmWorkbench {
     /// The frame, asked again when the document, the selection or the
     /// bench's own state moved since it was drawn.
     fn refresh<'a>(&self, inner: &'a mut Inner, ctx: &WorkbenchRuntimeContext) -> &'a Frame {
-        let key = hash_of((
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        let face_key = |f: &core_document::FaceRef| {
+            (
+                f.name,
+                f.point.map(f32::to_bits),
+                f.normal.map(f32::to_bits),
+            )
+        };
+        (
             ctx.document.mutation_seq(),
             ctx.selected_body_id,
-            ctx.selected_face.map(|f| f.point.map(f32::to_bits)),
-            ctx.selected_edges
-                .iter()
-                .map(|e| e.point.map(f32::to_bits))
-                .collect::<Vec<_>>(),
+            ctx.selected_face.as_ref().map(face_key),
+            ctx.selected_faces.len(),
+            ctx.selected_edges.len(),
             ctx.active_document_object,
             inner.guest.restarts,
-        ));
+        )
+            .hash(&mut hash);
+        for face in &ctx.selected_faces {
+            face_key(face).hash(&mut hash);
+        }
+        for edge in &ctx.selected_edges {
+            (
+                edge.body,
+                edge.faces,
+                edge.point.map(f32::to_bits),
+                edge.direction.map(f32::to_bits),
+                edge.length_mm.to_bits(),
+            )
+                .hash(&mut hash);
+        }
+        let key = hash.finish();
         if inner.stale || inner.frame_key != Some(key) {
             inner.frame_key = Some(key);
             let id = self.id().to_string();
@@ -1073,13 +1094,33 @@ impl BenchTools for WasmWorkbench {
         self.inner().frame.toggled.iter().any(|t| t == tool_id)
     }
 
-    fn is_tool_enabled(&self, tool_id: &str, ctx: &WorkbenchRuntimeContext) -> bool {
+    fn tool_state(
+        &self,
+        tool_id: &str,
+        ctx: &WorkbenchRuntimeContext,
+    ) -> core_document::workbench::ToolState<'_> {
+        use core_document::workbench::ToolState;
         let mut inner = self.inner();
-        !self
-            .refresh(&mut inner, ctx)
-            .disabled
+        let frame = self.refresh(&mut inner, ctx);
+        if frame.disabled.iter().any(|id| id == tool_id) {
+            let hint = self
+                .registration
+                .tools
+                .iter()
+                .find(|tool| tool.id == tool_id)
+                .map(|tool| tool.disabled_hint.trim())
+                .filter(|hint| !hint.is_empty());
+            return ToolState::blocked(
+                hint.unwrap_or("Disabled by the workbench package. Check its tool requirements."),
+            );
+        }
+        let rank = frame
+            .suggested
             .iter()
-            .any(|t| t == tool_id)
+            .take(100)
+            .position(|id| id == tool_id)
+            .map_or(0, |index| 100 - index as u8);
+        ToolState::ready(rank)
     }
 
     fn cancel_pointer_gesture(&mut self, ctx: &mut WorkbenchRuntimeContext) {

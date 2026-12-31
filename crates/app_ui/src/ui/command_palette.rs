@@ -5,8 +5,8 @@
 //! (`sketch.new {"plane": "XY"}`).
 
 use core_document::{
-    CommandArgs, CommandError, CommandSpec, Document, DocumentService, FeatureId, ToolDescriptor,
-    WorkbenchId,
+    CommandArgs, CommandError, CommandSpec, Document, DocumentService, FeatureId, WorkbenchId,
+    WorkbenchRuntimeContext,
 };
 use egui::{Align2, Key, Modifiers, RichText, Sense, Stroke, Vec2, pos2, vec2};
 use settings::ProjectionMode;
@@ -226,6 +226,7 @@ struct Entry {
     /// Disabled in the current state, or planned.
     inert: bool,
     planned: Option<&'static str>,
+    reason: Option<String>,
     kind: EntryKind,
 }
 
@@ -264,6 +265,7 @@ fn call_entry(query: &str, specs: &[CommandSpec]) -> Option<Entry> {
         keys: None,
         inert,
         planned: None,
+        reason: None,
         kind,
     };
     let refused = |message: String| {
@@ -325,6 +327,7 @@ fn feature_entries(document: &Document, registry: &DocumentService) -> Vec<Entry
             keys: None,
             inert: false,
             planned: None,
+            reason: None,
             kind: EntryKind::Feature(node.id),
         });
         let values = document.feature_values(node.id).unwrap_or(&node.data);
@@ -350,6 +353,7 @@ fn feature_entries(document: &Document, registry: &DocumentService) -> Vec<Entry
                 keys: None,
                 inert: false,
                 planned: None,
+                reason: None,
                 kind: EntryKind::Feature(node.id),
             });
         }
@@ -358,10 +362,10 @@ fn feature_entries(document: &Document, registry: &DocumentService) -> Vec<Entry
 }
 
 fn entries(
-    registry: &mut DocumentService,
+    registry: &DocumentService,
     keymap: &super::keymap::Keymap,
     active: &ActiveWorkbench,
-    enabled_active: &dyn Fn(&str) -> bool,
+    ctx: &WorkbenchRuntimeContext,
 ) -> Vec<Entry> {
     let mut out: Vec<Entry> = Vec::new();
     let benches: Vec<(WorkbenchId, String)> = REGISTERED_WORKBENCHES
@@ -371,22 +375,21 @@ fn entries(
         .map(|wb| (WorkbenchId::from(wb.id.as_str()), wb.label.clone()))
         .collect();
     // The active bench's tools first, then the others'.
-    let mut ordered = benches.clone();
+    let mut ordered = benches;
     ordered.sort_by_key(|(id, _)| *id != active.0);
     for (bench, bench_label) in ordered {
-        let tools: Vec<ToolDescriptor> = registry
-            .tools_for(&bench)
-            .map(|t| t.to_vec())
-            .unwrap_or_default();
-        let is_active = bench == active.0;
-        for tool in tools {
-            let enabled = !is_active || enabled_active(&tool.id);
+        let Ok(owner) = registry.workbench(&bench) else {
+            continue;
+        };
+        for tool in registry.tools_for(&bench).unwrap_or_default() {
+            let state = owner.tool_state(&tool.id, ctx);
             out.push(Entry {
                 label: tool.label.clone(),
                 scope: bench_label.clone(),
                 icon: tool.icon.unwrap_or("tree-feature"),
                 keys: keymap.text(&tool.id),
-                inert: !enabled || tool.planned.is_some(),
+                inert: state.reason.is_some() || tool.planned.is_some(),
+                reason: state.reason.map(str::to_owned),
                 planned: tool.planned,
                 kind: EntryKind::Tool {
                     bench: bench.clone(),
@@ -403,6 +406,7 @@ fn entries(
             keys: shell.binding.and_then(|id| keymap.text(id)),
             inert: false,
             planned: None,
+            reason: None,
             kind: EntryKind::Shell(shell.action),
         });
     }
@@ -416,6 +420,7 @@ fn entries(
                 keys: binding.keys.first().map(ToString::to_string),
                 inert: false,
                 planned: None,
+                reason: None,
                 kind: EntryKind::Script(path.clone()),
             });
         }
@@ -510,24 +515,23 @@ const MAX_ROWS: usize = 10;
 pub fn draw_command_palette(
     ctx: &egui::Context,
     state: &mut PaletteState,
-    document: &Document,
+    context: &WorkbenchRuntimeContext,
     specs: &[CommandSpec],
-    registry: &mut DocumentService,
+    registry: &DocumentService,
     keymap: &super::keymap::Keymap,
     active: &ActiveWorkbench,
-    enabled_active: &dyn Fn(&str) -> bool,
     commands: &mut Vec<UiCommand>,
 ) -> PaletteResult {
     let mut result = PaletteResult::default();
     if !state.open {
         return result;
     }
-    let mut all = entries(registry, keymap, active, enabled_active);
+    let mut all = entries(registry, keymap, active, context);
     let needle = state.query.trim().to_lowercase();
     // The document's features list only once something is typed, after
     // the commands and tools as good a match.
     if !needle.is_empty() {
-        all.extend(feature_entries(document, registry));
+        all.extend(feature_entries(context.document, registry));
     }
     let mut shown = order(&all, &needle, &state.recent);
     if let Some(call) = call_entry(&state.query, specs) {
@@ -661,7 +665,10 @@ pub fn draw_command_palette(
                         right.label(RichText::new(scope).font(sans(FONT_XS)).color(TEXT3));
                         let response = match entry.planned {
                             Some(note) => response.on_hover_text(format!("Planned: {note}")),
-                            None => response,
+                            None => match &entry.reason {
+                                Some(reason) => response.on_hover_text(reason),
+                                None => response,
+                            },
                         };
                         if response.hovered() {
                             state.selected = pos;
@@ -671,16 +678,23 @@ pub fn draw_command_palette(
                         }
                     }
                 });
-            let (foot, _) = ui.allocate_exact_size(vec2(WIDTH, 30.0), Sense::hover());
-            ui.painter()
-                .hline(foot.x_range(), foot.top(), Stroke::new(1.0, BORDER));
-            ui.painter().text(
-                pos2(foot.left() + 14.0, foot.center().y),
-                Align2::LEFT_CENTER,
-                "↑↓ move · Enter run · Esc close",
-                sans(FONT_XS),
-                TEXT3,
-            );
+            let hint = shown
+                .get(state.selected)
+                .map(|&i| &all[i])
+                .and_then(|entry| entry.planned.or(entry.reason.as_deref()));
+            ui.separator();
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(14, 8))
+                .show(ui, |ui| {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(hint.unwrap_or("↑↓ move · Enter run · Esc close"))
+                                .font(sans(FONT_SM))
+                                .color(if hint.is_some() { WARNING } else { TEXT3 }),
+                        )
+                        .wrap(),
+                    );
+                });
         });
     if modal.should_close() {
         close = true;
@@ -701,6 +715,50 @@ pub fn draw_command_palette(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn enter_on_a_blocked_tool_keeps_search_open_without_switching_benches() {
+        let mut registry = DocumentService::default();
+        workbenches::register_all_workbenches(&mut registry).unwrap();
+        let mut doc = Document::new("Empty");
+        let context = crate::ui::host_ctx::panel_ctx(&mut doc, &Default::default(), None);
+        let keys = crate::keymap::Keymap::build(&registry, &Default::default(), &[]);
+        let active = ActiveWorkbench(WorkbenchId::from("other"));
+        let mut state = PaletteState {
+            open: true,
+            query: "pocket".into(),
+            ..Default::default()
+        };
+        let all = entries(&registry, &keys, &active, &context);
+        let first = &all[order(&all, &state.query, &[])[0]];
+        assert!(first.reason.as_deref().is_some_and(|why| !why.is_empty()));
+        let mut input = egui::RawInput::default();
+        input.events.push(egui::Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        });
+        let mut commands = Vec::new();
+        let ui_ctx = egui::Context::default();
+        ui_kit::theme::apply_theme(&ui_ctx);
+        let mut output = ui_ctx.run_ui(input, |ui| {
+            let result = draw_command_palette(
+                ui.ctx(),
+                &mut state,
+                &context,
+                &[],
+                &registry,
+                &keys,
+                &active,
+                &mut commands,
+            );
+            assert!(result.activate_tool.is_none());
+        });
+        output.textures_delta.clear();
+        assert!(state.open && commands.is_empty());
+    }
 
     /// A query reads as a call by its dotted first word: a runnable row
     /// when its JSON checks against the command, an inert row saying why
@@ -741,6 +799,7 @@ mod tests {
             keys: None,
             inert: false,
             planned: None,
+            reason: None,
             kind: EntryKind::Tool {
                 bench: WorkbenchId::from("wb.test"),
                 id: format!("test.{}", label.to_lowercase()),

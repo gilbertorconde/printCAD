@@ -1956,7 +1956,7 @@ mod tests {
             let mut ctx = core_document::testing::ctx(&mut doc);
             ctx.active_document_object = Some(inputs[0]);
             ctx.selected_features = vec![inputs[0], inputs[2], inputs[1]];
-            assert!(bench.tool_enabled("design.two_rail", &ctx));
+            assert!(bench.tool_state("design.two_rail", &ctx).reason.is_none());
             bench.insert_feature(&mut ctx, "design.two_rail");
             ctx.active_document_object.unwrap()
         };

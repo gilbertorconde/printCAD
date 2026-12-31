@@ -261,6 +261,9 @@ pub struct Tool {
     /// Default keys, such as `"G"` or `"Shift+G"`.
     #[serde(default)]
     pub shortcuts: Vec<String>,
+    /// What to do when this tool appears in the frame's disabled list.
+    #[serde(default)]
+    pub disabled_hint: String,
 }
 
 fn one() -> u8 {
@@ -278,6 +281,7 @@ impl Default for Tool {
             row: one(),
             category: None,
             shortcuts: Vec::new(),
+            disabled_hint: String::new(),
         }
     }
 }
@@ -773,6 +777,9 @@ pub struct Frame {
     /// Tools that draw disabled.
     #[serde(default)]
     pub disabled: Vec<String>,
+    /// Tools recommended for this selection, most relevant first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub suggested: Vec<String>,
     #[serde(default)]
     pub lines: Vec<Polyline>,
     #[serde(default)]

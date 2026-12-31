@@ -3,23 +3,21 @@
 //! where the category changes. The file and undo buttons and the tool
 //! search sit in the menu bar, the view's switches on the view's pill.
 
-use core_document::{DocumentService, ToolDescriptor, WorkbenchId};
+use core_document::{
+    DocumentService, ToolDescriptor, WorkbenchId, WorkbenchRuntimeContext, workbench::ToolState,
+};
 use egui::{Popup, RichText, Vec2};
 use ui_kit::sans;
 use ui_kit::tokens::*;
 use ui_kit::widgets::{TOOL_MENU_STRIP, ToolButtonState, tool_button, vseparator};
 use workbenches::REGISTERED_WORKBENCHES;
 
-use super::host_ctx::panel_ctx;
 use super::{ActiveTool, ActiveWorkbench, SettingsEdit, UiCommand};
-use crate::contract::HostCtxParams;
 
 /// Everything the toolbar needs from the frame.
 pub struct ToolbarInputs<'a> {
-    pub registry: &'a mut DocumentService,
-    pub document: &'a mut core_document::Document,
-    pub host: HostCtxParams,
-    pub active_document_object: Option<core_document::FeatureId>,
+    pub registry: &'a DocumentService,
+    pub ctx: &'a WorkbenchRuntimeContext<'a>,
     /// The keys buttons name in their tooltips.
     pub keymap: &'a super::keymap::Keymap,
     /// Where the user put the toolbar groups.
@@ -126,16 +124,22 @@ fn pick_variant(
 /// Draw one workbench tool and activate it on click. A tool with variants
 /// carries a chevron strip at its end, in the compact rows and the panels
 /// alike, that opens the variant list under the button.
-fn draw_tool(
+fn draw_tool<'a>(
     ui: &mut egui::Ui,
     tool: &ToolDescriptor,
     tools: &[ToolDescriptor],
-    status: (bool, bool),
+    status: (&dyn Fn(&str) -> ToolState<'a>, bool),
+    key: Option<&core_document::Chord>,
     panel_pin: Option<&str>,
     active_tool: &mut ActiveTool,
 ) -> egui::Response {
-    let (enabled, toggled) = status;
+    let (availability, toggled) = status;
     let variant_index = button_variant(ui.ctx(), tool, panel_pin);
+    let state = match variant_index {
+        Some(i) => availability(&activation_id(tool, Some(i))),
+        None => availability(&tool.id),
+    };
+    let enabled = state.reason.is_none();
     let (icon, label, planned): (&str, String, Option<&'static str>) = match variant_index {
         Some(i) => {
             let v = &tool.variants[i];
@@ -154,6 +158,7 @@ fn draw_tool(
     let button_id = panel_pin.unwrap_or(&tool.id);
     let menu = shows_variant_arrow(tool, panel_pin);
     let popup_id = ui.id().with(("variants", button_id));
+    let reason = state.reason;
     let state = ToolButtonState {
         enabled,
         // The button stays lit while its list is open.
@@ -166,9 +171,9 @@ fn draw_tool(
         planned,
         menu,
     };
-    let label = with_key(&label, tool.shortcuts.first());
-    let label = if !enabled && planned.is_none() {
-        format!("{label}\nUnavailable for the current selection or editing state")
+    let label = with_key(&label, key);
+    let label = if let Some(why) = reason.filter(|_| planned.is_none()) {
+        format!("{label}\n{why}")
     } else {
         label
     };
@@ -204,17 +209,24 @@ fn draw_tool(
     }
     Popup::menu(&chevron_response).id(popup_id).show(|ui| {
         for (i, variant) in tool.variants.iter().enumerate() {
-            let planned = variant.planned.is_some();
+            let planned = variant.planned.or(tool.planned).is_some();
+            let why = availability(&activation_id(tool, Some(i))).reason;
             // The tool's own key starts its first variant.
-            let key = (i == 0)
-                .then(|| tool.shortcuts.first().map(ToString::to_string))
-                .flatten();
+            let key = (i == 0).then(|| key.map(ToString::to_string)).flatten();
             let row = menu_row(
                 ui.ctx(),
                 variant.icon,
-                if planned { TEXT3 } else { TEXT2 },
+                if planned || why.is_some() {
+                    TEXT3
+                } else {
+                    TEXT2
+                },
                 variant.label,
-                if planned { TEXT3 } else { TEXT1 },
+                if planned || why.is_some() {
+                    TEXT3
+                } else {
+                    TEXT1
+                },
                 key,
             )
             .selected(variant_index == Some(i));
@@ -224,10 +236,18 @@ fn draw_tool(
                 || format!("variant:{}:{}", tool.id, variant.id),
                 r.rect,
             );
-            if let Some(note) = variant.planned {
+            if let Some(note) = variant.planned.or(tool.planned) {
                 r.on_disabled_hover_text(format!("{} (planned)\n{note}", variant.label));
-            } else if r.clicked() {
-                pick_variant(ui.ctx(), active_tool, tools, tool, i, enabled);
+            } else {
+                let r = if let Some(reason) = why {
+                    r.on_hover_text(reason)
+                } else {
+                    r
+                };
+                if !r.clicked() {
+                    continue;
+                }
+                pick_variant(ui.ctx(), active_tool, tools, tool, i, why.is_none());
                 ui.close();
             }
         }
@@ -306,7 +326,8 @@ const PANEL_PADDING: f32 = SPACE_3;
 
 struct ToolPanels<'a> {
     tools: &'a [ToolDescriptor],
-    enabled: &'a [bool],
+    availability: &'a dyn Fn(&str) -> ToolState<'a>,
+    keymap: &'a super::keymap::Keymap,
     toggled: &'a [bool],
     pins: Vec<String>,
     reset: bool,
@@ -379,7 +400,8 @@ impl ToolPanels<'_> {
                                 ui,
                                 tool,
                                 self.tools,
-                                (self.enabled[i], self.toggled[i]),
+                                (self.availability, self.toggled[i]),
+                                self.keymap.get(&tool.id).and_then(|b| b.keys.first()),
                                 Some(id),
                                 self.active_tool,
                             );
@@ -494,13 +516,14 @@ impl ToolPanels<'_> {
                 tool.planned,
             ),
         };
-        let enabled = self.enabled[index] && planned.is_none();
+        let why = (self.availability)(&id).reason;
+        let enabled = why.is_none() && planned.is_none();
         ui.horizontal(|ui| {
             let pin_width = INPUT;
             let row_width = ui.available_width() - pin_width - SPACE_2;
             let key = variant
                 .is_none()
-                .then(|| tool.shortcuts.first().map(ToString::to_string))
+                .then(|| self.keymap.text(&tool.id))
                 .flatten();
             // A row with no key still carries an empty one: a sized button
             // without shortcut text centres its label.
@@ -532,13 +555,7 @@ impl ToolPanels<'_> {
                 ui.close();
             }
             let hint = planned.map_or_else(
-                || {
-                    if enabled {
-                        label.to_owned()
-                    } else {
-                        format!("{label}\nUnavailable for the current selection or editing state")
-                    }
-                },
+                || why.map_or_else(|| label.to_owned(), |reason| format!("{label}\n{reason}")),
                 |note| format!("{label} (planned)\n{note}"),
             );
             response.on_hover_text(&hint).on_disabled_hover_text(hint);
@@ -836,9 +853,7 @@ pub fn draw_toolbars(
 ) {
     let ToolbarInputs {
         registry,
-        document,
-        host,
-        active_document_object,
+        ctx,
         keymap,
         layout,
         workbench_tabs,
@@ -846,30 +861,15 @@ pub fn draw_toolbars(
         panels,
         pins,
     } = inputs;
-    // This copy carries the keys in effect, which the tooltips name.
-    let mut tools: Vec<ToolDescriptor> = registry
-        .tools_for(&active_workbench.0)
-        .map(|t| t.to_vec())
-        .unwrap_or_default();
-    for tool in &mut tools {
-        tool.shortcuts = keymap
-            .get(&tool.id)
-            .map(|b| b.keys.clone())
-            .unwrap_or_default();
-    }
-    // Enablement and toggle state come from the workbench, evaluated once
-    // per frame against a context with the real camera and viewport.
-    let (enabled, toggled): (Vec<bool>, Vec<bool>) =
-        match registry.workbench_mut(&active_workbench.0) {
-            Ok(wb) => {
-                let ctx = panel_ctx(document, &host, active_document_object);
-                tools
-                    .iter()
-                    .map(|t| (wb.is_tool_enabled(&t.id, &ctx), wb.tool_toggled(&t.id)))
-                    .unzip()
-            }
-            Err(_) => (vec![false; tools.len()], vec![false; tools.len()]),
-        };
+    let tools = registry.tools_for(&active_workbench.0).unwrap_or_default();
+    let Ok(bench) = registry.workbench(&active_workbench.0) else {
+        return;
+    };
+    let availability = |id: &str| bench.tool_state(id, ctx);
+    let toggled: Vec<bool> = tools
+        .iter()
+        .map(|tool| bench.tool_toggled(&tool.id))
+        .collect();
 
     let tools_bench = active_workbench.0.clone();
     if workbench_tabs {
@@ -916,13 +916,13 @@ pub fn draw_toolbars(
     }
     if panels {
         let radial = registry
-            .workbench_mut(&tools_bench)
-            .map(|wb| wb.descriptor().radial)
-            .unwrap_or_default();
-        let initial_pins = resolved_pins(&tools, &radial, pins.get(tools_bench.as_str()));
+            .descriptor(&tools_bench)
+            .map_or(&[][..], |d| d.radial.as_slice());
+        let initial_pins = resolved_pins(tools, radial, pins.get(tools_bench.as_str()));
         let mut panels = ToolPanels {
-            tools: &tools,
-            enabled: &enabled,
+            tools,
+            keymap,
+            availability: &availability,
             toggled: &toggled,
             pins: initial_pins.clone(),
             reset: false,
@@ -967,7 +967,7 @@ pub fn draw_toolbars(
         }
         return;
     }
-    let mut groups = groups(&tools, active_workbench.0.as_str());
+    let mut groups = groups(tools, active_workbench.0.as_str());
     if workbench_tabs {
         groups.retain(|group| !matches!(group.content, GroupContent::Workbench));
     }
@@ -1019,8 +1019,9 @@ pub fn draw_toolbars(
                                 draw_tool(
                                     ui,
                                     &tools[i],
-                                    &tools,
-                                    (enabled[i], toggled[i]),
+                                    tools,
+                                    (&availability, toggled[i]),
+                                    keymap.get(&tools[i].id).and_then(|b| b.keys.first()),
                                     None,
                                     active_tool,
                                 );
@@ -1363,6 +1364,7 @@ mod tests {
         );
         let mut registry = DocumentService::default();
         workbenches::register_all_workbenches(&mut registry).unwrap();
+        let keymap = super::super::keymap::Keymap::build(&registry, &Default::default(), &[]);
         let ctx = egui::Context::default();
         ui_kit::theme::apply_theme(&ctx);
         for bench in registry.workbench_descriptors() {
@@ -1372,7 +1374,8 @@ mod tests {
                 let mut active_tool = ActiveTool::default();
                 let mut panels = ToolPanels {
                     tools,
-                    enabled: &flags,
+                    keymap: &keymap,
+                    availability: &|_| ToolState::ready(0),
                     toggled: &flags,
                     pins: resolved_pins(tools, &bench.radial, custom.as_ref()),
                     reset: false,

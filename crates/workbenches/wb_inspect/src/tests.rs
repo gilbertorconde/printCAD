@@ -133,7 +133,7 @@ fn a_fit_of_the_marked_surface_becomes_an_element() {
     let mut ctx = core_document::testing::ctx(&mut document);
     ctx.kernel = Some(&UnitSphere);
     let tool = tool_id(FitKind::Sphere);
-    assert!(!bench.is_tool_enabled(&tool, &ctx));
+    assert!(bench.tool_state(&tool, &ctx).reason.is_some());
     bench.on_input(&WorkbenchInputEvent::ToolActivated, Some(&tool), &mut ctx);
     let outcome = core_document::HookOutcome::take(&mut ctx);
     assert!(outcome.recorded.is_empty(), "nothing marked, nothing made");
@@ -147,7 +147,7 @@ fn a_fit_of_the_marked_surface_becomes_an_element() {
     // tool arms instead.
     ctx.marking.as_mut().unwrap().revision += 1;
     bench.tab.armed = None;
-    assert!(!bench.is_tool_enabled(&tool, &ctx));
+    assert!(bench.tool_state(&tool, &ctx).reason.is_some());
     bench.on_input(&WorkbenchInputEvent::ToolActivated, Some(&tool), &mut ctx);
     assert!(
         core_document::HookOutcome::take(&mut ctx)
@@ -156,7 +156,7 @@ fn a_fit_of_the_marked_surface_becomes_an_element() {
     );
     assert!(bench.tab.armed.take().is_some());
     ctx.marking.as_mut().unwrap().revision -= 1;
-    assert!(bench.is_tool_enabled(&tool, &ctx));
+    assert!(bench.tool_state(&tool, &ctx).reason.is_none());
     bench.on_input(&WorkbenchInputEvent::ToolActivated, Some(&tool), &mut ctx);
     assert_eq!(
         core_document::HookOutcome::take(&mut ctx).recorded[0].id,
@@ -240,7 +240,12 @@ fn a_fit_of_the_marked_surface_becomes_an_element() {
         );
     }
     ctx.selected_features = ids.clone();
-    assert!(bench.is_tool_enabled(align_commands::DATUMS, &ctx));
+    assert!(
+        bench
+            .tool_state(align_commands::DATUMS, &ctx)
+            .reason
+            .is_none()
+    );
     bench.on_input(
         &WorkbenchInputEvent::ToolActivated,
         Some(align_commands::DATUMS),
@@ -262,9 +267,14 @@ fn a_fit_of_the_marked_surface_becomes_an_element() {
         if [primary, secondary, zero] == ids.as_slice())
     );
     ctx.selected_features.swap(0, 1);
-    assert!(bench.is_tool_enabled(align_commands::DATUMS, &ctx));
+    assert!(bench.tool_state(align_commands::DATUMS, &ctx).relevance > 0);
     ctx.selected_features[1] = ctx.selected_features[0];
-    assert!(!bench.is_tool_enabled(align_commands::DATUMS, &ctx));
+    assert!(
+        bench
+            .tool_state(align_commands::DATUMS, &ctx)
+            .reason
+            .is_some()
+    );
 
     // Points picked on the scan where it stands and where they are on
     // a reference bring it exactly where the reference has it.
@@ -595,7 +605,7 @@ fn clicks_in_progress_are_pinned_and_numbered_until_made() {
     ctx.shift_down = false;
     ctx.view_proj = Some(zoom(0.05));
     let tool = align_commands::POINTS;
-    assert!(bench.is_tool_enabled(tool, &ctx));
+    assert!(bench.tool_state(tool, &ctx).reason.is_none());
     bench.on_input(&WorkbenchInputEvent::ToolActivated, Some(tool), &mut ctx);
     for (i, p) in [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
         .into_iter()

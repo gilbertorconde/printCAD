@@ -2076,7 +2076,7 @@ mod scan_section {
             normal: [0.0, 0.0, 1.0],
         };
         ctx.active_object_plane = Some(plane);
-        assert!(wb.is_tool_enabled("sketch.create", &ctx));
+        assert!(wb.tool_state("sketch.create", &ctx).reason.is_none());
         wb.on_input(
             &WorkbenchInputEvent::ToolActivated,
             Some("sketch.create"),

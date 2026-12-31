@@ -172,7 +172,13 @@ fn configure(&self, context: &mut WorkbenchContext) {
   behaves. `.variants(..)` adds a dropdown.
 - `.planned(note)` shows a disabled button for a designed tool that is not
   built yet.
-- `is_tool_enabled` and `tool_toggled` are called every frame.
+- Implement `tool_state` on `BenchTools` for the current selection. Use
+  `core_document::workbench::ToolState::blocked("Select a flat face first.")`
+  to explain a missing input, or `ToolState::ready(rank)` when the tool can
+  start (zero for an ordinary tool, 1–100 for a suggestion, higher first).
+  A tool that can collect its own picks is ready. Keep the query cheap and
+  read-only: menus and search also ask inactive benches. `tool_toggled`
+  controls the pressed appearance separately.
 - Clicking an action tool calls `on_input` with
   `WorkbenchInputEvent::ToolActivated`. Return `InputResult::consumed()`
   when handled.
@@ -583,7 +589,7 @@ to the new one as `ctx.attach_request`.
 1. `descriptor` with `icon` and `feature_kinds`, and a test that the icons
    exist.
 2. `configure` with the tools and their default keys, and
-   `is_tool_enabled` where tools have preconditions.
+   `tool_state` where tools have preconditions.
 3. `feature_info`, plus `passive_geometry`, `pick_feature`,
    `delete_feature`, `property_hints`, `references` and `set_reference` as
    needed, and `parameters` for the numbers formulas may set.

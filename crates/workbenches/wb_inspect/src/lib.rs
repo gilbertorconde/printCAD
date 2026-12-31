@@ -289,8 +289,12 @@ impl core_document::BenchFeatures for InspectionWorkbench {
 }
 
 impl core_document::BenchTools for InspectionWorkbench {
-    fn is_tool_enabled(&self, tool_id: &str, ctx: &WorkbenchRuntimeContext) -> bool {
-        self.tool_enabled(tool_id, ctx)
+    fn tool_state(
+        &self,
+        tool_id: &str,
+        ctx: &WorkbenchRuntimeContext,
+    ) -> core_document::workbench::ToolState<'_> {
+        self.selection_state(tool_id, ctx)
     }
 
     fn tool_toggled(&self, tool_id: &str) -> bool {

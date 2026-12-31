@@ -3,6 +3,30 @@
 use super::ViewportOutput;
 use crate::runtime::{InputResult, WorkbenchInputEvent, WorkbenchRuntimeContext};
 
+/// A blocked tool explains the next step. A ready one can recommend itself
+/// for this selection (higher first, zero for no recommendation).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ToolState<'a> {
+    pub reason: Option<&'a str>,
+    pub relevance: u8,
+}
+
+impl<'a> ToolState<'a> {
+    pub const fn ready(relevance: u8) -> Self {
+        Self {
+            reason: None,
+            relevance,
+        }
+    }
+
+    pub const fn blocked(reason: &'a str) -> Self {
+        Self {
+            reason: Some(reason),
+            relevance: 0,
+        }
+    }
+}
+
 /// What a bench does while it is active: its tools' buttons, the input
 /// it takes, and what it shows over and in the viewport.
 pub trait BenchTools {
@@ -79,9 +103,9 @@ pub trait BenchTools {
         false
     }
 
-    /// Whether a tool's button is enabled given the current runtime
-    /// context; every tool is by default.
-    fn is_tool_enabled(&self, _tool_id: &str, _ctx: &WorkbenchRuntimeContext) -> bool {
-        true
+    /// Shared by toolbars, menus, shortcuts and search, including when
+    /// this workbench is not the one on screen.
+    fn tool_state(&self, _tool_id: &str, _ctx: &WorkbenchRuntimeContext) -> ToolState<'_> {
+        ToolState::ready(0)
     }
 }

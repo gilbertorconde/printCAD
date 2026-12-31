@@ -633,12 +633,16 @@ impl Harness {
 
     /// Whether the toolbar would light this tool up right now.
     fn tool_enabled(&mut self, id: &str) -> bool {
+        self.tool_state(id).reason.is_none()
+    }
+
+    fn tool_state(&mut self, id: &str) -> core_document::workbench::ToolState<'_> {
         let mut ctx =
             WorkbenchRuntimeContext::new(&mut self.doc, CAM_POS, [0.0, 0.0, 0.0], VIEWPORT);
         ctx.view_proj = Some(self.vp);
         ctx.active_document_object = self.active_object;
         ctx.selected_body_id = Some(uuid::Uuid::new_v4());
-        self.wb.is_tool_enabled(id, &ctx)
+        self.wb.tool_state(id, &ctx)
     }
 
     fn point_at(&self, x: f64, y: f64) -> bool {
@@ -3484,6 +3488,7 @@ fn selecting_two_lines_enables_the_constraint_tools_that_fit_them() {
         h.tool_enabled("sketch.constrain.parallel"),
         "nothing selected, the tool arms to take picks"
     );
+    assert_eq!(h.tool_state("sketch.constrain.parallel").relevance, 0);
 
     h.click(5.0, 3.5, "sketch.select");
     h.click(5.0, 23.5, "sketch.select");
@@ -3492,6 +3497,9 @@ fn selecting_two_lines_enables_the_constraint_tools_that_fit_them() {
         h.tool_enabled("sketch.constrain.parallel"),
         "two lines fit a parallel constraint"
     );
+    assert!(h.tool_state("sketch.constrain.parallel").relevance > 0);
+    assert!(h.tool_enabled("sketch.constrain.angle"));
+    assert!(!h.tool_enabled("sketch.constrain.angle:angle_x"));
     assert!(h.tool_enabled("sketch.constrain.equal"));
     assert!(
         !h.tool_enabled("sketch.constrain.radius"),

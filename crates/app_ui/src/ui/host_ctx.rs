@@ -21,6 +21,8 @@ pub fn panel_ctx<'a>(
     ctx.view_proj = params.view_proj;
     ctx.pixels_per_point = params.pixels_per_point;
     ctx.active_document_object = active_document_object;
+    ctx.marking = params.marking.clone();
+    ctx.active_object_plane = params.active_object_plane;
     ctx.selected_body_id = params.selected_body_id;
     ctx.selected_face = params.selected_face;
     ctx.selected_faces = params.selected_faces.clone();

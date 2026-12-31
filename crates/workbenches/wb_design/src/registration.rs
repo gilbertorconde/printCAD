@@ -2,6 +2,7 @@
 //! each is enabled.
 
 use crate::{DesignWorkbench, centre, commands, generators, hole_tables, primitive_icon};
+use core_document::workbench::ToolState;
 use core_document::{
     ToolDescriptor, ToolVariant, WorkbenchContext, WorkbenchRuntimeContext, base_tool_id,
 };
@@ -430,59 +431,145 @@ impl DesignWorkbench {
         );
     }
 
-    pub(crate) fn tool_enabled(&self, tool_id: &str, ctx: &WorkbenchRuntimeContext) -> bool {
+    pub(crate) fn selection_state(
+        &self,
+        tool_id: &str,
+        ctx: &WorkbenchRuntimeContext,
+    ) -> ToolState<'static> {
+        use kernel_api::FaceSurface;
+
+        let tool = base_tool_id(tool_id);
         let body = Self::target_body(ctx);
-        let has_body = body.is_some();
-        let has_sketch = Self::selected_sketch(ctx).is_some();
-        let has_solid = body.map(|b| Self::body_has_solid(ctx, b)).unwrap_or(false);
-        let face_picked = body.is_some_and(|b| Self::selected_profile_face(ctx, b).is_some());
-        match base_tool_id(tool_id) {
-            "design.new_body" => true,
+        let solid = || body.is_some_and(|b| Self::body_has_solid(ctx, b));
+        let sketch = || Self::selected_sketch(ctx).is_some();
+        let flat = || body.is_some_and(|b| Self::selected_profile_face(ctx, b).is_some());
+        let whole = ctx.selected_body_id.is_some()
+            && ctx.active_document_object.is_none()
+            && ctx.selected_face.is_none()
+            && ctx.selected_edges.is_empty();
+        let need_body = ToolState::blocked("Select an editable body or create a new body.");
+        let need_solid = ToolState::blocked(if body.is_some() {
+            "This body has no solid. Pad a sketch or add a primitive first."
+        } else {
+            "Select an editable body with a solid."
+        });
+        match tool {
+            "design.new_body" => ToolState::ready(0),
             "design.scan_deviation"
             | "design.read_hole"
             | "design.read_thread"
             | "design.snap_to_scan"
-            | "design.scan_symmetry" => ctx
-                .document
-                .bodies()
-                .iter()
-                .any(|b| ctx.document.body_scan(b.id).is_some()),
-            "design.edit_sketch" => has_sketch,
-            "design.map_sketch" => has_sketch && ctx.selected_face.is_some(),
+            | "design.scan_symmetry" => {
+                if ctx
+                    .document
+                    .bodies()
+                    .iter()
+                    .any(|b| ctx.document.body_scan(b.id).is_some())
+                {
+                    ToolState::ready(0)
+                } else {
+                    ToolState::blocked("Import a scan first.")
+                }
+            }
+            "design.edit_sketch" | "design.two_rail" if !sketch() => {
+                ToolState::blocked("Select a sketch in the tree.")
+            }
+            "design.edit_sketch" => ToolState::ready(85),
+            "design.two_rail" => ToolState::ready(0),
+            "design.map_sketch" => match (sketch(), ctx.selected_face.is_some()) {
+                (true, true) => ToolState::ready(90),
+                (true, false) => ToolState::blocked("Sketch selected. Pick its support face."),
+                (false, true) => ToolState::blocked("Face picked. Select the sketch to map."),
+                _ => ToolState::blocked("Select a sketch and pick its support face."),
+            },
+            "design.pad"
+            | "design.pocket"
+            | "design.revolve"
+            | "design.loft"
+            | "design.pipe"
+            | "design.helix"
+            | "design.groove"
+            | "design.subtractive_loft"
+            | "design.subtractive_pipe"
+            | "design.subtractive_helix" => {
+                let cut = matches!(tool, "design.pocket" | "design.groove")
+                    || tool.starts_with("design.subtractive_");
+                let selected = sketch();
+                if (cut || !selected) && !solid() {
+                    return if cut {
+                        need_solid
+                    } else if body.is_some() {
+                        ToolState::blocked("Select a sketch in this body.")
+                    } else {
+                        need_body
+                    };
+                }
+                if !selected {
+                    if matches!(tool, "design.pad" | "design.pocket") {
+                        if !body.is_some_and(|b| Self::profile_without_sketch(ctx, b)) {
+                            return ToolState::blocked(
+                                "Solid ready. Select a closed sketch, a flat face or a borrowed face.",
+                            );
+                        }
+                    } else if !flat() {
+                        return ToolState::blocked(
+                            "Solid selected. Select a sketch or pick a flat face.",
+                        );
+                    }
+                }
+                ToolState::ready(match tool {
+                    "design.pad" => 95,
+                    "design.pocket" => 90,
+                    "design.revolve" if selected => 70,
+                    _ => 0,
+                })
+            }
+            _ if body.is_none() => need_body,
+            "design.new_sketch" if flat() => ToolState::ready(100),
+            "design.new_sketch" if whole => ToolState::ready(80),
             "design.new_sketch"
             | "design.primitive"
             | "design.datum_plane"
             | "design.datum_line"
             | "design.datum_point"
             | "design.coordinate_system"
-            | "design.generator" => has_body,
-            "design.clone" => has_body && !has_solid,
-            "design.borrow" => has_body && ctx.document.bodies().len() > 1,
-            "design.scaled" => has_solid,
-            // A pad or a pocket also takes a flat face of the solid, or a
-            // borrow lending one, as its profile.
-            "design.pad" => {
-                has_sketch
-                    || (has_solid && body.is_some_and(|b| Self::profile_without_sketch(ctx, b)))
+            | "design.generator" => ToolState::ready(0),
+            "design.clone" if solid() => ToolState::blocked(
+                "This body already has a solid. Select or create an empty body for the clone.",
+            ),
+            "design.clone" => ToolState::ready(0),
+            "design.borrow" if ctx.document.bodies().len() < 2 => {
+                ToolState::blocked("Add another body to borrow geometry from.")
             }
-            "design.pocket" => {
-                has_solid
-                    && (has_sketch || body.is_some_and(|b| Self::profile_without_sketch(ctx, b)))
+            "design.borrow" => ToolState::ready(0),
+            _ if !solid() => need_solid,
+            "design.hole" | "design.project" | "design.rib" if !sketch() => {
+                ToolState::blocked(match tool {
+                    "design.hole" => "Solid selected. Select a sketch of hole centres.",
+                    "design.rib" => "Solid selected. Select a sketch with an open profile.",
+                    _ => "Solid selected. Select the sketch to project.",
+                })
             }
-            // A sweep also starts from flat faces of the solid picked in
-            // the view: its profile, or a loft's sections.
-            "design.two_rail" => has_sketch,
-            "design.revolve" | "design.loft" | "design.pipe" | "design.helix" => {
-                has_sketch || (has_solid && face_picked)
+            "design.thread"
+                if matches!(
+                    ctx.selected_face.and_then(|face| face.surface),
+                    Some(FaceSurface::Cylinder { .. } | FaceSurface::Cone { .. })
+                ) =>
+            {
+                ToolState::ready(100)
             }
-            "design.groove"
-            | "design.subtractive_loft"
-            | "design.subtractive_pipe"
-            | "design.subtractive_helix" => has_solid && (has_sketch || face_picked),
-            "design.hole" | "design.project" => has_sketch && has_solid,
-            "design.rib" => has_sketch && has_solid,
-            "design.subtractive_primitive" | "design.text" | "design.thread" => has_solid,
-            "design.fillet"
+            "design.fillet" if !ctx.selected_edges.is_empty() => ToolState::ready(100),
+            "design.chamfer" if !ctx.selected_edges.is_empty() => ToolState::ready(95),
+            "design.mirror" if whole => ToolState::ready(75),
+            "design.scale_body" if whole => ToolState::ready(65),
+            "design.hole"
+            | "design.project"
+            | "design.rib"
+            | "design.scaled"
+            | "design.subtractive_primitive"
+            | "design.text"
+            | "design.thread"
+            | "design.fillet"
             | "design.chamfer"
             | "design.draft"
             | "design.thickness"
@@ -502,8 +589,8 @@ impl DesignWorkbench {
             | "design.fill_pattern"
             | "design.multi_transform"
             | "design.boolean"
-            | "design.centre_line" => has_solid,
-            _ => false,
+            | "design.centre_line" => ToolState::ready(0),
+            _ => ToolState::blocked("Choose a Design tool."),
         }
     }
 }

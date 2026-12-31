@@ -292,7 +292,8 @@ impl UiLayer {
     /// The menu bar and the tab strip, and what their entries open here.
     /// Whether the palette was asked for.
     fn draw_menu_and_tabs(&mut self, ui: &mut Ui, f: &mut FrameIn<'_>, out: &mut FrameOut) -> bool {
-        let inputs = &f.inputs;
+        let inputs = &mut f.inputs;
+        let ctx = host_ctx::panel_ctx(inputs.document, &inputs.host, inputs.active_document_object);
         let settings = inputs.settings;
         let tabs = &inputs.tabs;
         let menu = menu_bar::draw_menu_bar(
@@ -300,6 +301,7 @@ impl UiLayer {
             menu_bar::MenuBarInputs {
                 keymap: &f.keymap,
                 registry: inputs.registry,
+                ctx: &ctx,
                 document_name: &f.document_name,
                 document_dirty: f.document_dirty,
                 breadcrumb: f.breadcrumb.as_deref(),
@@ -446,13 +448,12 @@ impl UiLayer {
     ) {
         let inputs = &mut f.inputs;
         let settings = inputs.settings;
+        let ctx = host_ctx::panel_ctx(inputs.document, &inputs.host, inputs.active_document_object);
         toolbar::draw_toolbars(
             ui,
             toolbar::ToolbarInputs {
                 registry: inputs.registry,
-                document: inputs.document,
-                host: inputs.host.clone(),
-                active_document_object: inputs.active_document_object,
+                ctx: &ctx,
                 keymap: &f.keymap,
                 layout: &settings.toolbars.rows,
                 workbench_tabs: settings.workbench_tabs,
@@ -468,35 +469,19 @@ impl UiLayer {
         if open_palette {
             self.palette.open();
         }
-        // Enablement for the active bench's tools, against the real
-        // camera and viewport.
-        let ids: Vec<String> = inputs
-            .registry
-            .tools_for(&out.active_workbench.0)
-            .map(|t| t.iter().map(|d| d.id.clone()).collect())
-            .unwrap_or_default();
-        let enabled: Vec<(String, bool)> =
-            match inputs.registry.workbench_mut(&out.active_workbench.0) {
-                Ok(wb) => {
-                    let ctx = host_ctx::panel_ctx(
-                        inputs.document,
-                        &inputs.host,
-                        inputs.active_document_object,
-                    );
-                    ids.into_iter()
-                        .map(|id| {
-                            let on = wb.is_tool_enabled(&id, &ctx);
-                            (id, on)
-                        })
-                        .collect()
-                }
-                Err(_) => Vec::new(),
-            };
-        let enabled_active = |id: &str| enabled.iter().any(|(i, on)| i == id && *on);
         // A tool's key acts as a click on its button, when the button
         // would take one.
         for id in out.key_tools.drain(..) {
-            if enabled_active(&id) {
+            let bench = &out.active_workbench.0;
+            if inputs
+                .registry
+                .tools_for(bench)
+                .is_ok_and(|tools| tools.iter().any(|t| t.id == id && t.planned.is_none()))
+                && inputs
+                    .registry
+                    .workbench(bench)
+                    .is_ok_and(|wb| wb.tool_state(&id, &ctx).reason.is_none())
+            {
                 out.palette_activate = Some((out.active_workbench.clone(), id));
             }
         }
@@ -510,12 +495,11 @@ impl UiLayer {
         let palette = command_palette::draw_command_palette(
             ui.ctx(),
             &mut self.palette,
-            inputs.document,
+            &ctx,
             &specs,
             inputs.registry,
             &f.keymap,
             &out.active_workbench,
-            &enabled_active,
             &mut out.commands,
         );
         if palette.toggle_console {

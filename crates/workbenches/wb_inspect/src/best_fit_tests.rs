@@ -138,7 +138,7 @@ fn a_best_fit_lands_only_on_the_inputs_and_tab_it_was_asked_for() {
         let mut bench = InspectionWorkbench::default();
         let slot = bench.tab.fitting.begin(&document, scan, reference, true);
         let mut ctx = core_document::testing::ctx(&mut document);
-        assert!(bench.tool_toggled(BEST_FIT) && bench.is_tool_enabled(BEST_FIT, &ctx));
+        assert!(bench.tool_toggled(BEST_FIT) && bench.tool_state(BEST_FIT, &ctx).reason.is_none());
         assert!(bench.on_input(&stop.0, stop.1, &mut ctx).consumed);
         assert!(!bench.busy(), "stopped, and no new fit started");
         slot.send(answer(2.0));

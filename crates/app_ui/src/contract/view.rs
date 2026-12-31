@@ -223,6 +223,8 @@ pub struct HostCtxParams {
     pub selected_faces: Vec<core_document::FaceRef>,
     pub selected_edges: Vec<core_document::EdgeRef>,
     pub selected_parts: Vec<core_document::FeaturePart>,
+    pub marking: Option<core_document::MarkedSurface>,
+    pub active_object_plane: Option<kernel_api::ProfilePlane>,
     /// Every feature of the tree's selection when there are several, the
     /// selected row first.
     pub selected_features: Vec<FeatureId>,
@@ -245,6 +247,8 @@ impl Default for HostCtxParams {
             selected_faces: Vec::new(),
             selected_edges: Vec::new(),
             selected_parts: Vec::new(),
+            marking: None,
+            active_object_plane: None,
             selected_features: Vec::new(),
             bought_kinds: Vec::new(),
             undo_entry: None,

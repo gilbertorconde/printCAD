@@ -1,6 +1,8 @@
 //! The bench's tools: their registration and when each is enabled.
 
+use crate::joint::Anchor;
 use crate::{AssemblyWorkbench, Gearing, JointKind, JointTool, commands, handles, joints};
+use core_document::workbench::ToolState;
 use core_document::{ToolDescriptor, WorkbenchContext, WorkbenchRuntimeContext};
 
 impl AssemblyWorkbench {
@@ -62,33 +64,82 @@ impl AssemblyWorkbench {
             .register_tool(check("asm.mass", "Mass and centre of mass", "measure").shortcut("W"));
     }
 
-    pub(crate) fn tool_enabled(&self, tool_id: &str, ctx: &WorkbenchRuntimeContext) -> bool {
+    pub(crate) fn selection_state(
+        &self,
+        tool_id: &str,
+        ctx: &WorkbenchRuntimeContext,
+    ) -> ToolState<'static> {
+        let count = ctx.document.bodies().len();
+        let pair = ToolState::blocked(if count == 0 {
+            "Create or import two bodies."
+        } else {
+            "One body present. Insert a linked copy or add another body."
+        });
+        if let Some(joint) = JointTool::of_command(tool_id) {
+            if count < 2 {
+                return pair;
+            }
+            let face = ctx.selected_face.as_ref();
+            return ToolState::ready(match joint {
+                JointTool::Mate if face.and_then(Anchor::plane_of).is_some() => 100,
+                JointTool::Align | JointTool::Hinge if face.and_then(Anchor::axis_of).is_some() => {
+                    95
+                }
+                JointTool::Align | JointTool::Hinge if face.is_none() => {
+                    match ctx.selected_edges.last() {
+                        Some(edge) if edge.circle.is_some() => 100,
+                        Some(_) => 80,
+                        None => 0,
+                    }
+                }
+                _ => 0,
+            });
+        }
         match tool_id {
-            id if JointTool::of_command(id).is_some() => ctx.document.bodies().len() >= 2,
-            "asm.interference" | "asm.explode" => ctx.document.bodies().len() >= 2,
-            "asm.parts" | "asm.mass" => !ctx.document.bodies().is_empty(),
-            "asm.group" => ctx.document.bodies().len() >= 2,
-            "asm.save_state" => !ctx.document.bodies().is_empty(),
-            "asm.motion" => joints(ctx.document).iter().any(|j| {
-                matches!(
-                    j.feature.kind,
-                    JointKind::Hinge { .. } | JointKind::Slider { .. }
-                )
-            }),
-            "asm.copy" => Self::body_to_move(ctx).is_some(),
-            "asm.replace" => Self::body_to_move(ctx).is_some() && ctx.document.bodies().len() >= 2,
-            "asm.collisions" => true,
-            "asm.move" | "asm.ground" => Self::body_to_move(ctx).is_some(),
-            "asm.solve" => !joints(ctx.document).is_empty(),
+            "asm.interference" | "asm.explode" | "asm.group" | "asm.replace" if count < 2 => pair,
+            "asm.parts" | "asm.mass" | "asm.save_state" if count == 0 => {
+                ToolState::blocked("Create or import a body first.")
+            }
+            "asm.copy" | "asm.replace" | "asm.move" | "asm.ground" => {
+                if Self::body_to_move(ctx).is_none() {
+                    return ToolState::blocked("Select a body or one of its features.");
+                }
+                ToolState::ready(match tool_id {
+                    "asm.move" => 85,
+                    "asm.copy" => 70,
+                    _ => 0,
+                })
+            }
+            "asm.motion"
+                if !joints(ctx.document).iter().any(|j| {
+                    matches!(
+                        j.feature.kind,
+                        JointKind::Hinge { .. } | JointKind::Slider { .. }
+                    )
+                }) =>
+            {
+                ToolState::blocked("Add a hinge or slider to drive.")
+            }
+            "asm.solve" if joints(ctx.document).is_empty() => {
+                ToolState::blocked("Create a joint first.")
+            }
             "asm.couple" => {
                 let all = joints(ctx.document);
-                all.iter().any(|a| {
+                if all.iter().any(|a| {
                     all.iter().any(|b| {
                         a.id != b.id && Gearing::suiting(&a.feature.kind, &b.feature.kind).is_some()
                     })
-                })
+                }) {
+                    ToolState::ready(0)
+                } else {
+                    ToolState::blocked("Create two hinges, or a hinge and a slider.")
+                }
             }
-            _ => false,
+            "asm.interference" | "asm.explode" | "asm.group" | "asm.parts" | "asm.mass"
+            | "asm.save_state" | "asm.motion" | "asm.solve" | "asm.collisions" => {
+                ToolState::ready(0)
+            }
+            _ => ToolState::blocked("Choose an Assembly tool."),
         }
     }
 }
