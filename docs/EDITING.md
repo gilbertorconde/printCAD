@@ -172,6 +172,13 @@ The command behind it is `project.import` ([Scripting](SCRIPTING.md)).
   the view toolbar's pick filter (Faces only, Edges only) asks for them.
   Ctrl adds to what is selected.
 
+With a selection, look to the right of the document tabs for up to four
+suggested tools. **More** lists the rest. Narrow windows use one **Actions**
+button. Nothing opens when you select geometry. In **Preferences → Input →
+Selection actions**, hide individual suggestions or turn the strip off.
+
+![The compact Actions menu beside the document tabs after selecting a flat face](images/selection-actions.png)
+
 Hover a dimmed tool in the toolbar or a menu to see what it needs and
 how to supply the missing input. In **Ctrl+K**, highlight the tool to read
 the same hint without leaving the keyboard. Enter does not run a blocked

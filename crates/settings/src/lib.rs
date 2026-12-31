@@ -100,6 +100,11 @@ pub struct UserSettings {
     /// its own.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub radial: BTreeMap<String, Vec<String>>,
+    /// Reserve space beside the tabs for tools relevant to the selection.
+    #[serde(default = "default_true")]
+    pub show_selection_actions: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_actions: Vec<String>,
     /// How often each tool was started, by its id: a workbench that
     /// names no radial slices offers its most used.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -556,6 +561,8 @@ impl Default for UserSettings {
             tool_panel_pins: BTreeMap::new(),
             recent_commands: Vec::new(),
             radial: BTreeMap::new(),
+            show_selection_actions: true,
+            hidden_actions: Vec::new(),
             tool_uses: BTreeMap::new(),
             autosave_minutes: default_autosave_minutes(),
             updates: UpdateSettings::default(),

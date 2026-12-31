@@ -297,6 +297,44 @@ pub(super) fn input_page(
             let registry = &*inputs.registry;
             pref_block(ui, &words, filter, |ui| radial_page(ui, state, registry));
         }
+        3 => {
+            let words = ["Selection actions", "suggestions", "tabs"];
+            pref_block(ui, &words, filter, |ui| {
+                ui.checkbox(
+                    &mut draft.show_selection_actions,
+                    "Show actions beside the document tabs",
+                );
+                ui.label("Choose which tools can be suggested for a selection.");
+                if ui.button("Allow all tools").clicked() {
+                    draft.hidden_actions.clear();
+                }
+                for bench in inputs.registry.ids() {
+                    let Some(descriptor) = inputs.registry.descriptor(bench) else {
+                        continue;
+                    };
+                    let Ok(tools) = inputs.registry.tools_for(bench) else {
+                        continue;
+                    };
+                    if tools.is_empty() {
+                        continue;
+                    }
+                    ui.push_id(bench.as_str(), |ui| {
+                        ui.collapsing(&descriptor.label, |ui| {
+                            for tool in tools.iter().filter(|t| t.planned.is_none()) {
+                                let mut allow = !draft.hidden_actions.contains(&tool.id);
+                                if ui.checkbox(&mut allow, &tool.label).changed() {
+                                    if allow {
+                                        draft.hidden_actions.retain(|id| id != &tool.id);
+                                    } else {
+                                        draft.hidden_actions.push(tool.id.clone());
+                                    }
+                                }
+                            }
+                        })
+                    });
+                }
+            });
+        }
         _ => {}
     }
 }

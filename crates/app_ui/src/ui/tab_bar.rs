@@ -13,7 +13,13 @@ use crate::contract::TabInfo;
 const TAB_MIN: f32 = 96.0;
 const TAB_MAX: f32 = 220.0;
 
-pub fn draw_tab_bar(ui: &mut Ui, tabs: &[TabInfo], commands: &mut Vec<UiCommand>) {
+pub fn draw_tab_bar(
+    ui: &mut Ui,
+    tabs: &[TabInfo],
+    commands: &mut Vec<UiCommand>,
+    actions: Option<&super::actions::Actions<'_>>,
+    active: &mut super::ActiveTool,
+) {
     egui::Panel::top("tab_bar")
         .exact_size(TAB_BAR)
         .frame(
@@ -26,40 +32,62 @@ pub fn draw_tab_bar(ui: &mut Ui, tabs: &[TabInfo], commands: &mut Vec<UiCommand>
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 let available = ui.available_width() - 32.0;
-                let width = (available / tabs.len().max(1) as f32).clamp(TAB_MIN, TAB_MAX);
-                let mut reorder = TabReorder::default();
-                for tab in tabs {
-                    let mut shown = Tab::new(&tab.name, tab.active)
-                        .width(width)
-                        .dirty(tab.dirty)
-                        .marked(tab.read_only.then_some(("lock", WARNING)))
-                        .closable("Close tab  (Ctrl+W)")
-                        .draggable()
-                        .show(ui);
-                    reorder.push(&shown);
-                    if tab.read_only {
-                        shown.response = shown.response.on_hover_text(file_session::READ_ONLY_TIP);
+                let n = tabs.len().max(1) as f32;
+                let reserved = if actions.is_some() {
+                    super::actions::Actions::width(available, available - n * (TAB_MIN + 2.0))
+                } else {
+                    0.0
+                };
+                let width = ((available - reserved) / n - 2.0).clamp(TAB_MIN, TAB_MAX);
+                let tab_space = (available - reserved).max(0.0);
+                let mut draw_tabs = |ui: &mut Ui| {
+                    let mut reorder = TabReorder::default();
+                    for tab in tabs {
+                        let mut shown = Tab::new(&tab.name, tab.active)
+                            .width(width)
+                            .dirty(tab.dirty)
+                            .marked(tab.read_only.then_some(("lock", WARNING)))
+                            .closable("Close tab  (Ctrl+W)")
+                            .draggable()
+                            .show(ui);
+                        reorder.push(&shown);
+                        if tab.read_only {
+                            shown.response =
+                                shown.response.on_hover_text(file_session::READ_ONLY_TIP);
+                        }
+                        shown
+                            .response
+                            .context_menu(|ui| tab_menu(ui, tab, tabs.len() > 1, commands));
+                        if shown.closed {
+                            commands.push(UiCommand::CloseTab(tab.tab));
+                        } else if shown.selected {
+                            commands.push(UiCommand::SelectTab(tab.tab));
+                        }
                     }
-                    shown
-                        .response
-                        .context_menu(|ui| tab_menu(ui, tab, tabs.len() > 1, commands));
-                    if shown.closed {
-                        commands.push(UiCommand::CloseTab(tab.tab));
-                    } else if shown.selected {
-                        commands.push(UiCommand::SelectTab(tab.tab));
+                    if let Some((from, to)) = reorder.finish(ui) {
+                        commands.push(UiCommand::MoveTab {
+                            tab: tabs[from].tab,
+                            to,
+                        });
                     }
-                }
-                if let Some((from, to)) = reorder.finish(ui) {
-                    commands.push(UiCommand::MoveTab {
-                        tab: tabs[from].tab,
-                        to,
-                    });
+                };
+                if n * (TAB_MIN + 2.0) > tab_space {
+                    egui::ScrollArea::horizontal()
+                        .max_width(tab_space)
+                        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                        .show(ui, |ui| ui.horizontal_centered(draw_tabs));
+                } else {
+                    draw_tabs(ui);
                 }
                 if tab_plus(ui, TAB_BAR - 8.0)
                     .on_hover_text("New tab  (Ctrl+T)")
                     .clicked()
                 {
                     commands.push(UiCommand::NewTab);
+                }
+                if let Some(actions) = actions {
+                    ui.add_space((ui.available_width() - reserved).max(0.0));
+                    actions.show(ui, active, reserved);
                 }
             });
         });

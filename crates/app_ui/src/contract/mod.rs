@@ -7,11 +7,13 @@
 //! applies the commands, seeing nothing of the UI but `UiLayer`. Nothing
 //! here names the UI (`scripts/check-ui-boundary.mjs`).
 
+mod actions;
 mod commands;
 mod inputs;
 mod measure;
 mod view;
 
+pub use actions::context_tools;
 pub use commands::{
     BodyEdit, ConfigEdit, EditCommand, FileCommand, PrintOn, SavedSectionAction, SettingsEdit,
     StartKind, UiCommand,

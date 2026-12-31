@@ -124,7 +124,7 @@ impl PrefGroup {
         match self {
             PrefGroup::General => &["Interface", "About"],
             PrefGroup::Display => &["Camera", "Lighting", "Rendering"],
-            PrefGroup::Input => &["Mouse", "6-DoF mouse", "Radial menu"],
+            PrefGroup::Input => &["Mouse", "6-DoF mouse", "Radial menu", "Selection actions"],
             PrefGroup::Keyboard => &["Shortcuts"],
             PrefGroup::Workbench(_) => &["General"],
             PrefGroup::Packages => &["Installed", "Browse", "Stores"],
