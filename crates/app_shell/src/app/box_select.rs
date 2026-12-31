@@ -430,7 +430,7 @@ impl PrintCadApp {
         }
     }
 
-    fn box_bodies(&mut self, caught: impl Iterator<Item = Uuid>, ctrl: bool) {
+    pub(super) fn box_bodies(&mut self, caught: impl Iterator<Item = Uuid>, ctrl: bool) {
         let mut bodies = if ctrl {
             self.selected_bodies()
         } else {

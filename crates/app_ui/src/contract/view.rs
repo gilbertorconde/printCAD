@@ -98,8 +98,9 @@ pub struct ViewportMenu {
     pub point: Option<[f32; 3]>,
     /// The last tool started, by name, which the menu offers to repeat.
     pub repeat: Option<String>,
-    /// Every face under the cursor, front to back, for Select other.
-    pub others: Vec<OtherPick>,
+    /// Select other rows, nearest first. Geometry stays in the host.
+    pub others: std::sync::Arc<[String]>,
+    pub preview: Option<usize>,
 }
 
 /// A menu a bench opened at the pointer: its entries, the tag its pick
@@ -110,15 +111,6 @@ pub struct BenchMenu {
     pub tag: String,
     pub items: Vec<core_document::MenuItem>,
     pub at: [f32; 2],
-}
-
-/// A face under the cursor, which Select other offers: its body, the
-/// triangle the cursor's ray crossed on it, and how the menu names it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct OtherPick {
-    pub body: core_document::BodyId,
-    pub triangle: u32,
-    pub label: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]

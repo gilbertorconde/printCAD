@@ -166,11 +166,23 @@ The command behind it is `project.import` ([Scripting](SCRIPTING.md)).
   double click on its row does. On an imported body or a mesh a double click
   selects the whole body (one part of an assembly). The face or edge under
   the cursor is highlighted as you hover.
+- To pick through a part, point at it in the view and press **Tab** to
+  preview the next target in depth order. **Shift+Tab** goes back. Click
+  or press **Enter** to select the preview, holding **Ctrl** to add to the
+  selection or toggle a face or edge. **Escape** or moving away cancels.
+  A focused field keeps Tab, as do drawing tools and Measure.
+- Or right-click a part and open **Select other**. Point at a row to see
+  the target before clicking it. In either preview, parts in front fade
+  temporarily; their appearance in the document stays unchanged. Both use
+  the view toolbar's pick filter and skip hidden, clipped and unselectable
+  geometry.
 - A left drag that starts on empty space draws a selection box. Dragged
   rightwards it takes only what lies wholly inside; dragged leftwards it
   takes whatever it touches. It takes whole bodies, or faces or edges when
   the view toolbar's pick filter (Faces only, Edges only) asks for them.
   Ctrl adds to what is selected.
+
+![Select other previews a face behind the foreground plate before committing the pick](images/pick-through.png)
 
 With a selection, look to the right of the document tabs for up to four
 suggested tools. **More** lists the rest. Narrow windows use one **Actions**

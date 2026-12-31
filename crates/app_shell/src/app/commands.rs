@@ -214,7 +214,8 @@ impl PrintCadApp {
                 self.session.viewport_menu = None;
                 self.session.bench_menu = None;
             }
-            UiCommand::SelectOther { body, triangle } => self.select_other(body, triangle),
+            UiCommand::PreviewOther(index) => self.preview_other(index),
+            UiCommand::SelectOther { index, ctrl } => self.select_other(index, ctrl),
             UiCommand::CameraSnap(view) => intents.camera_snap = Some(view),
             UiCommand::CameraSnapFit(view) => intents.camera_fit = Some(Some(view)),
             UiCommand::CameraHome => intents.camera_fit = Some(None),

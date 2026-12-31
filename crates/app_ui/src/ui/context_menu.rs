@@ -92,6 +92,7 @@ pub fn draw(
         .unwrap_or_else(|| "Body".to_string());
     let imported = document.imported_object_for_body(menu.body);
 
+    let mut preview = None;
     let response = Area::new(egui::Id::new("viewport_menu"))
         .order(Order::Foreground)
         .fixed_pos(egui::pos2(menu.at[0], menu.at[1]))
@@ -128,15 +129,17 @@ pub fn draw(
                             if item(ui, "Select body") {
                                 commands.push(UiCommand::SelectBody(menu.body));
                             }
-                            // What lies behind the face clicked: a face of this
-                            // body or another, picked as a click on it would.
-                            if menu.others.len() > 1 {
+                            if !menu.others.is_empty() {
                                 ui.menu_button("Select other", |ui| {
-                                    for other in &menu.others {
-                                        if ui.button(&other.label).clicked() {
+                                    for (index, label) in menu.others.iter().enumerate() {
+                                        let row = ui.button(label);
+                                        if row.hovered() || row.has_focus() {
+                                            preview = Some(index);
+                                        }
+                                        if row.clicked() {
                                             commands.push(UiCommand::SelectOther {
-                                                body: other.body,
-                                                triangle: other.triangle,
+                                                index,
+                                                ctrl: ui.input(|i| i.modifiers.ctrl),
                                             });
                                             commands.push(UiCommand::CloseViewportMenu);
                                         }
@@ -246,6 +249,10 @@ pub fn draw(
                     });
             });
         });
+
+    if preview != menu.preview {
+        commands.push(UiCommand::PreviewOther(preview));
+    }
 
     // A press anywhere but on the menu dismisses it; the press itself still
     // reaches whatever it landed on.

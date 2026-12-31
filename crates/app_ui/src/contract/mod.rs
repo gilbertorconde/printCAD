@@ -24,7 +24,7 @@ pub use measure::{
 };
 pub use view::{
     BenchMenu, Example, HostCtxParams, InertiaReference, MarkArm, MarkEdit, MarkTool, MenuLocal,
-    NoteCardView, OpenTask, OtherPick, PickFilter, PropertyTab, RadialView, ServerBadge, TabInfo,
+    NoteCardView, OpenTask, PickFilter, PropertyTab, RadialView, ServerBadge, TabInfo,
     TreeFeatureCommand, TreeItemId, UiHooks, ViewportMenu,
 };
 

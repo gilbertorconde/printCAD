@@ -1,5 +1,8 @@
 //! Window-event handling and workbench input dispatch.
 
+mod through;
+pub(crate) use through::PickStack;
+
 use core_document::mesh_query::ray_triangle;
 use core_document::{MouseButton as WbMouseButton, WorkbenchId, WorkbenchInputEvent};
 use glam::{Vec2, Vec3};
@@ -256,6 +259,10 @@ impl PrintCadApp {
             || self.input.cursor_in_side.is_some())
             && !floating_ui_owns_pointer;
 
+        if self.through_pointer(&event, floating_ui_owns_pointer) {
+            return;
+        }
+
         // A held key's release and Escape belong to the ring before they
         // can reach fields or the bench. Mouse releases still go to egui
         // so its button state stays in sync.
@@ -361,8 +368,17 @@ impl PrintCadApp {
                 return;
             }
         }
+        if self.through_key(&event) {
+            return;
+        }
         if self.session.tools.measure.is_some()
             && (self.input.cursor_in_viewport.is_some() || self.input.cursor_in_side.is_some())
+            && !floating_ui_owns_pointer
+            && !self.input.modifiers.intersects(
+                winit::keyboard::ModifiersState::CONTROL
+                    | winit::keyboard::ModifiersState::ALT
+                    | winit::keyboard::ModifiersState::SUPER,
+            )
             && let WindowEvent::KeyboardInput { event: ke, .. } = &event
             && ke.state == ElementState::Pressed
             && matches!(ke.logical_key, Key::Named(winit::keyboard::NamedKey::Tab))
@@ -470,6 +486,10 @@ impl PrintCadApp {
             if redraw && let Some(gfx) = self.gfx.as_ref() {
                 gfx.window.request_redraw();
             }
+            return;
+        }
+
+        if !floating_ui_owns_pointer && self.cycle_under_cursor(&event) {
             return;
         }
 
@@ -1102,11 +1122,7 @@ impl PrintCadApp {
             .map(|hover| hover.face);
         let repeat = self.last_tool_label();
         let point = self.session.hover.world_pos.filter(|_| body.is_some());
-        let others = if body.is_some() {
-            self.faces_under_cursor()
-        } else {
-            Vec::new()
-        };
+        let others = self.menu_candidates(body.is_some());
         self.session.viewport_menu = body.map(|body| crate::contract::ViewportMenu {
             body: core_document::BodyId(body),
             at: [(vp.0 + cx) / scale, (vp.1 + cy) / scale],
@@ -1114,6 +1130,7 @@ impl PrintCadApp {
             point,
             repeat,
             others,
+            preview: None,
         });
         true
     }
@@ -1130,135 +1147,6 @@ impl PrintCadApp {
             cursor,
         )?;
         Some((Vec3::from_array(origin), Vec3::from_array(direction)))
-    }
-
-    /// Every face the cursor's ray crosses, front to back, over every
-    /// visible body that takes picks, each face once: what Select other
-    /// lists. A face the clipping plane hides is left out.
-    pub(crate) fn faces_under_cursor(&self) -> Vec<crate::contract::OtherPick> {
-        let Some((origin, direction)) = self.cursor_ray() else {
-            return Vec::new();
-        };
-        let document = &self.session.document;
-        // Each face's nearest crossing: (distance, body, face, triangle).
-        let mut crossings: Vec<(f32, Uuid, u32, u32)> = Vec::new();
-        for (body, geometry) in document.derived().imported_geometries() {
-            if !document.imported_body_effective_visible(*body)
-                || !document.body_selectable(*body)
-                || document.is_mesh_body(*body)
-                || document
-                    .get_feature_meta(core_document::FeatureId(body.0))
-                    .is_some()
-            {
-                continue;
-            }
-            let clip = self.clip_of(*body);
-            let mesh = &*geometry.mesh;
-            if mesh.faces.len() != mesh.indices.len() / 3 {
-                continue;
-            }
-            if let Some((lo, hi)) = geometry.bounds()
-                && !ray_meets_box(origin, direction, lo, hi)
-            {
-                continue;
-            }
-            let corner = |i: u32| Vec3::from_array(mesh.positions[i as usize]);
-            for (index, tri) in mesh.indices.as_chunks::<3>().0.iter().enumerate() {
-                let Some(t) = ray_triangle(
-                    origin,
-                    direction,
-                    [corner(tri[0]), corner(tri[1]), corner(tri[2])],
-                ) else {
-                    continue;
-                };
-                if clip.is_some_and(|plane| {
-                    !view_camera::section::keeps(plane, origin + direction * t)
-                }) {
-                    continue;
-                }
-                let face = mesh.faces[index];
-                match crossings.iter_mut().find(|c| c.1 == body.0 && c.2 == face) {
-                    Some(c) if t < c.0 => *c = (t, body.0, face, index as u32),
-                    Some(_) => {}
-                    None => crossings.push((t, body.0, face, index as u32)),
-                }
-            }
-        }
-        crossings.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let nearest = crossings.first().map_or(0.0, |c| c.0);
-        crossings
-            .into_iter()
-            .take(OTHER_PICKS)
-            .map(|(distance, body, face, triangle)| {
-                let id = core_document::BodyId(body);
-                let name = document
-                    .body(id)
-                    .map_or_else(|| "Body".to_string(), |b| b.name.clone());
-                let kind = document
-                    .derived()
-                    .imported_geometry(id)
-                    .and_then(|g| g.mesh.face_surfaces.get(face as usize).copied())
-                    .map_or("face", surface_word);
-                crate::contract::OtherPick {
-                    body: id,
-                    triangle,
-                    // How far behind the nearest face it lies tells alike
-                    // faces apart.
-                    label: if distance - nearest < 1e-3 {
-                        format!("{name} · {kind}")
-                    } else {
-                        format!("{name} · {kind}, {:.1} mm behind", distance - nearest)
-                    },
-                }
-            })
-            .collect()
-    }
-
-    /// Select the face of `body` its mesh's `triangle` lies on, as a plain
-    /// click on it would: Select other's choice.
-    pub(crate) fn select_other(&mut self, body: core_document::BodyId, triangle: u32) {
-        let Some(geometry) = self.session.document.derived().imported_geometry(body) else {
-            return;
-        };
-        let mesh = std::sync::Arc::clone(&geometry.mesh);
-        let revision = geometry.revision;
-        let Some(tri) = mesh.indices.as_chunks::<3>().0.get(triangle as usize) else {
-            return;
-        };
-        let centre = tri
-            .iter()
-            .map(|i| Vec3::from_array(mesh.positions[*i as usize]))
-            .sum::<Vec3>()
-            / 3.0;
-        let pick = Some(HoveredTriangle {
-            index: triangle,
-            revision,
-        });
-        let Some(face) = face_ref_at_pick(&mesh, revision, pick, centre) else {
-            return;
-        };
-        let highlight =
-            face_submesh(&mesh, revision, pick, face.point, face.normal).map(|(id, submesh)| {
-                FaceHighlight {
-                    body: body.0,
-                    face: id,
-                    mesh: std::sync::Arc::new(submesh),
-                    revision: self
-                        .session
-                        .selection
-                        .face_highlight
-                        .as_ref()
-                        .map_or(0, |f| f.revision.wrapping_add(1)),
-                }
-            });
-        self.session.selection.edges.clear();
-        self.session.selection.earlier_faces.clear();
-        self.session.selection.earlier_bodies.clear();
-        self.session.selection.body = Some(body.0);
-        self.session.selection.last_face_hit = Some((body.0, face));
-        self.session.selection.face_highlight = highlight;
-        self.session.selection.last_select_click = None;
-        app_log::info("Selected face");
     }
 
     /// Drop what is picked in the view: the body, its faces and its edges.
@@ -1351,29 +1239,7 @@ impl PrintCadApp {
                 ));
                 return true;
             }
-            let already = self
-                .session
-                .selection
-                .edges
-                .iter()
-                .position(|s| s.body == hit.body && s.edge == hit.edge);
-            match (ctrl, already) {
-                (true, Some(i)) => {
-                    self.session.selection.edges.remove(i);
-                }
-                (true, None) => self.session.selection.edges.push(hit),
-                (false, _) => self.session.selection.edges = vec![hit],
-            }
-            // Ctrl keeps the faces picked on the same body beside the edges.
-            if !ctrl || self.session.selection.body != Some(hit.body) {
-                self.session.selection.face_highlight = None;
-                self.session.selection.last_face_hit = None;
-            }
-            self.session.selection.body = Some(hit.body);
-            app_log::info(format!(
-                "Selected {} edge(s)",
-                self.session.selection.edges.len()
-            ));
+            self.pick_edge(hit, ctrl);
             return true;
         }
 
@@ -1460,35 +1326,7 @@ impl PrintCadApp {
                 }
                 let hit = self.face_hit_under_cursor(hovered);
                 let highlight = hit.and_then(|face| self.face_highlight_of(hovered, face));
-                // Ctrl adds a face of the body already picked on, or takes
-                // a picked one out; otherwise the pick starts again.
-                let adding = ctrl
-                    && self.session.selection.body == Some(hovered)
-                    && self
-                        .session
-                        .selection
-                        .last_face_hit
-                        .is_some_and(|(b, _)| b == hovered)
-                    && self.session.selection.face_highlight.is_some();
-                self.session.selection.body = Some(hovered);
-                match (adding, hit, highlight) {
-                    (true, Some(face), Some(highlight)) => self.toggle_face(face, highlight),
-                    (_, hit, highlight) => {
-                        self.session.selection.earlier_faces.clear();
-                        self.session.selection.last_face_hit = hit.map(|face| (hovered, face));
-                        self.session.selection.face_highlight = highlight;
-                    }
-                }
-                self.session.selection.reveal_face_maker =
-                    !self.registry.is_modal(&self.session.active_workbench.0);
-                let picked = self.session.selection.face_refs().len();
-                if picked > 1 {
-                    app_log::info(format!("Selected {picked} faces"));
-                } else {
-                    app_log::info(
-                        "Selected face (Ctrl adds more; double-click edits the feature that made it, or takes the whole body)",
-                    );
-                }
+                self.pick_face(hovered, hit, highlight, ctrl);
             }
         } else if self.session.selection.body.is_some()
             || !self.session.selection.edges.is_empty()
@@ -1498,6 +1336,70 @@ impl PrintCadApp {
             app_log::info("Deselected (clicked empty space)");
         }
         true
+    }
+
+    fn pick_edge(&mut self, hit: crate::app::edges::EdgeHit, ctrl: bool) {
+        let already = self
+            .session
+            .selection
+            .edges
+            .iter()
+            .position(|s| s.body == hit.body && s.edge == hit.edge);
+        match (ctrl, already) {
+            (true, Some(i)) => {
+                self.session.selection.edges.remove(i);
+            }
+            (true, None) => self.session.selection.edges.push(hit),
+            (false, _) => self.session.selection.edges = vec![hit],
+        }
+        // Ctrl keeps the faces picked on the same body beside the edges.
+        if !ctrl || self.session.selection.body != Some(hit.body) {
+            self.session.selection.face_highlight = None;
+            self.session.selection.last_face_hit = None;
+        }
+        self.session.selection.body = Some(hit.body);
+        app_log::info(format!(
+            "Selected {} edge(s)",
+            self.session.selection.edges.len()
+        ));
+    }
+
+    fn pick_face(
+        &mut self,
+        hovered: Uuid,
+        hit: Option<core_document::FaceRef>,
+        highlight: Option<FaceHighlight>,
+        ctrl: bool,
+    ) {
+        // Ctrl adds a face of the body already picked on, or takes
+        // a picked one out; otherwise the pick starts again.
+        let adding = ctrl
+            && self.session.selection.body == Some(hovered)
+            && self
+                .session
+                .selection
+                .last_face_hit
+                .is_some_and(|(b, _)| b == hovered)
+            && self.session.selection.face_highlight.is_some();
+        self.session.selection.body = Some(hovered);
+        match (adding, hit, highlight) {
+            (true, Some(face), Some(highlight)) => self.toggle_face(face, highlight),
+            (_, hit, highlight) => {
+                self.session.selection.earlier_faces.clear();
+                self.session.selection.last_face_hit = hit.map(|face| (hovered, face));
+                self.session.selection.face_highlight = highlight;
+            }
+        }
+        self.session.selection.reveal_face_maker =
+            !self.registry.is_modal(&self.session.active_workbench.0);
+        let picked = self.session.selection.face_refs().len();
+        if picked > 1 {
+            app_log::info(format!("Selected {picked} faces"));
+        } else {
+            app_log::info(
+                "Selected face (Ctrl adds more; double-click edits the feature that made it, or takes the whole body)",
+            );
+        }
     }
 
     /// The highlight of `face` of `body`: the triangles it is drawn with.
@@ -1739,10 +1641,9 @@ const PART_IN_FRONT_MM: f32 = 0.05;
 /// searched for each frame when the pick pass names no triangle.
 const HOVER_SEARCH_TRIANGLES: usize = 50_000;
 
-/// The most faces Select other lists.
+/// Maximum number of alternatives collected at a single cursor position.
 const OTHER_PICKS: usize = 12;
 
-/// A face's kind of surface in a word, for a menu.
 /// The keys egui pastes with: Paste, Ctrl+V (Cmd+V on macOS, also by the
 /// key's place for layouts without a V), Shift+Insert on Windows.
 fn is_paste_key(modifiers: winit::keyboard::ModifiersState, key: &winit::event::KeyEvent) -> bool {
