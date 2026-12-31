@@ -168,21 +168,15 @@ pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboV
                     egui::Stroke::new(1.0, BORDER),
                 );
 
-                let tree_model = feature_tree::DocumentTree::build(document, registry);
-                let selected_id = active_tree_selection
-                    .or_else(|| active_document_object.map(TreeItemId::from))
-                    .unwrap_or(TreeItemId::DocumentRoot);
                 let panel_id = ui.id().with(("problems", document.id()));
                 let mut problems_panel = ui
                     .data(|d| d.get_temp::<feature_tree::problems::Panel>(panel_id))
                     .unwrap_or_default();
-                let jump_to = problems_panel.jump.take();
-                if let Some(row) = jump_to {
-                    filter.clear();
-                    result.commands.push(super::UiCommand::SelectLevel(
-                        crate::contract::SelectionLevel::Row(row),
-                    ));
-                }
+                let tree_model = feature_tree::DocumentTree::build(document, registry);
+                let selected_id = active_tree_selection
+                    .or_else(|| active_document_object.map(TreeItemId::from))
+                    .unwrap_or(TreeItemId::DocumentRoot);
+                let mut jump_to = None;
 
                 // Header: "Model", the problem count and the filter box.
                 let (header, _) = ui.allocate_exact_size(
@@ -194,6 +188,14 @@ pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboV
                     header.bottom() - 0.5,
                     egui::Stroke::new(1.0, BORDER),
                 );
+                let problem_jump = problems_panel.jump.take();
+                if let Some(row) = problem_jump {
+                    jump_to = Some(row);
+                    filter.clear();
+                    result.commands.push(super::UiCommand::SelectLevel(
+                        crate::contract::SelectionLevel::Row(row),
+                    ));
+                }
                 let mut h = ui.new_child(
                     egui::UiBuilder::new()
                         .max_rect(header.shrink2(egui::Vec2::new(10.0, 0.0)))
@@ -311,13 +313,7 @@ pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboV
                             .with_file_marks(read_only, read_only_links),
                         );
                         result.bench_command = tree_ui.bench_command;
-                        if jump_to.is_none() {
-                            result.tree_selection = tree_ui.selection;
-                        }
-                        if let Some(row) = tree_ui.problem {
-                            problems_panel.open = true;
-                            problems_panel.focus = Some(row);
-                        }
+                        result.tree_selection = tree_ui.selection;
                         if let Some(feature) = tree_ui.toggle_feature {
                             result
                                 .commands
@@ -325,6 +321,13 @@ pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboV
                         }
                         result.tree_activation = tree_ui.activation;
                         result.tree_hovered = tree_ui.hovered;
+                        if problem_jump.is_some() {
+                            result.tree_selection = None;
+                        }
+                        if let Some(row) = tree_ui.problem {
+                            problems_panel.open = true;
+                            problems_panel.focus = Some(row);
+                        }
                         result.imported_visibility_change = tree_ui.imported_visibility_change;
                         result.body_visibility_change = tree_ui.body_visibility_change;
                         result.tree_feature_command = tree_ui.feature_command;
