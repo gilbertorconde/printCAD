@@ -854,7 +854,10 @@ impl PrintCadApp {
             })),
             "doc.select" => {
                 let item = tree_item(&self.session.document, a.id("id")?)?;
-                self.apply_tree_selection(item);
+                self.session.select_row(item);
+                if let crate::contract::TreeItemId::Feature(feature) = item {
+                    self.move_in_time_to(feature);
+                }
                 Ok(Value::Null)
             }
             "doc.set_visible" => {

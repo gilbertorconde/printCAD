@@ -187,7 +187,7 @@ The command behind it is `project.import` ([Scripting](SCRIPTING.md)).
 The **selection path** beside the tabs shows where a picked face or edge
 belongs. Hover a name to highlight it in the model. Click **Pad**, for
 example, to select it while keeping the holes cut by a later Pocket. The
-history marker stays put. Clicking a feature in the tree still moves it.
+history marker stays put even if you enable selection-driven history in the tree.
 
 ![Selection path from Carriage through Support and Mount to the Pad and the selected face](images/selection-path.png)
 
@@ -850,23 +850,30 @@ pipe's path.
   while it lasts. **Hide the others** (a body's tree menu) hides every
   other body for good, as one undo step.
 - A feature's right-click menu offers edit, rename, its body's appearance
-  and placement, suppress, hide, move up, down or after another, set or
-  clear the tip, freeze the body, cut, copy, paste, delete, copy and paste
+  and placement, suppress, hide, move up, down or after another, **Insert
+  here** or **Return to latest**, freeze the body, cut, copy, paste, delete, copy and paste
   formulas, recompute and properties. A body's menu, in the tree or the
   view, offers appearance, placement, freeze, make unselectable, linked copy
   and the rest. Features after the tip are shown muted and are not built.
-- Selecting a feature shows its body as it stands there: the tip moves to
-  it (back to the whole history when it is the last), later features are
-  muted, and a feature made then goes in right after it. Moving through
-  history this way is not an undo step.
+- Click a feature to select it. Double-click to edit it. Neither moves
+  the history marker by default, including when a file opens partway
+  through a build. Hover a row to highlight the faces that feature made
+  when the model identifies them.
+- To add a feature in the middle, right-click its predecessor and choose
+  **Insert here**. The body builds through that row. The next feature goes
+  immediately after it. Right-click the marked row and choose **Return to
+  latest** to include the rest again.
+- To browse the build by clicking rows, enable **Preferences → Input →
+  Selection actions → Move the history marker when selecting a feature**.
+  Selecting the last feature shows the full history.
 - Pointing at a feature's row, or selecting it, tints the rows of the
   features that use it (a sketch's pads and pockets); a selected feature
   tints its inputs too (a pad's sketch).
 - A thin green bar under a body's tip row (under the last feature when
   the whole history builds) marks where the body stops. Drag it up or
   down the history: the tip follows the row under the pointer and the
-  view shows the body as it stands there, the rows past it muted. Like
-  selecting a feature, this is not an undo step.
+  view shows the body as it stands there, the rows past it muted. Dragging
+  the marker is not an undo step.
 - Appearance, placement and moving in history open in the task panel: the
   view shows each change at once, Done keeps it as one undo step and Cancel
   puts back what was there.
