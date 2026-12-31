@@ -1036,6 +1036,13 @@ is in [AI agents](AI.md).
 
 ## Undo
 
+Open the arrow next to **Undo** or **Redo** to see your recorded gestures,
+nearest first. Choose a row to include that step and all rows above it.
+For example, choosing the third row undoes three gestures. Redo lists
+them in the order they can be reapplied. An accepted task is one row;
+finish or cancel an open task before jumping. A new edit clears redo.
+Other people's edits are not entries in your history.
+
 Undo steps back through the recorded edits by applying their inverses. Each
 mouse gesture or command is one step, and the history keeps 64 steps. In a
 sketch's editing session every edit (a line drawn, a constraint added) is a

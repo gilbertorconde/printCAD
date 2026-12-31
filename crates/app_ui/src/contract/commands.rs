@@ -356,6 +356,7 @@ pub enum UiCommand {
     },
     Undo,
     Redo,
+    HistoryJump(core_document::history::HistoryJump),
     ToggleLogPanel,
     /// Orbit around the point on the focal plane under the cursor.
     PivotAtCursor,

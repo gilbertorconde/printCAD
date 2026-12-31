@@ -301,6 +301,7 @@ impl UiLayer {
         let menu = menu_bar::draw_menu_bar(
             ui,
             menu_bar::MenuBarInputs {
+                journal: inputs.journal,
                 keymap: &f.keymap,
                 registry: inputs.registry,
                 ctx: &ctx,

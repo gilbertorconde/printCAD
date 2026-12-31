@@ -551,6 +551,7 @@ impl PrintCadApp {
                     window,
                     contract::UiFrameInputs {
                         screen: self.session.screen,
+                        journal: &self.session.journal,
                         split_view: self.session.view.split
                             && self
                                 .session
