@@ -304,6 +304,16 @@ fn drilled_holes_are_recognized_as_they_were_drilled() {
     assert!(near(flat.entry[2], f64::from(top)) && near(flat.direction[2], -1.0));
     assert_eq!(flat.drill_point_deg, None);
     assert_eq!(flat.faces.len(), 2, "the bore and its bottom");
+    let [wall, bottom] = flat.face_ids[..] else {
+        panic!("missing bore or bottom")
+    };
+    assert!(
+        matches!(built.mesh.face_surfaces[wall as usize], kernel_api::FaceSurface::Cylinder { radius, .. } if (radius - 2.0).abs() < 1e-4)
+    );
+    assert!(matches!(
+        built.mesh.face_surfaces[bottom as usize],
+        kernel_api::FaceSurface::Plane { .. }
+    ));
 
     let pointed = &holes[2];
     assert!(

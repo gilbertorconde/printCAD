@@ -41,6 +41,7 @@ fn f64s(p: [f32; 3]) -> V {
 /// A face as the recognition reads it.
 struct Face {
     shape: Shape,
+    ordinal: u32,
     surface: FaceSurface,
     /// A point on it and its outward normal there.
     at: V,
@@ -58,13 +59,21 @@ struct BoreFace {
     radius: f64,
 }
 
-pub fn recognize_holes(brep: &[u8]) -> KernelResult<(Vec<RecognizedHole>, usize)> {
+pub fn recognize_holes(
+    brep: &[u8],
+    expected_faces: Option<usize>,
+) -> KernelResult<(Vec<RecognizedHole>, usize)> {
     let tol = tess::tolerances();
     let (model, root) = tess::read_blob(brep)?;
     let other = |e: ogeom::core::OgeomError| KernelError::Other(anyhow::anyhow!("{e}"));
     let shapes = explore_unique(&model, &root, ShapeType::Face).map_err(other)?;
+    if expected_faces.is_some_and(|n| n != shapes.len()) {
+        return Err(KernelError::Unsupported(
+            "The solid and its displayed faces differ".into(),
+        ));
+    }
     let mut faces = Vec::with_capacity(shapes.len());
-    for shape in shapes {
+    for (ordinal, shape) in shapes.into_iter().enumerate() {
         let Ok((at, normal)) = face_normal(&model, &shape, tol) else {
             continue;
         };
@@ -89,6 +98,7 @@ pub fn recognize_holes(brep: &[u8]) -> KernelResult<(Vec<RecognizedHole>, usize)
         let facing = normal.map(|v| v as f32);
         let surface = tess::face_surface(&model, &shape, facing);
         faces.push(Face {
+            ordinal: ordinal as u32,
             shape,
             surface,
             at,
@@ -335,22 +345,19 @@ fn hole_of(
         (bottom, End::Open) => (t1, scale(axis, -1.0), Some(bottom)),
         _ => return None,
     };
-    let mut hole_faces: Vec<(V, V)> = members
-        .iter()
-        .map(|&f| (faces[f].at, faces[f].normal))
-        .collect();
-    let drill_point_deg = match bottom {
-        Some(End::Flat(n)) => {
-            hole_faces.push((faces[n].at, faces[n].normal));
-            None
-        }
-        Some(End::Point(n, angle)) => {
-            hole_faces.push((faces[n].at, faces[n].normal));
-            Some(angle.to_degrees())
-        }
-        _ => None,
+    let (bottom_face, drill_point_deg) = match bottom {
+        Some(End::Flat(n)) => (Some(n), None),
+        Some(End::Point(n, angle)) => (Some(n), Some(angle.to_degrees())),
+        _ => (None, None),
     };
+    let (face_ids, hole_faces) = members
+        .iter()
+        .copied()
+        .chain(bottom_face)
+        .map(|i| (faces[i].ordinal, (faces[i].at, faces[i].normal)))
+        .unzip();
     Some(RecognizedHole {
+        face_ids,
         entry: add(origin, scale(axis, entry_t)),
         direction: inward,
         diameter: radius * 2.0,

@@ -108,6 +108,8 @@ pub struct ViewportMenu {
     pub repeat: Option<String>,
     /// Select other rows, nearest first. Geometry stays in the host.
     pub others: std::sync::Arc<[String]>,
+    /// An exact seed on this body, held by the host for this menu.
+    pub similar: Option<super::SimilarSeed>,
     pub preview: Option<usize>,
 }
 

@@ -129,6 +129,19 @@ pub fn draw(
                             if item(ui, "Select body") {
                                 commands.push(UiCommand::SelectBody(menu.body));
                             }
+                            if menu.similar.is_some() {
+                                let open = ui.button("Select similar");
+                                super::widget_map::note(
+                                    ui.ctx(),
+                                    || "select-similar".into(),
+                                    open.rect,
+                                );
+                                if open.clicked() {
+                                    commands.push(UiCommand::Similar(
+                                        crate::contract::SimilarAction::Start,
+                                    ));
+                                }
+                            }
                             if !menu.others.is_empty() {
                                 ui.menu_button("Select other", |ui| {
                                     for (index, label) in menu.others.iter().enumerate() {
