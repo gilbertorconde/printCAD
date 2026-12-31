@@ -1,6 +1,8 @@
 //! The property panel under the model tree: what the selected item is and
 //! the values it carries, grouped the way the design shows them.
 
+mod graph;
+
 use core_document::{BodyId, Document, FeatureId, PropertyHints, Unit, format_length_mm};
 use egui::RichText;
 use ui_kit::sans;
@@ -13,6 +15,7 @@ use crate::contract::{TreeFeatureCommand, TreeItemId};
 
 #[derive(Default)]
 pub struct PropertyPanelResult {
+    pub graph_target: Option<TreeItemId>,
     pub feature_command: Option<(FeatureId, TreeFeatureCommand)>,
     pub imported_visibility: Option<(Uuid, bool)>,
     /// The Visible row of a body was toggled.
@@ -854,7 +857,11 @@ pub fn draw_property_panel(
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
     h.spacing_mut().item_spacing.x = 2.0;
-    for (value, label) in [(PropertyTab::View, "View"), (PropertyTab::Data, "Data")] {
+    for (value, label) in [
+        (PropertyTab::View, "View"),
+        (PropertyTab::Data, "Data"),
+        (PropertyTab::Graph, "Graph"),
+    ] {
         if ui_kit::widgets::Tab::new(label, *tab == value)
             .height(strip.height() - 4.0)
             .show(&mut h)
@@ -874,7 +881,7 @@ pub fn draw_property_panel(
     }
 
     egui::ScrollArea::vertical()
-        .id_salt("property_rows")
+        .id_salt(("property_rows", *tab == PropertyTab::Graph, selected))
         .auto_shrink([false, false])
         .show(ui, |ui| match *tab {
             PropertyTab::Data => {
@@ -953,6 +960,9 @@ pub fn draw_property_panel(
                 }
             }
             PropertyTab::View => view_rows(ui, document, selected, &mut result),
+            PropertyTab::Graph => {
+                result.graph_target = graph::show(ui, document, registry, selected)
+            }
         });
     result
 }

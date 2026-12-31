@@ -902,9 +902,21 @@ pipe's path.
   **Insert here**. The body builds through that row. The next feature goes
   immediately after it. Right-click the marked row and choose **Return to
   latest** to include the rest again.
+- When a body is rolled back, the top of the Model panel names the body
+  and the feature a new step would follow. The count includes later
+  features inside collapsed branches and rows outside the filter. **LATER**
+  marks an excluded row, separate from its visibility eye, suppression
+  strike or error badge. **Return to latest** restores that body's full
+  history without changing those other states.
 - To browse the build by clicking rows, enable **Preferences → Input →
   Selection actions → Move the history marker when selecting a feature**.
   Selecting the last feature shows the full history.
+- Select a feature and open **Graph** beside **Data** below the tree.
+  Follow the arrows from inputs through the selection to consumers. Formula
+  links name the property or variable they read. External geometry and
+  linked bodies have their own links. Click a node to reveal its tree row
+  and explore its inputs without moving the history marker. Switch back
+  to **Data** to edit the selected item.
 - Pointing at a feature's row, or selecting it, tints the rows of the
   features that use it (a sketch's pads and pockets); a selected feature
   tints its inputs too (a pad's sketch).

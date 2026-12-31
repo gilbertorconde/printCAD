@@ -10,15 +10,20 @@ impl DocumentTree {
         let mut roots_by_body: HashMap<Option<BodyId>, Vec<TreeNode>> = HashMap::new();
 
         // Tip metadata per body: the tip feature's seq bounds the build.
-        let tip_seq_by_body: HashMap<BodyId, (FeatureId, u64)> = document
-            .bodies()
-            .iter()
-            .filter_map(|body| {
-                let tip = body.tip?;
-                let seq = feature_tree.get_node(tip)?.seq;
-                Some((body.id, (tip, seq)))
-            })
-            .collect();
+        let mut rollbacks = Vec::new();
+        let mut tip_seq_by_body = HashMap::new();
+        for body in document.bodies() {
+            if let Some(tip) = body.tip.and_then(|id| feature_tree.get_node(id))
+                && tip.body == Some(body.id)
+            {
+                tip_seq_by_body.insert(body.id, (tip.id, tip.seq, rollbacks.len()));
+                rollbacks.push(Rollback {
+                    body: body.id,
+                    feature: tip.id,
+                    excluded: 0,
+                });
+            }
+        }
 
         let parents = tree_parents(document, registry);
         let mut children: HashMap<FeatureId, Vec<FeatureId>> = HashMap::new();
@@ -26,6 +31,12 @@ impl DocumentTree {
             children.entry(*parent).or_default().push(*child);
         }
         for (&id, node) in feature_tree.all_nodes() {
+            // Count in build order, before nesting, filtering or repeating linked rows.
+            if let Some((_, seq, index)) = node.body.and_then(|id| tip_seq_by_body.get(&id))
+                && node.seq > *seq
+            {
+                rollbacks[*index].excluded += 1;
+            }
             if !parents.contains_key(&id) {
                 let tree_node =
                     build_feature_node(document, node, &children, &tip_seq_by_body, registry);
@@ -123,6 +134,7 @@ impl DocumentTree {
         Self {
             document_label: document.name().to_string(),
             nodes: body_nodes,
+            rollbacks,
         }
     }
 
@@ -285,7 +297,7 @@ pub(super) fn build_feature_node(
     document: &Document,
     node: &FeatureNode,
     nested: &HashMap<FeatureId, Vec<FeatureId>>,
-    tip_seq_by_body: &HashMap<BodyId, (FeatureId, u64)>,
+    tip_seq_by_body: &HashMap<BodyId, (FeatureId, u64, usize)>,
     registry: &DocumentService,
 ) -> TreeNode {
     let feature_tree = document.feature_tree();
@@ -300,8 +312,8 @@ pub(super) fn build_feature_node(
     children.sort_by_key(|n| (n.seq, n.id));
 
     let tip = node.body.and_then(|b| tip_seq_by_body.get(&b));
-    let is_tip = tip.map(|(id, _)| *id == node.id).unwrap_or(false);
-    let after_tip = tip.map(|(_, seq)| node.seq > *seq).unwrap_or(false);
+    let is_tip = tip.is_some_and(|(id, _, _)| *id == node.id);
+    let after_tip = tip.is_some_and(|(_, seq, _)| node.seq > *seq);
 
     // Asked once: a bench may read the feature's whole data to answer.
     let claimed = registry.feature_info(node);
