@@ -26,6 +26,7 @@ const SKIP = new Set([
   "migrate", "shape-binder", "sub-shape-binder",
   "switch-virtual-space", "tree-spreadsheet",
   "workbench-spreadsheet",
+  "measure",
   // The source draws these with text glyphs, which need a font the
   // rasterizer does not carry; the local copies are pure geometry.
   "expression",
@@ -52,6 +53,7 @@ const LOCAL = new Set([
   "panel-left-open",
   "select",
   "expression",
+  "measure",
   "dimensional-constraint",
   "constraint-distance-x",
   "constraint-distance-y",

@@ -312,11 +312,10 @@ impl PrintCadApp {
             self.run_bench_command(bench, command.id(), core_document::MenuScope::EditMenu);
         }
         if intents.toggle_measure {
-            self.session.tools.measure = match self.session.tools.measure {
-                Some(_) => None,
-                None => Some(Vec::new()),
-            };
             if self.session.tools.measure.is_some() {
+                self.stop_measuring();
+            } else {
+                self.session.tools.measure = Some(Default::default());
                 app_log::info(
                     "Measure: click a point, an edge or a face, then another to measure between",
                 );

@@ -369,6 +369,10 @@ pub enum UiCommand {
     SetMeasureUnit(Option<core_document::Unit>),
     /// Drop the measure tool's picks and start a new chain.
     ClearMeasure,
+    RemoveLastMeasure,
+    /// Zero-based indices into the current measurement chain.
+    CompareMeasure([usize; 2]),
+    Measure(super::MeasureAction),
     /// Mark every part feature dirty so the next frame rebuilds them all.
     RecomputeAll,
     /// Run a line typed in the script console.

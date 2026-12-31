@@ -182,6 +182,7 @@ impl PrintCadApp {
     /// completion.
     fn async_work_pending(&self, capture_pending: bool) -> bool {
         capture_pending
+            || self.session.tools.measurements.busy()
             || self.texture_previews_pending()
             || self.session.jobs.mesh_histories.pending()
             || self.files.picture.is_some()
@@ -417,7 +418,9 @@ impl PrintCadApp {
         // Update camera animation and assemble this frame's scene submission
         // before the UI/render block takes its borrows on `gfx`.
         self.call_workbench_on_frame(dt_secs);
+        self.drive_measurements();
         let viewport_data = self.build_scene_submission(dt_secs);
+        let (measure_bar, measure_dimensions) = self.measure_view();
         if self.session.screen == crate::contract::Screen::Start {
             self.frame_submission.bodies.clear();
             self.frame_submission.grids.clear();
@@ -529,16 +532,6 @@ impl PrintCadApp {
                             .document
                             .face_maker(core_document::BodyId(body), face.name)
                     });
-                let measure_bar =
-                    self.session
-                        .tools
-                        .measure
-                        .as_ref()
-                        .map(|picks| crate::contract::MeasureBar {
-                            unit: self.session.document.measure_unit(),
-                            document_unit: self.session.document.display_unit(),
-                            picks: picks.len(),
-                        });
                 let ui_started = Instant::now();
                 let ui_result = ui_layer.run(
                     window,
@@ -646,6 +639,7 @@ impl PrintCadApp {
                             }
                         }),
                         measure_bar,
+                        measure_dimensions,
                         note_tool: self.session.tools.note_tool,
                         note_card,
                         reveal_body: self.session.selection.reveal_body.take(),
@@ -1203,6 +1197,10 @@ impl PrintCadApp {
             view_grid,
             faded,
         };
+        if let Some(map) = self.session.tools.measurements.map() {
+            data.scalar_maps.retain(|m| m.body != map.body);
+            data.scalar_maps.insert(0, map.clone());
+        }
         // Maps address the document mesh, not a texture preview's split vertices
         // or the duplicates introduced by per-face colours.
         data.scalar_maps.retain(|map| {
@@ -1598,6 +1596,7 @@ impl PrintCadApp {
     /// edited, when the card would only get in the way.
     fn hover_card(&self) -> Option<contract::HoverCard> {
         if self.input.mouse_buttons_down > 0
+            || self.session.tools.measure.is_some()
             || self.sketch_editing_active()
             || self.session.viewport_menu.is_some()
             || self.session.bench_menu.is_some()

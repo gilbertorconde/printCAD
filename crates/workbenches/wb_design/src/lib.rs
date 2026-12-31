@@ -562,6 +562,10 @@ impl BenchPanels for DesignWorkbench {
 }
 
 impl BenchBuild for DesignWorkbench {
+    fn followed_bodies(&self, document: &Document, body: BodyId) -> Vec<BodyId> {
+        build::followed_bodies(document, body)
+    }
+
     fn rebuild_jobs(&self, document: &mut Document) -> Vec<core_document::RebuildJob> {
         build::rebuild_jobs(document)
     }

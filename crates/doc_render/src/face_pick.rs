@@ -166,7 +166,8 @@ pub fn face_submesh(
     if let Some(face) = face_id_at_pick(mesh, revision, pick, point) {
         return Some((Some(face), face_submesh_by_id(mesh, face)?));
     }
-    Some((None, coplanar_face_submesh(mesh, point, normal)?))
+    let seed = picked_triangle(mesh, revision, pick).map(|(index, _, _)| index);
+    Some((None, flat_patch(mesh, seed, point, normal)?))
 }
 
 /// The kernel face the triangle nearest `point` was cut from, when the mesh
@@ -282,53 +283,91 @@ pub struct FaceHighlight {
     pub revision: u64,
 }
 
-/// Every triangle of `mesh` lying on the plane (point, normal), copied
-/// exactly. The face as geometry sees it: exact for a flat face, one strip
-/// of a curved one, and two flat faces on one plane together.
+/// The connected flat patch under a pick. A separate island on the same
+/// plane is a different face, even if it touches this one at a vertex.
 pub fn coplanar_face_submesh(
     mesh: &kernel_api::TriMesh,
     point: [f32; 3],
     normal: [f32; 3],
 ) -> Option<kernel_api::TriMesh> {
-    const NORMAL_ALIGN: f32 = 0.999;
-    const PLANE_TOL: f32 = 0.05;
-    let n = glam::Vec3::from_array(normal).normalize();
-    let p0 = glam::Vec3::from_array(point);
+    flat_patch(mesh, None, point, normal)
+}
 
-    let mut positions = Vec::new();
-    let mut normals = Vec::new();
-    let mut indices = Vec::new();
-    for tri in mesh.indices.as_chunks::<3>().0 {
+fn flat_patch(
+    mesh: &kernel_api::TriMesh,
+    seed: Option<usize>,
+    point: [f32; 3],
+    normal: [f32; 3],
+) -> Option<kernel_api::TriMesh> {
+    use std::collections::HashMap;
+    let n = glam::Vec3::from_array(normal).try_normalize()?;
+    let seed = match seed {
+        Some(id) => id,
+        None => nearest_triangle(mesh, glam::Vec3::from_array(point))?.0,
+    };
+    let triangles = mesh.indices.as_chunks::<3>().0;
+    let anchor = glam::Vec3::from_array(*mesh.positions.get(triangles.get(seed)?[0] as usize)?);
+    let mut sides = HashMap::new();
+    let mut parents = Vec::new();
+    let mut candidates = Vec::new();
+    let mut picked = None;
+    fn root(parents: &mut [usize], mut i: usize) -> usize {
+        while parents[i] != i {
+            parents[i] = parents[parents[i]];
+            i = parents[i];
+        }
+        i
+    }
+    for (index, tri) in triangles.iter().enumerate() {
         let a = glam::Vec3::from_array(*mesh.positions.get(tri[0] as usize)?);
         let b = glam::Vec3::from_array(*mesh.positions.get(tri[1] as usize)?);
         let c = glam::Vec3::from_array(*mesh.positions.get(tri[2] as usize)?);
+        // Allow for roundoff in the placed coordinates, not a slab of
+        // fixed thickness that might include the far side of a thin wall.
+        if [a, b, c].iter().any(|v| {
+            let scale = v.abs().max(anchor.abs()).max_element().max(1.0);
+            (*v - anchor).dot(n).abs() > 8.0 * f32::EPSILON * scale
+        }) {
+            continue;
+        }
         let tri_n_raw = (b - a).cross(c - a);
         if tri_n_raw.length_squared() < 1e-12 {
             continue;
         }
         let tri_n = tri_n_raw.normalize();
-        if tri_n.dot(n) < NORMAL_ALIGN {
+        if tri_n.dot(n).abs() < 0.99999 {
             continue;
         }
-        if (a - p0).dot(n).abs() > PLANE_TOL {
+        let at = parents.len();
+        if index == seed {
+            picked = Some(at);
+        }
+        parents.push(at);
+        candidates.push((index, tri_n));
+        // Mesh seams can repeat a vertex with a different normal.
+        let [u, v, w] = [a, b, c].map(|p| kernel_api::PointMatch::Exact.key(p.to_array()));
+        for (x, y) in [(u, v), (v, w), (w, u)] {
+            let other = *sides.entry((x.min(y), x.max(y))).or_insert(at);
+            if other != at {
+                let left = root(&mut parents, other);
+                let right = root(&mut parents, at);
+                parents[right] = left;
+            }
+        }
+    }
+    let component = root(&mut parents, picked?);
+    let mut out = kernel_api::TriMesh::default();
+    for (i, (index, normal)) in candidates.into_iter().enumerate() {
+        if root(&mut parents, i) != component {
             continue;
         }
-        let base = positions.len() as u32;
-        for v in [a, b, c] {
-            positions.push(v.to_array());
-            normals.push(n.to_array());
-        }
-        indices.extend_from_slice(&[base, base + 1, base + 2]);
+        let base = out.positions.len() as u32;
+        out.positions
+            .extend(triangles[index].map(|j| mesh.positions[j as usize]));
+        out.normals.extend([normal.to_array(); 3]);
+        out.indices.extend([base, base + 1, base + 2]);
     }
-    if indices.is_empty() {
-        return None;
-    }
-    Some(kernel_api::TriMesh {
-        positions,
-        normals,
-        indices,
-        ..kernel_api::TriMesh::default()
-    })
+    Some(out)
 }
 
 #[cfg(test)]
@@ -437,6 +476,27 @@ mod tests {
         );
         // No triangle lies in a side plane.
         assert!(coplanar_face_submesh(&mesh, [1.0, 0.5, 0.5], [1.0, 0.0, 0.0]).is_none());
+    }
+
+    #[test]
+    fn a_mesh_pick_stops_at_gaps_corners_and_folds() {
+        let mut mesh = two_face_mesh();
+        mesh.faces.clear();
+        mesh.positions.extend([
+            [0., 0., 1.],
+            [1., 1., 1.],
+            [2., 1., 1.],
+            [2., 2., 1.],
+            [0., 1., 2.],
+        ]);
+        mesh.indices = vec![0, 1, 2, 8, 9, 3, 2, 10, 11, 0, 3, 12];
+        let pick = Some(super::HoveredTriangle {
+            index: 0,
+            revision: 7,
+        });
+        let (_, patch) = super::face_submesh(&mesh, 7, pick, [1.8, 1.3, 1.], [0., 0., 1.]).unwrap();
+        assert!(patch.positions.iter().all(|p| p[0] <= 1. && p[2] == 1.));
+        assert_eq!(patch.indices.len(), 6, "both halves of the unit square");
     }
 
     #[test]

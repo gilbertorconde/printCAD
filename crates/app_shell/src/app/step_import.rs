@@ -352,20 +352,25 @@ impl PrintCadApp {
                     }
                 }
                 KernelResponse::MinDistance { token, result, .. } => {
-                    let quick = self
+                    let unit = self.measure_unit();
+                    self.session.tools.measurements.receive_gap(token, &result);
+                    if let Some(gap) = self
+                        .session
+                        .tools
+                        .measure
+                        .as_mut()
+                        .and_then(|chain| chain.gap.as_mut())
+                        .filter(|gap| gap.token == token)
+                    {
+                        gap.found = Some(result);
+                        app_log::info(gap.label(unit));
+                    } else if let Some(gap) = self
                         .session
                         .tools
                         .quick_measure
                         .as_mut()
-                        .and_then(|q| q.gap.as_mut());
-                    if let Some(gap) = self
-                        .session
-                        .tools
-                        .measure_gap
-                        .as_mut()
-                        .into_iter()
-                        .chain(quick)
-                        .find(|gap| gap.token == token)
+                        .and_then(|quick| quick.gap.as_mut())
+                        .filter(|gap| gap.token == token)
                     {
                         gap.found = Some(result);
                     }

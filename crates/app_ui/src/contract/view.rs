@@ -86,16 +86,6 @@ impl PickFilter {
     }
 }
 
-/// What the measure tool's pill shows.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct MeasureBar {
-    /// The unit chosen for the readout; `None` follows the document's.
-    pub unit: Option<core_document::Unit>,
-    pub document_unit: core_document::Unit,
-    /// How many picks the chain holds.
-    pub picks: usize,
-}
-
 /// A right click on a body, and where it landed, in points.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ViewportMenu {

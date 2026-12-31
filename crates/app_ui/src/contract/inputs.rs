@@ -138,7 +138,7 @@ pub struct UiFrameInputs<'a> {
     pub measuring: bool,
     /// The radial menu, while a held right press has it open.
     pub radial: Option<super::RadialView>,
-    /// The measure tool's own pill under the view toolbar, while it is armed.
+    pub measure_dimensions: Vec<super::MeasureDimension>,
     pub measure_bar: Option<super::MeasureBar>,
     /// The note tool is armed.
     pub note_tool: bool,

@@ -20,6 +20,7 @@ mod variables_view;
 pub(crate) use hud::VIEW_LAYER;
 mod legend;
 mod log_view;
+mod measure;
 mod menu_bar;
 mod mesh_units_modal;
 mod note_card;
@@ -458,6 +459,14 @@ impl UiLayer {
     /// Put `text` on the system clipboard with the next frame's output.
     pub fn copy_text(&self, text: String) {
         self.ctx.copy_text(text);
+    }
+
+    pub fn can_send_measure(&self) -> bool {
+        ui_kit::widgets::can_send_measure(&self.ctx)
+    }
+
+    pub fn send_measure(&self, q: core_document::expr::Quantity) -> Result<(), String> {
+        ui_kit::widgets::send_measure(&self.ctx, q.value, q.dim.length, q.dim.angle)
     }
 
     /// The workbench consumed `key`: keep egui from acting on it too.

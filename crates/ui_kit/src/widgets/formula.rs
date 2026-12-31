@@ -140,6 +140,7 @@ impl<'a> FormulaField<'a> {
     }
 
     fn start_editing(&self, ui: &Ui, text: String) {
+        clear_measure_target(ui.ctx());
         ui.data_mut(|d| d.insert_temp(self.id, text));
         ui.memory_mut(|m| m.request_focus(self.id.with("text")));
     }
@@ -204,7 +205,7 @@ impl<'a> FormulaField<'a> {
                             visuals.override_text_color = Some(TEXT1);
                             let mut v = self.value;
                             let host = self.host;
-                            let resp = ui.add(
+                            let mut resp = ui.add(
                                 egui::DragValue::new(&mut v)
                                     .speed(self.speed)
                                     .fixed_decimals(self.decimals)
@@ -215,9 +216,18 @@ impl<'a> FormulaField<'a> {
                                             .flatten()
                                     }),
                             );
-                            focused = resp.has_focus();
                             hold_dragged(ui, &resp, &mut v, &self.drag_range);
-                            if let Some(w) =
+                            let sent = transfer::number(
+                                ui,
+                                &mut resp,
+                                Some(self.id),
+                                self.unit,
+                                &(f64::NEG_INFINITY..=f64::INFINITY),
+                            );
+                            focused = resp.has_focus();
+                            if let Some(value) = sent {
+                                out = Some(FormulaEdit::Value(value));
+                            } else if let Some(w) =
                                 wheel_step(ui, &resp, v, self.decimals, &self.drag_range)
                             {
                                 out = Some(FormulaEdit::Value(w));
@@ -290,6 +300,9 @@ impl<'a> FormulaField<'a> {
                         );
                         let resp = edit.response;
                         focused = resp.has_focus();
+                        if focused {
+                            clear_measure_target(ui.ctx());
+                        }
                         // A name picked from the dropdown is not the end
                         // of the formula: the edit gets the keyboard back.
                         if resp.lost_focus() && !edit.picked {
@@ -401,6 +414,48 @@ mod formula_field_tests {
             output.textures_delta.clear();
         }
         answer
+    }
+
+    #[test]
+    fn a_measured_angle_edits_a_number_but_never_removes_a_formula() {
+        let ctx = egui::Context::default();
+        let draw = |events, formula| {
+            let mut answer = None;
+            let mut rect = egui::Rect::NOTHING;
+            let raw = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(raw, |ui| {
+                rect = ui
+                    .horizontal(|ui| {
+                        answer = FormulaField::new(egui::Id::new("angle"), 8.0, &Host)
+                            .unit("°")
+                            .formula(formula)
+                            .show(ui);
+                    })
+                    .response
+                    .rect;
+            });
+            output.textures_delta.clear();
+            (rect, answer)
+        };
+        let rect = draw(vec![], None).0;
+        let pos = egui::pos2(rect.left() + 16.0, rect.center().y);
+        let press = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        draw(vec![egui::Event::PointerMoved(pos)], None);
+        draw(vec![press(true)], None);
+        draw(vec![press(false)], None);
+        send_measure(&ctx, 30.0, 0, 1).unwrap();
+        assert_eq!(draw(vec![], None).1, Some(FormulaEdit::Value(30.0)));
+        send_measure(&ctx, 60.0, 0, 1).unwrap();
+        assert_eq!(draw(vec![], Some("Printer.x * 2")).1, None);
+        assert!(!can_send_measure(&ctx));
     }
 
     #[test]

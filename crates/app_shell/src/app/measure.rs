@@ -6,11 +6,21 @@
 //! and the chain's totals follow (its path, its edges' length, its faces'
 //! area).
 
+mod inspection;
+mod picks;
+mod reuse;
+mod smart;
+mod view;
+mod workspace;
+pub(crate) use workspace::Book;
+
 use core_document::{DatumFeature, DatumShape, EdgeCircle, Unit, format_area_mm2};
 use glam::Vec3;
 use kernel_api::{FaceSurface, TriMesh};
 
-use kernel_worker::MeasuredPart;
+use kernel_worker::{MeasureOperand, MeasuredPart};
+
+use super::face_pick::{HoveredTriangle, face_id_at_pick, face_ref_at_pick, face_submesh};
 
 /// One thing the measure tool picked, in world space.
 #[derive(Debug, Clone, PartialEq)]
@@ -118,10 +128,159 @@ fn nearest_on_line(origin: Vec3, direction: Vec3, eye: Vec3, ray: Vec3) -> Vec3 
     origin + direction * t
 }
 
-/// The kernel's least distance between the measure tool's last two picks
-/// of solids (faces or edges): the request it answers, where the first
-/// pick's body sat when asked, and once it is in, the distance and the
-/// closest points in that body's own frame.
+/// A finite shape in the coordinate system expected by the worker.
+#[derive(Clone)]
+pub(crate) struct Part {
+    pub geometry: MeasureOperand,
+    pub placement: core_document::BodyPlacement,
+}
+
+impl Part {
+    pub fn brep(
+        document: &core_document::Document,
+        body: core_document::BodyId,
+        part: MeasuredPart,
+        point: [f32; 3],
+    ) -> Option<Self> {
+        let blob = document.derived().imported_brep_blob_arc(body)?;
+        let placement = document.body_placement(body);
+        Some(Self::local(blob, placement, part, point))
+    }
+
+    fn local(
+        blob: std::sync::Arc<Vec<u8>>,
+        placement: core_document::BodyPlacement,
+        part: MeasuredPart,
+        point: [f32; 3],
+    ) -> Self {
+        Self {
+            geometry: MeasureOperand::Brep {
+                blob,
+                part,
+                near: placement.inverse().point(point).map(f64::from),
+            },
+            placement,
+        }
+    }
+
+    pub fn world(geometry: MeasureOperand) -> Self {
+        Self {
+            geometry,
+            placement: Default::default(),
+        }
+    }
+
+    pub fn outline(mesh: &TriMesh, edge: u32) -> Option<Self> {
+        if let Some(segment) = super::edges::mesh_segment(mesh, edge) {
+            return Some(Self::world(MeasureOperand::Segment(segment)));
+        }
+        let segments: Vec<_> = mesh
+            .edges
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .zip(&mesh.edge_ids)
+            .filter(|(_, id)| **id == edge)
+            .map(|(pair, _)| pair.map(|i| mesh.positions[i as usize]))
+            .collect();
+        (!segments.is_empty()).then(|| Self::world(MeasureOperand::Polyline(segments.into())))
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct Reading {
+    pub pick: MeasurePick,
+    pub part: Option<Part>,
+    pub ends: Option<[[f32; 3]; 2]>,
+    source: Option<picks::Anchor>,
+}
+
+#[derive(Default, Clone)]
+pub(crate) struct MeasureChain {
+    pub picks: Vec<Reading>,
+    pub pair: Option<[usize; 2]>,
+    pub gap: Option<MeasureGap>,
+    report: Option<Result<workspace::Report, String>>,
+}
+
+impl MeasureChain {
+    pub fn push(&mut self, reading: Reading) {
+        self.picks.push(reading);
+        self.latest();
+    }
+
+    pub fn remove_last(&mut self) {
+        self.picks.pop();
+        self.latest();
+    }
+
+    fn latest(&mut self) {
+        let n = self.picks.len();
+        self.pair = (n >= 2).then(|| [n - 2, n - 1]);
+        self.gap = None;
+        self.report = None;
+    }
+
+    pub fn compare(&mut self, pair: [usize; 2]) -> bool {
+        if pair[0] == pair[1]
+            || pair.iter().any(|&i| i >= self.picks.len())
+            || self.pair == Some(pair)
+        {
+            return false;
+        }
+        self.pair = Some(pair);
+        self.gap = None;
+        self.report = None;
+        true
+    }
+
+    pub fn lines(&self, unit: Unit) -> Vec<String> {
+        let Some([a, b]) = self.pair else {
+            return self
+                .picks
+                .first()
+                .map_or_else(Vec::new, |p| p.pick.describe(unit));
+        };
+        let mut lines = describe_pair(&self.picks[a].pick, &self.picks[b].pick, unit);
+        if let Some(gap) = &self.gap {
+            lines.insert(0, gap.label(unit));
+        }
+        totals(&mut lines, self.picks.iter().map(|p| &p.pick), unit);
+        lines
+    }
+
+    fn labels(&self, doc: &core_document::Document) -> Vec<String> {
+        self.picks
+            .iter()
+            .enumerate()
+            .map(|(i, reading)| {
+                let kind = match reading.part.as_ref().map(|p| &p.geometry) {
+                    Some(MeasureOperand::Patch(_)) => "Mesh patch",
+                    Some(MeasureOperand::Segment(_) | MeasureOperand::Polyline(_)) => "Mesh edge",
+                    _ => match &reading.pick {
+                        MeasurePick::Face { .. } => "Face",
+                        MeasurePick::Edge { .. } => "Edge",
+                        MeasurePick::Point(_) => "Point",
+                        MeasurePick::Datum { name, .. } => name,
+                    },
+                };
+                let kind = reading
+                    .source
+                    .as_ref()
+                    .and_then(|s| s.snap.label())
+                    .unwrap_or(kind);
+                let mut label = format!("{} · {kind}", i + 1);
+                if let Some(body) = reading.body().and_then(|id| doc.body(id)) {
+                    label.push_str(" · ");
+                    label.push_str(&body.name);
+                }
+                label
+            })
+            .collect()
+    }
+}
+
+/// The request token and its answer in the first operand's frame.
 #[derive(Debug, Clone)]
 pub(crate) struct MeasureGap {
     pub token: u64,
@@ -130,6 +289,16 @@ pub(crate) struct MeasureGap {
 }
 
 impl MeasureGap {
+    pub fn label(&self, unit: Unit) -> String {
+        match &self.found {
+            Some(Ok((distance, _, _))) => {
+                format!("Least distance {}", length(*distance as f32, unit))
+            }
+            Some(Err(why)) => format!("Least distance unknown: {why}"),
+            None => "Least distance …".into(),
+        }
+    }
+
     /// The distance and the two closest points in the world, once found.
     pub fn in_world(&self) -> Option<(f32, Vec3, Vec3)> {
         let Some(Ok((distance, a, b))) = &self.found else {
@@ -161,12 +330,7 @@ impl QuickMeasure {
         if let Some(i) = lines.iter().position(|l| l.starts_with("Δx")) {
             lines.drain(i.saturating_sub(1)..=i);
         }
-        let least = match (&gap.found, gap.in_world()) {
-            (_, Some((distance, _, _))) => format!("Least distance {}", length(distance, unit)),
-            (Some(Err(why)), _) => format!("Least distance unknown: {why}"),
-            _ => "Least distance …".to_string(),
-        };
-        lines.insert(0, least);
+        lines.insert(0, gap.label(unit));
         lines
     }
 }
@@ -410,16 +574,17 @@ pub(crate) fn describe_pair(a: &MeasurePick, b: &MeasurePick, unit: Unit) -> Vec
         _ => None,
     };
     if let Some(across) = parallel {
-        lines.push(format!("Distance {}", len(across)));
+        lines.push(format!("Plane separation {}", len(across)));
     } else if let Some((p, (o, n))) = point_and(&|p: &MeasurePick| p.plane()) {
         lines.push(format!("Distance to plane {}", len((p - o).dot(n).abs())));
     } else if let Some((p, (o, d))) = point_and(&|p: &MeasurePick| p.axis()) {
         let d = d.normalize_or_zero();
         let off = (p - o) - d * (p - o).dot(d);
         lines.push(format!("Distance to axis {}", len(off.length())));
-    } else {
+    }
+    if parallel.is_some() || (!a.is_point() && !b.is_point()) || lines.is_empty() {
         let d = pb - pa;
-        lines.push(format!("Distance {}", len(d.length())));
+        lines.push(format!("Picked points {}", len(d.length())));
         lines.push(format!(
             "Δx {}  Δy {}  Δz {}",
             len(d.x.abs()),
@@ -434,8 +599,25 @@ pub(crate) fn describe_pair(a: &MeasurePick, b: &MeasurePick, unit: Unit) -> Vec
         ));
     }
     if let (Some(da), Some(db)) = (a.direction(), b.direction()) {
-        let angle = da.dot(db).clamp(-1.0, 1.0).acos().to_degrees();
-        lines.push(format!("Angle {angle:.2}°"));
+        let dot = da.dot(db).clamp(-1.0, 1.0);
+        let line = |p: &MeasurePick| {
+            matches!(
+                p,
+                MeasurePick::Edge { circle: None, .. }
+                    | MeasurePick::Datum {
+                        datum: DatumPick::Line { .. },
+                        ..
+                    }
+            )
+        };
+        if (line(a) && b.plane().is_some()) || (line(b) && a.plane().is_some()) {
+            lines.push(format!(
+                "Angle to plane {:.2}°",
+                dot.abs().asin().to_degrees()
+            ));
+        } else {
+            lines.push(format!("Angle {:.2}°", dot.acos().to_degrees()));
+        }
     }
     lines
 }
@@ -448,48 +630,52 @@ pub(crate) fn readout_unit(document: &core_document::Document) -> Unit {
         .unwrap_or_else(|| document.display_unit())
 }
 
-/// What the chain of picks reads, one line each: a lone pick's own
-/// measures; then the last pick against the one before it; and with
-/// several, the chain's totals: the path through every pick, every edge's
-/// length when all are edges, every face's area when all are faces.
+/// Quick measure compares the last two entries of the selection.
 pub(crate) fn readout(picks: &[MeasurePick], unit: Unit) -> Vec<String> {
     let mut lines = match picks {
         [] => return Vec::new(),
         [one] => return one.describe(unit),
         [.., a, b] => describe_pair(a, b, unit),
     };
-    if picks.len() > 2 {
-        let path: f32 = picks
-            .windows(2)
-            .map(|w| Vec3::from_array(w[0].point()).distance(Vec3::from_array(w[1].point())))
-            .sum();
-        lines.push(format!(
-            "Path through {} picks {}",
-            picks.len(),
-            length(path, unit)
-        ));
-    }
-    let edges: Option<f32> = picks
-        .iter()
-        .map(|p| match p {
-            MeasurePick::Edge { length, .. } => Some(*length),
-            _ => None,
-        })
-        .sum();
-    if let Some(total) = edges {
-        lines.push(format!("Total length {}", length(total, unit)));
-    }
-    let faces: Option<f64> = picks
-        .iter()
-        .map(|p| match p {
-            MeasurePick::Face { area, .. } => Some(*area),
-            _ => None,
-        })
-        .sum();
-    if let Some(total) = faces {
-        lines.push(format!("Total area {}", area(total, unit)));
-    }
+    totals(&mut lines, picks.iter(), unit);
     lines
+}
+
+fn totals<'a>(
+    lines: &mut Vec<String>,
+    picks: impl ExactSizeIterator<Item = &'a MeasurePick>,
+    unit: Unit,
+) {
+    let n = picks.len();
+    let mut previous = None;
+    let (mut path, mut edges, mut faces) = (0.0, 0.0, 0.0);
+    let (mut edge_count, mut face_count) = (0, 0);
+    for pick in picks {
+        let at = Vec3::from_array(pick.point());
+        if let Some(last) = previous.replace(at) {
+            path += at.distance(last);
+        }
+        match pick {
+            MeasurePick::Edge { length, .. } => {
+                edge_count += 1;
+                edges += *length;
+            }
+            MeasurePick::Face { area, .. } => {
+                face_count += 1;
+                faces += *area;
+            }
+            _ => {}
+        }
+    }
+    if n > 2 {
+        lines.push(format!("Path through {} picks {}", n, length(path, unit)));
+    }
+    if edge_count > 1 || (n > 2 && edge_count > 0) {
+        lines.push(format!("Total length {}", length(edges, unit)));
+    }
+    if face_count > 1 || (n > 2 && face_count > 0) {
+        lines.push(format!("Total area {}", area(faces, unit)));
+    }
 }
 
 /// What a click with the tool armed picks: the edge under the cursor, else
@@ -508,18 +694,45 @@ pub(crate) fn pick_at(
         return edge;
     }
     let point = point?;
-    let face = body_mesh.and_then(|mesh| {
-        let face = crate::app::input::face_ref_from_mesh(mesh, Vec3::from_array(point))?;
-        let (id, sub) = crate::app::input::face_submesh(mesh, 0, None, face.point, face.normal)?;
-        Some(MeasurePick::Face {
+    let face = body_mesh.and_then(|mesh| Some(picked_face(mesh, 0, None, point, solid_area)?.0));
+    Some(face.unwrap_or(MeasurePick::Point(point)))
+}
+
+/// Keep the selected triangles only when they are needed for a mesh measure.
+pub fn picked_face(
+    mesh: &TriMesh,
+    revision: u64,
+    hit: Option<HoveredTriangle>,
+    point: [f32; 3],
+    solid_area: impl FnOnce(u32) -> Option<f64>,
+) -> Option<(MeasurePick, Option<TriMesh>)> {
+    let face = face_ref_at_pick(mesh, revision, hit, Vec3::from_array(point))?;
+    let id = face_id_at_pick(mesh, revision, hit, face.point);
+    let (area, patch) = match id.and_then(solid_area) {
+        Some(area) => (area, None),
+        None => {
+            let (_, mesh) = face_submesh(mesh, revision, hit, face.point, face.normal)?;
+            (mesh_area(&mesh), Some(mesh))
+        }
+    };
+    let surface = if id.is_none() {
+        Some(FaceSurface::Plane {
+            origin: face.point,
+            normal: face.normal,
+        })
+    } else {
+        face.surface
+    };
+    Some((
+        MeasurePick::Face {
             point: face.point,
             normal: face.normal,
-            surface: face.surface,
-            area: id.and_then(solid_area).unwrap_or_else(|| mesh_area(&sub)),
+            surface,
+            area,
             body: None,
-        })
-    });
-    Some(face.unwrap_or(MeasurePick::Point(point)))
+        },
+        patch,
+    ))
 }
 
 /// The area of face `face` of `body`'s drawn mesh, integrated by the
@@ -531,10 +744,22 @@ pub(crate) fn solid_face_area(
     body: core_document::BodyId,
     face: u32,
 ) -> Option<f64> {
-    use kernel_api::KernelQueries as _;
     let derived = document.derived();
-    let blob = derived.imported_brep_blob_arc(body)?;
-    let mesh = &derived.imported_geometry(body)?.mesh;
+    area_on(
+        &derived.imported_geometry(body)?.mesh,
+        derived.imported_brep_blob(body)?,
+        document.body_placement(body).inverse(),
+        face,
+    )
+}
+
+fn area_on(
+    mesh: &TriMesh,
+    blob: &[u8],
+    into_solid: core_document::BodyPlacement,
+    face: u32,
+) -> Option<f64> {
+    use kernel_api::KernelQueries as _;
     let corner = |i: u32| Vec3::from_array(mesh.positions[i as usize]);
     let (middle, normal) = mesh
         .faces
@@ -546,7 +771,6 @@ pub(crate) fn solid_face_area(
             ((a + b + c) / 3.0, (b - a).cross(c - a))
         })
         .max_by(|x, y| x.1.length_squared().total_cmp(&y.1.length_squared()))?;
-    let into_solid = document.body_placement(body).inverse();
     let probe = kernel_api::FaceProbe {
         point: into_solid.point(middle.to_array()).map(f64::from),
         normal: into_solid
@@ -554,7 +778,7 @@ pub(crate) fn solid_face_area(
             .map(f64::from),
         name: mesh.face_names.get(face as usize).copied().unwrap_or(0),
     };
-    match kernel_ogeom::QUERIES.face_area(&blob, &probe) {
+    match kernel_ogeom::QUERIES.face_area(blob, &probe) {
         Ok(area) => Some(area),
         Err(e) => {
             tracing::debug!(target: "printcad.kernel", "a face's area was summed from its triangles: {e}");
@@ -757,7 +981,7 @@ mod tests {
             &plane(7.5, [0.0, 0.0, -1.0]),
             Unit::Mm,
         );
-        assert!(lines[0].starts_with("Distance 7.50"), "{lines:?}");
+        assert!(lines[0].contains("7.50 mm"), "{lines:?}");
         assert!(lines.iter().any(|l| l == "Angle 180.00°"), "{lines:?}");
     }
 
@@ -943,7 +1167,7 @@ mod tests {
     fn a_chain_of_picks_adds_up() {
         let edge = |x: f32, length: f32| edge([x, 0.0, 0.0], [0.0, 1.0, 0.0], length);
         let lines = readout(&[edge(0.0, 4.0), edge(3.0, 5.0), edge(7.0, 6.0)], Unit::Mm);
-        assert_eq!(lines[0], "Distance 4.00 mm", "the last two: {lines:?}");
+        assert!(lines[0].contains("4.00 mm"), "the last two: {lines:?}");
         assert!(lines.contains(&"Path through 3 picks 7.00 mm".to_string()));
         assert!(lines.contains(&"Total length 15.00 mm".to_string()));
         assert!(lines.iter().all(|l| !l.starts_with("Total area")));
@@ -956,6 +1180,39 @@ mod tests {
         );
         assert_eq!(readout(&faces[..1], Unit::Mm), faces[0].describe(Unit::Mm));
         assert!(readout(&[], Unit::Mm).is_empty());
+    }
+
+    #[test]
+    fn comparing_non_adjacent_picks_keeps_the_mixed_chain_and_retires_the_gap() {
+        let mut chain = MeasureChain::default();
+        for pick in [
+            edge([0.; 3], [1., 0., 0.], 4.),
+            edge([3., 0., 0.], [0., 0., 1.], 6.),
+            plane(5., [0., 0., 1.]),
+        ] {
+            chain.push(Reading {
+                pick,
+                part: None,
+                source: None,
+                ends: None,
+            });
+        }
+        assert!(chain.lines(Unit::Mm).iter().any(|l| l.contains("90.00°")));
+        chain.gap = Some(MeasureGap {
+            token: 1,
+            first_placement: Default::default(),
+            found: None,
+        });
+        assert!(chain.compare([0, 2]));
+        assert!(!chain.compare([1, 1]));
+        assert!(chain.gap.is_none());
+        let lines = chain.lines(Unit::Mm);
+        assert!(lines.iter().any(|l| l.ends_with(" 0.00°")));
+        assert!(lines.contains(&"Total length 10.00 mm".into()));
+        assert!(lines.contains(&"Total area 100.00 mm²".into()));
+        chain.remove_last();
+        assert!(chain.lines(Unit::Mm)[0].contains("3.00 mm"));
+        assert!(!chain.compare([0, 2]));
     }
 
     /// The kernel is asked between the last two picks, when both are faces

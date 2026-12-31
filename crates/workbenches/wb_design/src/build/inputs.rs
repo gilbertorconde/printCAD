@@ -337,7 +337,7 @@ pub(super) fn borrow_inputs(document: &Document, body: BodyId) -> Vec<(FeatureId
 
 /// The bodies whose solids `body` is built against: the tool bodies of its
 /// Booleans and the sources of the faces and edges it borrows live.
-pub(super) fn followed_bodies(document: &Document, body: BodyId) -> Vec<BodyId> {
+pub(crate) fn followed_bodies(document: &Document, body: BodyId) -> Vec<BodyId> {
     let mut followed: Vec<BodyId> = boolean_tools(document, body)
         .into_iter()
         .map(|(_, tool)| tool)

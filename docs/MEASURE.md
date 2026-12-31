@@ -11,24 +11,44 @@ to it and starts the check.
 
 ## The measure tool
 
-**Measure** on the view's pill (or Inspect › Measure) arms the tool; press it again, or Escape, to
-put it away. It has no key by default; Preferences › Keyboard can give it
-one. While it is armed, clicks in the view pick things to measure instead
-of selecting them, and a prompt beside the cursor says what to pick next.
-Pan, orbit and zoom work as always ([Camera](CAMERA.md)).
+Choose the **Measure** caliper on the view toolbar or **Inspect › Measure**.
+Start in **Auto**. Click a feature, then pause over another one to preview
+the result in amber. Click to keep it. Blue marks show the picks already
+made. Move the pointer off the model to see just the confirmed result.
+Pan, orbit and zoom still work ([Camera](CAMERA.md)). Press Escape or
+choose the caliper again to put the tool away.
 
-A click picks, in this order:
+![Measuring two holes on a mounting plate](images/measure-spacing.png)
 
-- the edge under the cursor, when one is within reach
-- a datum (a plane, a line, a point or a coordinate system's origin)
-- the face under the cursor, the whole face and not just the point
-- else the point clicked
+Drag the card aside or drag a dimension label to move it without changing
+the measurement. Click a label to copy its value. Hover over a dimension
+to see what it belongs to.
+
+### Picking precisely
+
+An edge within reach takes priority, then a datum, a face and finally the
+point clicked. At the end of a straight edge you can pick the vertex.
+Press **Tab** while pointing at the model to cycle through the available
+candidates. These include straight-edge endpoints and midpoints, circle
+centers, the area center of a face's triangles, a point projected onto a
+cylinder axis, the point under the cursor and CAD faces behind it. Check
+the highlighted geometry and snap label before clicking. A center can lie
+outside the material, for instance in the hole of a ring.
 
 Each pick is pinned with a dot numbered 1, 2, 3… in the order picked, the
-same size on screen at any zoom; the picks are joined by a line, and the
-readout stands beside the last two. In the split view a pick on a body of
-the pane beside the viewport is pinned there. The log keeps every readout
-too.
+same size on screen at any zoom. In split view, pins stay in their own
+panes. The solid line follows the picks in order.
+
+Pick on one body or across bodies, including open surfaces. On a mesh,
+an edge is a drawn boundary or crease segment, and a patch is the flat
+area connected across triangle edges. A gap, a fold or a shared corner
+alone does not join two areas. Where an import identifies whole faces and
+edges, a pick covers the whole named face or edge, even on a curve.
+
+The tool uses exact shapes where available. **Mesh patch** and **Mesh
+edge** identify triangle and outline measurements, not the original
+smooth surface or curve. No closed volume or conversion to a solid is
+required for measuring a face or edge.
 
 ### One pick
 
@@ -48,46 +68,108 @@ too.
 
 The second pick is measured against the first:
 
-- **Distance** between them. Two parallel flat faces or datum planes read
-  the distance square across. A point against a plane reads **Distance to
-  plane**, and against an axis **Distance to axis**, both square to it.
-  Otherwise the distance is between the points picked, with its Δx, Δy
-  and Δz.
-- **Least distance** when both picks are faces or edges of bodies: the
-  kernel works out the shortest distance between the two, face to face,
-  edge to edge or edge to face, and a dashed line joins the closest
-  points. It reads "…" while it is being worked out.
+- **Picked points** measures between the click locations and shows the
+  signed X, Y and Z differences. **Plane separation** measures square
+  across parallel planes, even when their finite faces don't overlap.
+  A point against a plane or axis reads the perpendicular distance.
+- **Least distance** is the shortest distance between the selected
+  finite shapes, not their infinite planes or the two click positions.
+  For example, two disjoint faces in the same plane have zero plane
+  separation but can have a nonzero gap. The kernel computes the
+  closest points in the background.
 - **Axis distance** when both have an axis: a round face, a circular edge
   or a datum line.
+- For a cylinder parallel to a plane, **Axis to plane** uses its centerline.
+  **Cylinder to plane** subtracts the radius when the plane is outside the
+  cylinder. Use **Least distance** for the trimmed faces.
 - **Angle** when both have a direction: a straight edge's, a circle's or
   a round face's axis, a flat face's normal, a datum plane's normal or a
-  datum line's direction.
+  datum line's direction. **Angle to plane** is 0° for a parallel line
+  and 90° for a perpendicular one.
 
 ### Chains
 
 Picks run on in a chain: each new pick is measured against the one before
-it, and the chain's totals follow it:
+it. With three or more picks, choose any two numbered entries in the
+card to compare them without changing the chain or its totals:
 
-- **Path through N picks**: the length of the line through every pick.
-- **Total length** when every pick is an edge.
-- **Total area** when every pick is a face.
+- **Path**: the length of the line through every pick.
+- **Total length** adds the picked edges, even in a mixed chain.
+- **Total area** adds the picked faces and patches.
 
-A click on empty space starts the chain over, as does **Start over** on
-the tool's bar under the view toolbar.
+**Remove last** undoes one pick. **Clear** or clicking empty space
+clears the chain without putting the tool away.
 
-### Units
+### Choosing a measurement
 
-The tool's bar sets the unit its readout is in: **Document** (the
-document's own unit) or mm, cm, m, in or ft. The choice is saved with the
-document.
+**Auto** chooses a reading from the geometry. Change the mode in the card
+to ask for a particular result without picking again.
+
+| Mode | What to pick |
+| --- | --- |
+| Distance | Two shapes for the closest points, or two point snaps. The X, Y and Z differences are projections onto the document axes. |
+| Angle | Two directions, or three points with the vertex in the middle. |
+| Diameter | A circular edge or a round surface. Expand Details for radius. |
+| Path | A series of points or edges. |
+| Area | Faces, a closed chain of straight edges, or the corners of a planar polygon in order. |
+| Thickness | A surface, away from a corner. The probe runs inward along the normal. |
+| Clearance | One face or edge on each of two bodies. This compares the bodies, not just the picked parts. |
+| Bounds | A body. The three dimensions are aligned with the document axes. |
+
+### Checking a print
+
+Use **Thickness** for a local reading through the material. A wall map
+samples the body at mesh vertices. Set the minimum wall in millimetres.
+Red is below 90% of the threshold, amber is at the threshold, and green
+is above 110%. Gray means no measurement, not zero thickness. A small
+thin spot between samples can be missed.
+
+**Clearance** reports separate, touching or intersecting bodies, including
+one inside the other. On open geometry, a surface gap does not establish
+whether there is a material overlap. The card marks this as unknown.
+
+![Wall thickness on the selected part](images/measure-thickness.png)
+
+**Bounds** checks the size against the configured printer's build
+volume. It tests whether the part fits after translation in its current
+orientation, not the current location on the bed or a rotated arrangement.
+
+### Keeping measurements
+
+Choose **Pin** to leave a dimension in the viewport and start another.
+Hide or show the pins together. The history lets you return to a reading,
+copy it, pin it or remove it. The tab keeps up to 24 unpinned readings
+plus its pins. These are working measurements, not saved annotations.
+When a body changes, a measurement follows the geometry it can identify.
+If a reference is lost, the history flags it rather than showing the old
+number as current.
+
+### Units and reuse
+
+Choose **Doc** to follow the document unit or override it with mm,
+cm, m, in or ft. The document saves this unit choice. Decimal precision
+affects display and copying, not the value used by a formula.
+Copy the number alone or with its unit from the card.
+
+Open **…** beside a confirmed reading. **Create parameter** stores an
+editable snapshot in a variable set. **Create reference** stores a live
+dimension for supported geometry, such as a hole diameter or a distance
+between parallel faces. Both copy the formula name to the clipboard.
+For example, use `Reference.value + 0.2 mm` on a different body.
+Formulas cannot drive the geometry they measure, even through a variable.
+See [Variables and formulas](VARIABLES.md).
+
+For **Send to field**, first focus an editable length or angle field.
+Leave it visible while measuring. The field must accept the quantity;
+this action does not replace an existing formula.
 
 ## Quick measure in the status bar
 
 The status bar can show what the selection measures, without the tool:
 right-click the bar and turn on **Quick measure** (it starts off). Select
 faces and edges as usual ([Editing](EDITING.md)) and the bar reads them
-as the tool would: one face's area and sizes, the least distance and
-angle between the last two, the totals of several. The bar shows the
+as the tool would: one face's area and sizes, the least distance between
+two exact parts, angles and totals. The bar shows the
 first lines; hovering it shows them all. It reads in the document's unit.
 
 ## Mass of the selection

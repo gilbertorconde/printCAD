@@ -22,6 +22,7 @@ mod rows;
 mod sections;
 mod select;
 mod tabs;
+mod transfer;
 
 pub use buttons::{
     TOOL_MENU_STRIP, ToolButtonState, accent_outline_button, check_row, destructive_button,
@@ -44,6 +45,9 @@ pub use rows::{
 pub use sections::{section_fold, section_fold_actions, section_header};
 pub use select::{SelectOptions, fitted_menu, select_control, select_field};
 pub use tabs::{Tab, TabReorder, TabResponse, tab_plus};
+pub use transfer::{
+    can_send_measure, clear_measure_target, number as measured_number, send_measure,
+};
 
 #[cfg(test)]
 mod accessibility_tests {

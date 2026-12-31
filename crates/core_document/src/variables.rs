@@ -200,7 +200,12 @@ impl crate::Document {
     /// renamed feature's old one, which formulas are rewritten to), would
     /// leave those formulas unable to tell which object they read.
     pub fn name_refusal(&self, feature: Option<FeatureId>, name: &str) -> Option<String> {
-        let is_set = |n: &crate::FeatureNode| n.workbench_id.as_str() == VARIABLES_KIND;
+        let is_set = |n: &crate::FeatureNode| {
+            matches!(
+                n.workbench_id.as_str(),
+                VARIABLES_KIND | crate::reference::REFERENCE_KIND
+            )
+        };
         let renamed = feature.and_then(|id| self.get_feature_meta(id));
         let others: Vec<&crate::FeatureNode> = self
             .feature_tree()

@@ -35,6 +35,36 @@ pub enum MeasuredPart {
     Edge,
 }
 
+/// Geometry selected for a least-distance measure. B-rep picks are local
+/// to their body; mesh segments and patches carry world-space points.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub enum MeasureOperand {
+    Brep {
+        blob: Arc<Vec<u8>>,
+        part: MeasuredPart,
+        near: [f64; 3],
+    },
+    Segment([[f32; 3]; 2]),
+    /// Every drawn segment of one selected mesh edge.
+    Polyline(Arc<Vec<[[f32; 3]; 2]>>),
+    /// Only the selected connected flat patch, including its holes.
+    Patch(Arc<kernel_api::TriMesh>),
+}
+
+impl MeasureOperand {
+    fn geometry(&self) -> kernel_ogeom::MeasureGeometry<'_> {
+        match self {
+            Self::Brep { blob, part, near } => match part {
+                MeasuredPart::Face => kernel_ogeom::MeasureGeometry::Face { blob, near: *near },
+                MeasuredPart::Edge => kernel_ogeom::MeasureGeometry::Edge { blob, near: *near },
+            },
+            Self::Segment(points) => kernel_ogeom::MeasureGeometry::Segment(*points),
+            Self::Polyline(segments) => kernel_ogeom::MeasureGeometry::Polyline(segments),
+            Self::Patch(mesh) => kernel_ogeom::MeasureGeometry::Patch(mesh),
+        }
+    }
+}
+
 /// Job submitted from the UI thread to the kernel worker.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub enum KernelRequest {
@@ -44,18 +74,14 @@ pub enum KernelRequest {
         path: PathBuf,
         detail: TessellationSettings,
     },
-    /// The least distance between two faces or edges of solids: each the
-    /// part of its snapshot nearest a point in the solid's own frame, the
-    /// second solid placed in the first's frame by `second_in_first`.
+    /// The least distance between selected geometry, with the second
+    /// operand placed in the first operand's frame by `second_in_first`.
+    /// A mesh operand's frame is world space; a B-rep's is body-local.
     MinDistance {
         body_id: Uuid,
         token: u64,
-        first: Arc<Vec<u8>>,
-        first_part: MeasuredPart,
-        first_near: [f64; 3],
-        second: Arc<Vec<u8>>,
-        second_part: MeasuredPart,
-        second_near: [f64; 3],
+        first: MeasureOperand,
+        second: MeasureOperand,
         second_in_first: [[f64; 4]; 4],
     },
     /// Measure a body's snapshot: volume, area, centre of mass.
@@ -185,8 +211,7 @@ pub enum KernelResponse {
         revision: u64,
         result: Result<kernel_api::PhysicalProperties, String>,
     },
-    /// The least distance between two faces, and the closest points on
-    /// each, in the first face's solid's own frame.
+    /// The least distance and closest points in the first operand's frame.
     MinDistance {
         body_id: Uuid,
         token: u64,
@@ -593,8 +618,8 @@ impl KernelWorker {
         }
     }
 
-    /// Submit a least-distance measure between two faces; one response
-    /// arrives, tagged with `token`.
+    /// Submit a least-distance measure between two selected parts; one
+    /// response arrives, tagged with `token`.
     pub fn request_min_distance(&mut self, request: KernelRequest) {
         if matches!(request, KernelRequest::MinDistance { .. }) && self.tx.send(request).is_ok() {
             self.in_flight = self.in_flight.saturating_add(1);
@@ -1168,26 +1193,16 @@ fn serve_request(
                 body_id,
                 token,
                 first,
-                first_part,
-                first_near,
                 second,
-                second_part,
-                second_near,
                 second_in_first,
             } => {
-                use kernel_api::KernelQueries;
-                let queries = &kernel_ogeom::QUERIES;
-                let part_of = |brep: &[u8], part, near| match part {
-                    MeasuredPart::Face => queries.face_of(brep, near),
-                    MeasuredPart::Edge => queries.edge_of(brep, near),
-                };
-                let result = part_of(&first, first_part, first_near)
-                    .and_then(|a| {
-                        let b = part_of(&second, second_part, second_near)?;
-                        queries.gap(&a, &b, &second_in_first)
-                    })
-                    .map(|gap| (gap.distance_mm, gap.on_a, gap.on_b))
-                    .map_err(|e| e.to_string());
+                let result = kernel_ogeom::minimum_distance(
+                    first.geometry(),
+                    second.geometry(),
+                    &second_in_first,
+                )
+                .map(|gap| (gap.distance_mm, gap.on_a, gap.on_b))
+                .map_err(|e| e.to_string());
                 KernelResponse::MinDistance {
                     body_id,
                     token,
@@ -1288,6 +1303,8 @@ fn serve_request(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod measure;
 
     #[test]
     fn a_solid_built_once_is_found_again_by_what_it_was_built_from() {

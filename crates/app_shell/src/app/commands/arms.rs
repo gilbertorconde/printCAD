@@ -191,11 +191,11 @@ impl PrintCadApp {
     }
 
     /// The measure tool's picks dropped, the tool kept in hand.
-    pub(super) fn clear_measure(&mut self) {
-        if let Some(picks) = &mut self.session.tools.measure {
-            picks.clear();
+    pub(crate) fn clear_measure(&mut self) {
+        if let Some(chain) = &mut self.session.tools.measure {
+            *chain = Default::default();
+            self.session.tools.measurements.reset_active();
         }
-        self.session.tools.measure_gap = None;
     }
 
     /// Ask the kernel's work of each body that takes it, as one step.
