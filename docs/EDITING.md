@@ -893,15 +893,15 @@ pipe's path.
 - To browse the build by clicking rows, enable **Preferences → Input →
   Selection actions → Move the history marker when selecting a feature**.
   Selecting the last feature shows the full history.
-- Pointing at a feature's row, or selecting it, tints the rows of the
-  features that use it (a sketch's pads and pockets); a selected feature
-  tints its inputs too (a pad's sketch).
 - Select a feature and open **Graph** beside **Data** below the tree.
   Follow the arrows from inputs through the selection to consumers. Formula
   links name the property or variable they read. External geometry and
   linked bodies have their own links. Click a node to reveal its tree row
   and explore its inputs without moving the history marker. Switch back
   to **Data** to edit the selected item.
+- Pointing at a feature's row, or selecting it, tints the rows of the
+  features that use it (a sketch's pads and pockets); a selected feature
+  tints its inputs too (a pad's sketch).
 - A thin green bar under a body's tip row (under the last feature when
   the whole history builds) marks where the body stops. Drag it up or
   down the history: the tip follows the row under the pointer and the
