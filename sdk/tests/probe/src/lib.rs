@@ -61,6 +61,7 @@ impl Bench for Probe {
                 id: "test.probe.card".into(),
                 label: "Size card".into(),
                 behavior: ToolBehavior::Action,
+                disabled_hint: "Select two faces to compare.".into(),
                 ..Default::default()
             }],
             commands: [
@@ -344,12 +345,17 @@ impl Bench for Probe {
         }
     }
 
-    fn frame(&mut self, _pointer: &Pointer) -> Frame {
+    fn frame(&mut self, pointer: &Pointer) -> Frame {
         self.frames += 1;
         let mut frame = Frame {
             animating: self.moving,
             ..Default::default()
         };
+        if pointer.faces.len() == 2 {
+            frame.suggested.push("test.probe.card".into());
+        } else {
+            frame.disabled.push("test.probe.card".into());
+        }
         if let Some(field) = &self.field {
             frame.kept.push(KeptMesh {
                 handle: field.handle(),

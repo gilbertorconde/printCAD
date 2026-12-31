@@ -270,12 +270,15 @@ impl PrintCadApp {
                     })
                     .cloned()
                     .ok_or_else(|| CommandError::bad("id", "is not a tool"))?;
+                if let Some(reason) = self.tool_blocker(&bench, id) {
+                    return Err(CommandError::bad("id", reason));
+                }
                 if bench != self.session.active_workbench.0 {
                     self.switch_workbench_for_flow(bench.clone());
                 }
-                let tools = self.registry.tools_for(&bench).unwrap_or_default().to_vec();
+                let tools = self.registry.tools_for(&bench).unwrap_or_default();
                 if let Some(tool) = tools.iter().find(|t| t.id == id) {
-                    self.session.active_tool.activate(&tools, tool, id);
+                    self.session.active_tool.activate(tools, tool, id);
                 }
                 Ok(Value::Null)
             }

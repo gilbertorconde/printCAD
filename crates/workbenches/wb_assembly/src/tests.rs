@@ -280,7 +280,7 @@ fn the_couple_tool_ties_two_hinges_records_as_the_command_and_follows_a_ratio() 
     let mut wb = AssemblyWorkbench::default();
     {
         let mut ctx = context(&mut doc);
-        assert!(wb.is_tool_enabled("asm.couple", &ctx));
+        assert!(wb.tool_state("asm.couple", &ctx).reason.is_none());
         activate(&mut wb, &mut ctx, "asm.couple");
     }
     let Some(Task::Coupling { id, .. }) = wb.tab.task.clone() else {

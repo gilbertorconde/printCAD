@@ -24,7 +24,7 @@ pub use features::BenchFeatures;
 pub use output::BenchOutput;
 pub use panels::BenchPanels;
 pub use parameters::BenchParameters;
-pub use tools::BenchTools;
+pub use tools::{BenchTools, ToolState};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 pub struct WorkbenchId(String);

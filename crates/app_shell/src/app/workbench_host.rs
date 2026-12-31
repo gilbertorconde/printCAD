@@ -194,7 +194,11 @@ impl PrintCadApp {
             hovered_world_pos: self.session.hover.world_pos,
             hovered_body_id: self.session.hover.body,
             hovered_base_plane: None,
-            selected_body_id: self.session.active_body_id.map(|id| id.0),
+            selected_body_id: self
+                .session
+                .selection
+                .body
+                .or_else(|| self.session.active_body_id.map(|id| id.0)),
             cursor_viewport_pos: None,
             active_document_object: self.session.active_document_object,
             selected_features: self.session.selection.features(),

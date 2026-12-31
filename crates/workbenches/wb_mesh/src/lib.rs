@@ -8,6 +8,7 @@
 // tests and the kernel bench use; the panel-only state and helpers go unused there.
 #![cfg_attr(not(feature = "egui"), allow(dead_code, unused_imports))]
 
+use core_document::workbench::ToolState;
 use core_document::{
     Args, BenchBuild, BenchCommands, BodyId, CommandArgs, CommandError, CommandResult, CommandSpec,
     CommandTable, Document, FeatureId, FeatureInfo, FeatureNode, InputResult, MeshPlan, ParamKind,
@@ -444,22 +445,34 @@ impl core_document::BenchFeatures for MeshWorkbench {
 }
 
 impl core_document::BenchTools for MeshWorkbench {
-    fn is_tool_enabled(&self, tool_id: &str, ctx: &WorkbenchRuntimeContext) -> bool {
+    fn tool_state(&self, tool_id: &str, ctx: &WorkbenchRuntimeContext) -> ToolState<'_> {
         let Some(body) = ctx.selected_body_id.map(BodyId) else {
-            return false;
+            return ToolState::blocked(if tool_id == DEVIATION {
+                "Select a body to compare with its original mesh."
+            } else {
+                "Select a mesh body or import a scan."
+            });
         };
-        let mesh = ctx.document.is_mesh_body(body) || ctx.document.mesh_start(body).is_some();
+        let start = ctx.document.mesh_start(body).is_some();
         match tool_id {
-            DELETE => {
-                mesh && ctx
-                    .current_marking()
-                    .is_some_and(|m| m.body == body && m.vertices.iter().any(|v| *v))
+            DEVIATION => ToolState::ready(if start { 85 } else { 0 }),
+            _ if !start && !ctx.document.is_mesh_body(body) => {
+                ToolState::blocked("This is not a mesh body. Select a mesh or import a scan.")
             }
-            ISLANDS | FLIP | CUT | SPLIT => mesh && self.tab.task.is_none(),
-            id if steps::is_tool(id) => mesh && self.tab.task.is_none(),
-            DEVIATION => true,
-            CROSSINGS => mesh,
-            _ => false,
+            CROSSINGS => ToolState::ready(90),
+            DELETE => match ctx.current_marking() {
+                Some(m) if m.body != body => ToolState::blocked(
+                    "A different mesh is marked. Select that body or mark this mesh.",
+                ),
+                Some(m) if m.vertices.iter().any(|v| *v) => ToolState::ready(0),
+                _ => ToolState::blocked("Mesh selected. Mark the region to delete."),
+            },
+            _ if self.tab.task.is_some() => {
+                ToolState::blocked("Finish or cancel the mesh edit first.")
+            }
+            ISLANDS | FLIP | CUT | SPLIT => ToolState::ready(0),
+            id if steps::is_tool(id) => ToolState::ready(0),
+            _ => ToolState::blocked("Choose a Mesh tool."),
         }
     }
 
@@ -1328,7 +1341,10 @@ mod tests {
                 revision: revision + u64::from(stale),
                 vertices: Arc::new(vec![true, true, true, false]),
             });
-            assert_eq!(wb.is_tool_enabled(DELETE, &ctx), !stale);
+            let delete = wb.tool_state(DELETE, &ctx);
+            assert_eq!(delete.reason.is_none(), !stale);
+            assert_eq!(delete.relevance, 0);
+            assert!(wb.tool_state(CROSSINGS, &ctx).relevance > 0);
             let made = wb.run_command(DELETE, &CommandArgs::new(), &mut ctx);
             assert_eq!(made.is_ok(), !stale, "{made:?}");
             assert_eq!(wb.mesh_plans(ctx.document).len(), usize::from(!stale));

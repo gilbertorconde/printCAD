@@ -172,6 +172,13 @@ The command behind it is `project.import` ([Scripting](SCRIPTING.md)).
   the view toolbar's pick filter (Faces only, Edges only) asks for them.
   Ctrl adds to what is selected.
 
+Hover a dimmed tool in the toolbar or a menu to see what it needs and
+how to supply the missing input. In **Ctrl+K**, highlight the tool to read
+the same hint without leaving the keyboard. Enter does not run a blocked
+tool. A tool that takes more picks after it starts can still be available.
+
+![Pocket in command search with the missing solid explained below the results](images/pocket-requirements.png)
+
 Tools are enabled only when their input exists:
 
 | Tools | Need |

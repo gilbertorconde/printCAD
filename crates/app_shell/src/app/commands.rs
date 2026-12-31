@@ -500,6 +500,19 @@ impl PrintCadApp {
         }
     }
 
+    /// Repeat and explicit app.tool calls can outlive the selection that
+    /// made the original button available.
+    pub(crate) fn tool_blocker(&mut self, bench: &crate::WorkbenchId, id: &str) -> Option<&str> {
+        let params = self.overlay_ctx_params();
+        let mut ctx = params.context(&mut self.session.document, &self.registry);
+        ctx.selected_face = self.session.selection.face();
+        ctx.selected_faces = self.session.selection.face_refs();
+        let Ok(owner) = self.registry.workbench(bench) else {
+            return Some("Workbench unavailable.");
+        };
+        owner.tool_state(id, &ctx).reason
+    }
+
     /// Start the last tool started again, as its button would, when its
     /// bench is the one in use.
     fn repeat_last_tool(&mut self) {
@@ -511,6 +524,10 @@ impl PrintCadApp {
             app_log::info("The last tool belongs to another workbench");
             return;
         }
+        if let Some(reason) = self.tool_blocker(&bench, &id) {
+            app_log::info(reason.to_owned());
+            return;
+        }
         let Ok(tools) = self.registry.tools_for(&bench) else {
             return;
         };
@@ -518,7 +535,14 @@ impl PrintCadApp {
         let Some(tool) = tools.iter().find(|t| t.id == base) else {
             return;
         };
-        if tool.planned.is_some() {
+        if tool.planned.is_some()
+            || core_document::tool_variant(&id).is_some_and(|variant| {
+                !tool
+                    .variants
+                    .iter()
+                    .any(|v| v.id == variant && v.planned.is_none())
+            })
+        {
             return;
         }
         self.session.active_tool.activate(tools, tool, &id);

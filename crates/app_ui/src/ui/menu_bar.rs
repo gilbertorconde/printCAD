@@ -17,6 +17,7 @@ pub struct MenuBarInputs<'a> {
     /// The keys each command answers to, shown beside its row.
     pub keymap: &'a super::keymap::Keymap,
     pub registry: &'a DocumentService,
+    pub ctx: &'a core_document::WorkbenchRuntimeContext<'a>,
     pub document_name: &'a str,
     pub document_dirty: bool,
     /// "Body › Sketch001" while a sketch is being edited.
@@ -684,15 +685,15 @@ pub fn draw_menu_bar(
                         .map(|wb| (WorkbenchId::from(wb.id.as_str()), wb.label.clone()))
                         .collect();
                     for (wb_id, label) in benches {
-                        let tools: Vec<_> = inputs
-                            .registry
-                            .tools_for(&wb_id)
-                            .map(|t| t.to_vec())
-                            .unwrap_or_default();
+                        let tools = inputs.registry.tools_for(&wb_id).unwrap_or_default();
+                        let Ok(bench) = inputs.registry.workbench(&wb_id) else {
+                            continue;
+                        };
                         ui.menu_button(menu_title(&label), |ui| {
                             fitted_menu(ui, |ui| {
                                 let mut last_category: Option<String> = None;
-                                for tool in &tools {
+                                for tool in tools {
+                                    let why = bench.tool_state(&tool.id, inputs.ctx).reason;
                                     if last_category.is_some() && tool.category != last_category {
                                         ui.separator();
                                     }
@@ -702,7 +703,11 @@ pub fn draw_menu_bar(
                                         ui.ctx(),
                                         tool.icon.unwrap_or("more"),
                                         16.0,
-                                        if tool.planned.is_some() { TEXT3 } else { TEXT2 },
+                                        if tool.planned.is_some() || why.is_some() {
+                                            TEXT3
+                                        } else {
+                                            TEXT2
+                                        },
                                     ) {
                                         Some(image) => egui::Button::image_and_text(image, text),
                                         None => egui::Button::new(text),
@@ -710,7 +715,10 @@ pub fn draw_menu_bar(
                                     if let Some(keys) = key(&tool.id) {
                                         button = button.shortcut_text(keys);
                                     }
-                                    let r = ui.add_enabled(tool.planned.is_none(), button);
+                                    let r = ui.add_enabled(
+                                        tool.planned.is_none() && why.is_none(),
+                                        button,
+                                    );
                                     if let Some(note) = tool.planned {
                                         r.on_disabled_hover_text(format!(
                                             "{} (planned)\n{note}",
@@ -718,8 +726,12 @@ pub fn draw_menu_bar(
                                         ));
                                         continue;
                                     }
+                                    if let Some(reason) = why {
+                                        r.on_disabled_hover_text(reason);
+                                        continue;
+                                    }
                                     if r.clicked() {
-                                        active_tool.activate(&tools, tool, &tool.id);
+                                        active_tool.activate(tools, tool, &tool.id);
                                         ui.close();
                                     }
                                 }
@@ -761,29 +773,37 @@ pub fn draw_menu_bar(
                             let benches = REGISTERED_WORKBENCHES.lock().unwrap().clone();
                             for wb in benches.iter() {
                                 let bench = WorkbenchId::from(wb.id.as_str());
-                                let checks: Vec<_> = inputs
+                                let Ok(owner) = inputs.registry.workbench(&bench) else {
+                                    continue;
+                                };
+                                let mut checks = inputs
                                     .registry
                                     .tools_for(&bench)
-                                    .map(|t| t.to_vec())
                                     .unwrap_or_default()
-                                    .into_iter()
+                                    .iter()
                                     .filter(|t| {
                                         t.planned.is_none()
                                             && t.category.as_deref()
                                                 == Some(core_document::INSPECT_CATEGORY)
                                     })
-                                    .collect();
-                                if checks.is_empty() {
+                                    .peekable();
+                                if checks.peek().is_none() {
                                     continue;
                                 }
                                 ui.separator();
                                 ui.label(RichText::new(&wb.label).font(sans(FONT_XS)).color(TEXT3));
                                 for tool in checks {
-                                    if item_needing_document(
+                                    let why = if have_document {
+                                        owner.tool_state(&tool.id, inputs.ctx).reason
+                                    } else {
+                                        Some("Open or create a document first.")
+                                    };
+                                    if item_when(
                                         ui,
                                         &tool.label,
                                         key(&tool.id),
-                                        have_document,
+                                        why.is_none(),
+                                        why.unwrap_or_default(),
                                     ) {
                                         result.activate_tool =
                                             Some((ActiveWorkbench(bench.clone()), tool.id.clone()));

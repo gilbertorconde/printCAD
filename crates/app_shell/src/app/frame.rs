@@ -462,16 +462,20 @@ impl PrintCadApp {
                 .map(|r| (r.x, r.y, r.width, r.height))
                 .unwrap_or((0, 0, 1, 1)),
             view_proj: Some(self.session.view.camera.view_projection()),
-            selected_body_id: self.session.active_body_id.map(|id| id.0),
-            selected_face: self
+            selected_body_id: self
                 .session
                 .selection
-                .last_face_hit
-                .as_ref()
-                .map(|(_, f)| *f),
+                .body
+                .or_else(|| self.session.active_body_id.map(|id| id.0)),
+            selected_face: self.session.selection.face(),
             selected_faces: self.session.selection.face_refs(),
             selected_edges: self.session.selection.edge_refs(),
             selected_parts: self.session.selected_parts(),
+            marking: self.marked_surface(),
+            active_object_plane: self
+                .session
+                .active_document_object
+                .and_then(|id| self.registry.feature_plane(&self.session.document, id)),
             selected_features: self.session.selection.features(),
             bought_kinds: self.registry.bought_kinds(),
             undo_entry: self.session.journal.undo_entry_id(),

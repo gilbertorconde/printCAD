@@ -290,6 +290,12 @@ whose bodies are bought rather than made, such as catalog screws and
 bearings. The parts list marks such a body bought until the user clears
 the mark, and an export of everything and the slicer leave it out.
 
+**Tool availability.** List blocked tool IDs in `Frame::disabled` and
+explain how to enable each in its registered `Tool::disabled_hint`. Put
+relevant tool IDs in `Frame::suggested` in priority order. A suggestion
+cannot enable a disabled tool. A package that supplies neither hint nor
+suggestions keeps its existing enablement rules.
+
 **Radial menu.** `Registration::radial` names up to eight of the
 package's tools or commands, clockwise from the top, for the menu a right
 press held still over the view opens while the bench is active. The user

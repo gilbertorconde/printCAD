@@ -30,6 +30,7 @@ mod commands;
 pub mod feature;
 mod panel;
 
+use core_document::workbench::ToolState;
 use core_document::{
     BenchBuild, BenchCommands, BenchFeatures, BenchOutput, BenchPanels, BenchParameters,
     BenchTools, BodyId, CommandArgs, CommandResult, Document, FeatureId, FeatureInfo, HostRequest,
@@ -290,7 +291,10 @@ impl SurfaceWorkbench {
             .active_document_object
             .and_then(|id| ctx.document.get_feature_meta(id))
             .is_some_and(|n| n.workbench_id.as_str() == sketch_model::KIND);
-        sketch || !ctx.selected_edges.is_empty() || !ctx.picked_faces().is_empty()
+        sketch
+            || !ctx.selected_edges.is_empty()
+            || ctx.selected_face.is_some()
+            || !ctx.selected_faces.is_empty()
     }
 
     /// Open the sketcher on a surface body: the selected one when it takes
@@ -842,20 +846,40 @@ impl BenchTools for SurfaceWorkbench {
         }
     }
 
-    fn is_tool_enabled(&self, tool_id: &str, ctx: &WorkbenchRuntimeContext) -> bool {
+    fn tool_state(&self, tool_id: &str, ctx: &WorkbenchRuntimeContext) -> ToolState<'_> {
         let shaped = |body: BodyId| ctx.document.derived().imported_brep_blob(body).is_some();
         match tool_id {
-            SKETCH_TOOL => true,
+            SKETCH_TOOL => ToolState::ready(0),
             CHECK_TOOL | CURVATURE_TOOL | ZEBRA_TOOL => {
-                Self::selected_body(ctx).is_some_and(shaped)
+                if Self::selected_body(ctx).is_some_and(shaped) {
+                    ToolState::ready(65)
+                } else {
+                    ToolState::blocked("Select a body with a built surface or solid.")
+                }
             }
-            "surface.sew" | "surface.mirror" => Self::selected_body(ctx)
-                .is_some_and(|b| build::is_surface_body(ctx.document, b) && shaped(b)),
-            tool => match SurfaceFeature::for_tool(tool) {
-                Some(feature) if !feature.curves_needed() => true,
-                Some(_) => Self::has_curves(ctx),
-                None => true,
+            "surface.sew" | "surface.mirror" => match Self::selected_body(ctx) {
+                Some(b) if build::is_surface_body(ctx.document, b) => {
+                    if shaped(b) {
+                        ToolState::ready(75)
+                    } else {
+                        ToolState::blocked("Surface body selected. Build its sheets first.")
+                    }
+                }
+                _ => ToolState::blocked("Select a surface body or make one from a sketch."),
             },
+            tool if SurfaceFeature::for_tool(tool).is_some_and(|f| f.curves_needed()) => {
+                if Self::has_curves(ctx) {
+                    ToolState::ready(match tool {
+                        "surface.extrude" => 100,
+                        "surface.revolve" => 85,
+                        "surface.fill" => 75,
+                        _ => 0,
+                    })
+                } else {
+                    ToolState::blocked("Select a sketch or pick an edge or a face for its outline.")
+                }
+            }
+            _ => ToolState::ready(0),
         }
     }
 }
@@ -1396,7 +1420,7 @@ mod tests {
             ctx.kernel = Some(&KERNEL);
             ctx.selected_body_id = Some(picked_on.0);
             ctx.selected_face = Some(face);
-            assert!(bench.is_tool_enabled("surface.extrude", &ctx));
+            assert!(bench.tool_state("surface.extrude", &ctx).reason.is_none());
             let id = bench.start("surface.extrude", &mut ctx).unwrap();
             let Some(SurfaceFeature::Extrude { curves, .. }) = ctx
                 .document
@@ -1758,15 +1782,16 @@ mod tests {
         );
         let bench = SurfaceWorkbench::default();
         let mut ctx = core_document::testing::ctx(&mut document);
-        assert!(!bench.is_tool_enabled("surface.extrude", &ctx));
+        assert!(bench.tool_state("surface.extrude", &ctx).reason.is_some());
         assert!(
-            !bench.is_tool_enabled("surface.sew", &ctx),
+            bench.tool_state("surface.sew", &ctx).reason.is_some(),
             "no surface body yet"
         );
-        assert!(bench.is_tool_enabled(SKETCH_TOOL, &ctx));
+        assert!(bench.tool_state(SKETCH_TOOL, &ctx).reason.is_none());
+        assert_eq!(bench.tool_state(SKETCH_TOOL, &ctx).relevance, 0);
         ctx.active_document_object = Some(sketch);
-        assert!(bench.is_tool_enabled("surface.extrude", &ctx));
-        assert!(bench.is_tool_enabled("surface.loft", &ctx));
+        assert!(bench.tool_state("surface.extrude", &ctx).relevance > 0);
+        assert!(bench.tool_state("surface.loft", &ctx).reason.is_none());
     }
 
     #[test]

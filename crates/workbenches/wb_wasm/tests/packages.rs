@@ -1058,6 +1058,32 @@ fn a_kept_mesh_is_drawn_by_handle_and_updated_in_part() {
     assert_eq!(dug.mesh.colors[4], [1.0, 0.0, 0.0]);
 }
 
+#[test]
+fn a_package_tool_tracks_the_entire_face_selection_not_only_the_last_hit() {
+    let package = installed("tests/probe", "probe.wasm", "probe-tools");
+    let registry = registry_with(&package, Capabilities::default());
+    let bench = registry.workbench(&WorkbenchId::new("test.probe")).unwrap();
+    let mut document = Document::new("probe");
+    let mut ctx =
+        WorkbenchRuntimeContext::new(&mut document, [0.0, 0.0, 100.0], [0.0; 3], (0, 0, 800, 600));
+    let face = core_document::FaceRef {
+        point: [0.0; 3],
+        normal: [0.0, 0.0, 1.0],
+        surface: None,
+        name: 1,
+    };
+    ctx.selected_face = Some(face);
+    let id = "test.probe.card";
+    let blocked = bench.tool_state(id, &ctx);
+    assert!(blocked.reason.is_some());
+    assert_eq!(blocked.relevance, 0);
+    ctx.selected_faces = vec![core_document::FaceRef { name: 2, ..face }, face];
+    let ready = bench.tool_state(id, &ctx);
+    assert!(ready.reason.is_none() && ready.relevance > 0);
+    ctx.selected_faces.remove(0);
+    assert_eq!(bench.tool_state(id, &ctx), blocked);
+}
+
 /// A frame that animates is asked for at every refresh and keeps the host
 /// drawing while its bench is on screen; its mesh keeps a colour per
 /// vertex.

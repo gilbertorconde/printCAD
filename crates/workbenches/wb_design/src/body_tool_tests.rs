@@ -138,14 +138,33 @@ fn a_picked_flat_face_is_a_profile_for_every_tool_that_takes_one() {
         "design.subtractive_helix",
     ];
     let enabled = |wb: &DesignWorkbench, ctx: &WorkbenchRuntimeContext| {
-        TAKING_A_FACE.map(|tool| (tool, wb.is_tool_enabled(tool, ctx)))
+        TAKING_A_FACE.map(|tool| (tool, wb.tool_state(tool, ctx).reason.is_none()))
     };
     let all = |on: bool| TAKING_A_FACE.map(|tool| (tool, on));
     assert_eq!(enabled(&wb, &ctx), all(false), "nothing picked");
+    assert_eq!(wb.tool_state("design.thread", &ctx).relevance, 0);
+    assert_eq!(wb.tool_state("design.fillet", &ctx).relevance, 0);
+    ctx.selected_edges.push(core_document::EdgeRef {
+        point: [5.0, 0.0, 10.0],
+        direction: [1.0, 0.0, 0.0],
+        length_mm: 10.0,
+        body: body.0,
+        circle: None,
+        faces: [0; 2],
+    });
+    for tool in ["design.fillet", "design.chamfer"] {
+        assert!(wb.tool_state(tool, &ctx).relevance > 0);
+    }
+    ctx.selected_edges.clear();
     ctx.selected_face = Some(top(Some(round)));
     assert_eq!(enabled(&wb, &ctx), all(false), "a curved face has no plane");
+    assert!(wb.tool_state("design.thread", &ctx).relevance > 0);
     ctx.selected_face = Some(top(Some(flat)));
     assert_eq!(enabled(&wb, &ctx), all(true), "a flat face is a profile");
+    assert_eq!(wb.tool_state("design.thread", &ctx).relevance, 0);
+    for tool in ["design.new_sketch", "design.pad", "design.pocket"] {
+        assert!(wb.tool_state(tool, &ctx).relevance > 0);
+    }
 
     wb.on_input(
         &WorkbenchInputEvent::ToolActivated,
@@ -175,7 +194,11 @@ fn the_coordinate_system_tool_places_a_frame_on_the_body() {
     let body = doc.create_body(None);
     let mut ctx = core_document::testing::ctx(&mut doc);
     ctx.selected_body_id = Some(body.0);
-    assert!(wb.is_tool_enabled("design.coordinate_system", &ctx));
+    assert!(
+        wb.tool_state("design.coordinate_system", &ctx)
+            .reason
+            .is_none()
+    );
     wb.on_input(
         &WorkbenchInputEvent::ToolActivated,
         Some("design.coordinate_system"),

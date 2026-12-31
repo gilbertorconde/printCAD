@@ -9,6 +9,7 @@ use crate::{
     making::element_solid, making::selected_elements, mapping::compare_pair,
     mapping::thickness_body,
 };
+use core_document::workbench::ToolState;
 use core_document::{BodyId, ToolDescriptor, WorkbenchContext, WorkbenchRuntimeContext};
 use kernel_api::FitKind;
 
@@ -140,119 +141,181 @@ impl InspectionWorkbench {
         commands::configure(context);
     }
 
-    pub(super) fn tool_enabled(&self, tool_id: &str, ctx: &WorkbenchRuntimeContext) -> bool {
+    pub(super) fn selection_state(
+        &self,
+        tool_id: &str,
+        ctx: &WorkbenchRuntimeContext,
+    ) -> ToolState<'static> {
+        let bodies = ctx.document.bodies();
+        let has_scan = || {
+            bodies
+                .iter()
+                .any(|b| ctx.document.body_scan(b.id).is_some())
+        };
+        let need_scan = ToolState::blocked("Import a scan first.");
         if tool_id == align_commands::POINTS {
-            let bodies = ctx.document.bodies();
-            return bodies.len() > 1
-                && bodies
-                    .iter()
-                    .any(|b| ctx.document.body_scan(b.id).is_some());
+            return if !has_scan() {
+                need_scan
+            } else if bodies.len() < 2 {
+                ToolState::blocked("Scan present. Add a second body for the reference points.")
+            } else {
+                ToolState::ready(0)
+            };
         }
         if align_commands::owns(tool_id) {
-            return align_commands::selected_args(tool_id, ctx).is_some();
+            return if align_commands::selected_args(tool_id, ctx).is_some() {
+                ToolState::ready(if tool_id == align_commands::DATUMS {
+                    95
+                } else {
+                    0
+                })
+            } else if tool_id == align_commands::DATUMS {
+                ToolState::blocked(
+                    "On one scan, select two nonparallel planes or axes, then a point, sphere, circle or plane for zero.",
+                )
+            } else if ctx.kernel.is_none() {
+                ToolState::blocked("Open the scan with the geometry kernel available.")
+            } else {
+                ToolState::blocked("Select one scan with mesh geometry or import a scan.")
+            };
         }
         if let Some(kind) = dim_kind_of_tool(tool_id) {
-            return selected_elements(ctx).len() == kind.operands();
-        }
-        if tool_id == COMPARE_TOOL {
-            return compare_pair(ctx).is_some();
-        }
-        if tool_id == PIN {
-            return ctx
-                .document
-                .bodies()
-                .iter()
-                .any(|b| self.shown_map(ctx.document, b.id).is_some());
-        }
-        if tool_id == ELEMENT_MAP {
-            return selected_elements(ctx).len() == 1;
-        }
-        if tool_id == SHADOW {
-            return match selected_elements(ctx).as_slice() {
-                [one] => element_at(ctx.document, *one).is_some_and(|e| {
-                    !matches!(e.result.shape, kernel_api::FittedShape::Sphere { .. })
-                }),
-                [] => ctx
-                    .selected_body_id
-                    .is_some_and(|b| ctx.document.body_scan(BodyId(b)).is_some()),
-                _ => false,
+            let count = selected_elements(ctx).len();
+            return if count == kind.operands() {
+                ToolState::ready(0)
+            } else if kind == DimKind::Diameter {
+                ToolState::blocked("Select one round element to measure its diameter.")
+            } else if count == 1 {
+                ToolState::blocked("One element selected. Ctrl-click a second on the same scan.")
+            } else {
+                ToolState::blocked("Select exactly two elements on the same scan.")
             };
         }
-        if tool_id == SECTION {
-            return match selected_elements(ctx).as_slice() {
-                [one] => element_at(ctx.document, *one).is_some_and(|e| {
-                    !matches!(e.result.shape, kernel_api::FittedShape::Sphere { .. })
-                }),
-                [] => ctx
-                    .selected_body_id
-                    .is_some_and(|b| ctx.document.body_scan(BodyId(b)).is_some()),
-                _ => false,
-            };
-        }
-        if matches!(tool_id, SAVE_STEP | SAVE_IGES) {
-            return !self.construction_items(ctx.document, None).is_empty();
-        }
-        if tool_id == SAVE_REPORT {
-            return ctx
-                .document
-                .feature_tree()
-                .all_nodes()
-                .any(|(_, n)| n.workbench_id.as_str() == element::KIND);
-        }
-        if tool_id == TOLERANCE {
-            let picked: Vec<Element> = selected_elements(ctx)
-                .into_iter()
-                .filter_map(|id| element_at(ctx.document, id))
-                .collect();
-            return characteristic_for(&picked).is_some();
-        }
-        if tool_id == CLEARANCE {
-            return compare_pair(ctx).is_some();
-        }
-        if tool_id == EXTRACT {
-            let picked = selected_elements(ctx);
-            return picked.len() == 1 && element_solid(ctx.document, picked[0], 2.0).is_ok();
-        }
-        if tool_id == THICKNESS || tool_id == OVERHANG {
-            return thickness_body(ctx).is_some();
-        }
-        if tool_id == BEST_FIT {
+        match tool_id {
             // While a fit runs, a click stops it.
-            return self.tab.fitting.running() || compare_pair(ctx).is_some();
-        }
-        if tool_id == RESET_ALIGNMENT {
-            return compare_pair(ctx)
-                .map(|(scan, _)| scan)
-                .or_else(|| ctx.selected_body_id.map(BodyId))
-                .is_some_and(|b| {
-                    ctx.document.body_scan(b).is_some()
-                        && !ctx.document.body_placement(b).is_identity()
-                });
-        }
-        if let Some(made) = made_of_tool(tool_id) {
-            let picked: Vec<Element> = selected_elements(ctx)
-                .into_iter()
-                .filter_map(|id| element_at(ctx.document, id))
-                .collect();
-            let trial = Construction {
-                name: String::new(),
-                scan: BodyId(uuid::Uuid::nil()),
-                made,
-                from: Vec::new(),
-                offset: 0.0,
-            };
-            return construction::build(&trial, &picked).is_ok();
-        }
-        match kind_of_tool(tool_id) {
-            Some(_) => {
-                ctx.current_marking().is_some()
-                    || ctx
-                        .document
-                        .bodies()
-                        .iter()
-                        .any(|b| ctx.document.body_scan(b.id).is_some())
+            BEST_FIT if self.tab.fitting.running() => ToolState::ready(0),
+            COMPARE_TOOL | CLEARANCE | BEST_FIT => match compare_pair(ctx) {
+                Some((scan, reference)) => {
+                    let selected = ctx.selected_body_id.map(BodyId);
+                    ToolState::ready(if selected == Some(scan) || selected == Some(reference) {
+                        85
+                    } else {
+                        0
+                    })
+                }
+                None => ToolState::blocked(
+                    "Use one scan and one non-scan reference with geometry. Select the one to use if several match.",
+                ),
+            },
+            PIN => {
+                if bodies
+                    .iter()
+                    .any(|b| self.shown_map(ctx.document, b.id).is_some())
+                {
+                    ToolState::ready(0)
+                } else {
+                    ToolState::blocked("Show a map on a body before pinning a reading.")
+                }
             }
-            None => true,
+            ELEMENT_MAP | EXTRACT => match selected_elements(ctx).as_slice() {
+                [_] if tool_id == ELEMENT_MAP => ToolState::ready(85),
+                [one] if element_solid(ctx.document, *one, 2.0).is_ok() => ToolState::ready(70),
+                [_] => ToolState::blocked(
+                    "Select a bounded surface element, such as a fitted cylinder.",
+                ),
+                _ => ToolState::blocked("Select exactly one inspection element in the tree."),
+            },
+            SHADOW | SECTION => match selected_elements(ctx).as_slice() {
+                [one]
+                    if element_at(ctx.document, *one).is_some_and(|e| {
+                        !matches!(e.result.shape, kernel_api::FittedShape::Sphere { .. })
+                    }) =>
+                {
+                    ToolState::ready(80)
+                }
+                [] if ctx
+                    .selected_body_id
+                    .is_some_and(|b| ctx.document.body_scan(BodyId(b)).is_some()) =>
+                {
+                    ToolState::ready(80)
+                }
+                _ => ToolState::blocked(
+                    "Select a scan or one element with a direction, such as a plane.",
+                ),
+            },
+            SAVE_STEP | SAVE_IGES => {
+                if self.construction_items(ctx.document, None).is_empty() {
+                    ToolState::blocked("Fit an element or create a section or outline to export.")
+                } else {
+                    ToolState::ready(0)
+                }
+            }
+            SAVE_REPORT => {
+                if ctx
+                    .document
+                    .feature_tree()
+                    .all_nodes()
+                    .any(|(_, n)| n.workbench_id.as_str() == element::KIND)
+                {
+                    ToolState::ready(0)
+                } else {
+                    ToolState::blocked("Fit an element on the scan for the report.")
+                }
+            }
+            THICKNESS | OVERHANG => match thickness_body(ctx) {
+                Some(_) => ToolState::ready(75),
+                None => ToolState::blocked("Select a body with solid or mesh geometry."),
+            },
+            RESET_ALIGNMENT => {
+                let scan = compare_pair(ctx)
+                    .map(|(scan, _)| scan)
+                    .or_else(|| ctx.selected_body_id.map(BodyId))
+                    .filter(|b| ctx.document.body_scan(*b).is_some());
+                match scan {
+                    Some(b) if !ctx.document.body_placement(b).is_identity() => ToolState::ready(0),
+                    Some(_) => ToolState::blocked(
+                        "This scan is already at its starting placement. Select a moved scan.",
+                    ),
+                    None => ToolState::blocked("Select a scan that has been moved or aligned."),
+                }
+            }
+            TOLERANCE => {
+                if characteristic_for(&picked_elements(ctx)).is_some() {
+                    ToolState::ready(90)
+                } else {
+                    ToolState::blocked(
+                        "Select one fitted element for form, or two planes or axes for orientation.",
+                    )
+                }
+            }
+            _ => {
+                if let Some(made) = made_of_tool(tool_id) {
+                    let trial = Construction {
+                        name: String::new(),
+                        scan: BodyId(uuid::Uuid::nil()),
+                        made,
+                        from: Vec::new(),
+                        offset: 0.0,
+                    };
+                    return if construction::build(&trial, &picked_elements(ctx)).is_ok() {
+                        ToolState::ready(90)
+                    } else {
+                        ToolState::blocked(made.takes())
+                    };
+                }
+                if kind_of_tool(tool_id).is_some() && ctx.current_marking().is_none() && !has_scan()
+                {
+                    return need_scan;
+                }
+                ToolState::ready(0)
+            }
         }
     }
+}
+
+fn picked_elements(ctx: &WorkbenchRuntimeContext) -> Vec<Element> {
+    selected_elements(ctx)
+        .into_iter()
+        .filter_map(|id| element_at(ctx.document, id))
+        .collect()
 }
