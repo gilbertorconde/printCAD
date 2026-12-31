@@ -40,6 +40,7 @@ pub struct TaskPanelInputs<'a> {
     pub host: HostCtxParams,
     pub active_document_object: Option<core_document::FeatureId>,
     pub task: Option<&'a TaskInfo>,
+    pub edit_impact: Option<&'a str>,
     /// The application's own task, shown while no bench has one open.
     pub host_task: Option<&'a mut super::host_tasks::HostTask>,
     /// The faces selected in the view: each its body and index.
@@ -59,6 +60,7 @@ pub fn draw_task_panel(ui: &mut egui::Ui, inputs: TaskPanelInputs<'_>) -> TaskPa
         host,
         active_document_object,
         task,
+        edit_impact,
         host_task,
         picked_faces,
         picked_edges,
@@ -138,6 +140,18 @@ pub fn draw_task_panel(ui: &mut egui::Ui, inputs: TaskPanelInputs<'_>) -> TaskPa
         }
         result.writeback = PanelWriteback::take(&mut ctx, active_document_object);
         flush_ctx_logs(&mut ctx);
+        if let Some(report) = edit_impact {
+            ui.separator();
+            ui.horizontal(|ui| {
+                ui.strong("Edit impact");
+                let copy = ui.button("Copy report");
+                super::widget_map::note(ui.ctx(), || "impact-copy".into(), copy.rect);
+                if copy.clicked() {
+                    ui.ctx().copy_text(report.to_owned());
+                }
+            });
+            ui.label(report);
+        }
     });
     result
 }
