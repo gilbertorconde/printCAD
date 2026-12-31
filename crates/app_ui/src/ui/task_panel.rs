@@ -5,7 +5,7 @@
 //! task draws.
 
 use core_document::{StatusTone, TaskInfo, TaskOutcome, TaskRequest};
-use egui::{Key, Modifiers, RichText};
+use egui::RichText;
 use ui_kit::tokens::*;
 use ui_kit::widgets::{Note, primary_button, secondary_button, status_pill};
 use ui_kit::{sans, sans_semibold};
@@ -34,6 +34,7 @@ pub struct TaskPanelResult {
 }
 
 pub struct TaskPanelInputs<'a> {
+    pub(super) controls: Controls<'a>,
     pub active_workbench: ActiveWorkbench,
     pub document: &'a mut core_document::Document,
     pub registry: &'a mut core_document::DocumentService,
@@ -53,6 +54,7 @@ pub struct TaskPanelInputs<'a> {
 
 pub fn draw_task_panel(ui: &mut egui::Ui, inputs: TaskPanelInputs<'_>) -> TaskPanelResult {
     let TaskPanelInputs {
+        controls,
         active_workbench,
         document,
         registry,
@@ -68,7 +70,7 @@ pub fn draw_task_panel(ui: &mut egui::Ui, inputs: TaskPanelInputs<'_>) -> TaskPa
         marking,
     } = inputs;
     let mut result = TaskPanelResult::default();
-    let request = keyboard_request(ui);
+    let request = controls.request(ui);
 
     // A bench's task first; the application's own while none is open.
     let Some(info) = task else {
@@ -82,7 +84,7 @@ pub fn draw_task_panel(ui: &mut egui::Ui, inputs: TaskPanelInputs<'_>) -> TaskPa
             status: None,
             confirmable: host_task.confirmable(),
         };
-        panel(ui, &header, request, |ui, request| {
+        panel(ui, &header, controls, false, request, |ui, request| {
             result.take_back = request.cancel;
             result.host_end = host_task.show(
                 ui,
@@ -122,7 +124,7 @@ pub fn draw_task_panel(ui: &mut egui::Ui, inputs: TaskPanelInputs<'_>) -> TaskPa
         status: info.status.clone(),
         confirmable: info.confirmable,
     };
-    panel(ui, &header, request, |ui, request| {
+    panel(ui, &header, controls, false, request, |ui, request| {
         let mut ctx = panel_ctx(document, &host, active_document_object);
         let outcome = match wb {
             Some(wb) => wb.ui_task_panel(ui, &mut ctx, request),
@@ -187,6 +189,7 @@ pub fn draw_viewport_strip(
 pub(super) fn draw_similar(
     ui: &mut egui::Ui,
     view: &crate::contract::SimilarView,
+    controls: Controls<'_>,
     commands: &mut Vec<crate::contract::UiCommand>,
 ) {
     use crate::contract::{SimilarAction, UiCommand};
@@ -196,8 +199,8 @@ pub(super) fn draw_similar(
         status: None,
         confirmable: true,
     };
-    let request = keyboard_request(ui);
-    panel(ui, &header, request, |ui, request| {
+    let request = controls.request(ui);
+    panel(ui, &header, controls, true, request, |ui, request| {
         if request.cancel {
             commands.push(UiCommand::Similar(SimilarAction::Cancel));
         } else if request.accept {
@@ -214,20 +217,55 @@ pub(super) fn draw_similar(
     });
 }
 
-/// Enter, when no text field owns it: a focused field keeps its own Enter
-/// and the next press arrives. Escape never ends a task: it stays with the
-/// bench, which puts away a tool, a pick or a selection with it.
-fn keyboard_request(ui: &egui::Ui) -> TaskRequest {
-    let no_focus = ui.ctx().memory(|m| m.focused()).is_none();
-    let mut request = TaskRequest::default();
-    if no_focus {
-        ui.ctx().input_mut(|i| {
-            if i.consume_key(Modifiers::NONE, Key::Enter) {
-                request.accept = true;
-            }
-        });
+#[derive(Clone, Copy)]
+pub(super) struct Controls<'a> {
+    pub map: &'a crate::keymap::Keymap,
+    pub active: &'a core_document::WorkbenchId,
+    pub confirm: bool,
+    pub step: core_document::workbench::TaskStep,
+}
+
+impl Controls<'_> {
+    fn request(self, ui: &egui::Ui) -> TaskRequest {
+        TaskRequest {
+            accept: self.confirm
+                && matches!(self.step, core_document::workbench::TaskStep::Ready)
+                && !ui.ctx().egui_wants_keyboard_input()
+                && !egui::Popup::is_any_open(ui.ctx()),
+            cancel: false,
+        }
     }
-    request
+    fn show(self, ui: &mut egui::Ui, similar: bool) {
+        use core_document::workbench::TaskStep;
+        let (accept, back) = match self.step {
+            TaskStep::Ready if similar => ("Apply selection", "Cancel preview"),
+            TaskStep::Ready => ("Done", "Keep task open"),
+            TaskStep::Inner { confirm, back } => (confirm, back),
+            TaskStep::Waiting(reason) => (reason, "Back one step"),
+        };
+        let label = |id: &str, verb: &str| {
+            self.map
+                .task_label(id, self.active)
+                .map(|key| format!("{key}: {verb}"))
+        };
+        let enter = if matches!(self.step, TaskStep::Waiting(_)) {
+            Some(accept.to_owned())
+        } else {
+            label("task.confirm", accept)
+        };
+        let escape = label("task.back", back);
+        let hint = if ui.ctx().egui_wants_keyboard_input() {
+            "Enter: edit field · Escape: leave field".to_string()
+        } else {
+            match (enter, escape) {
+                (Some(a), Some(b)) => format!("{a} · {b}"),
+                (Some(a), None) | (None, Some(a)) => a,
+                _ => return,
+            }
+        };
+        let r = ui.label(RichText::new(&hint).font(sans(FONT_SM)).color(TEXT2));
+        super::widget_map::note(ui.ctx(), || format!("task-keys:{hint}"), r.rect);
+    }
 }
 
 /// What the panel's header shows.
@@ -244,6 +282,8 @@ struct Header {
 fn panel(
     ui: &mut egui::Ui,
     header: &Header,
+    controls: Controls<'_>,
+    similar: bool,
     mut request: TaskRequest,
     body: impl FnOnce(&mut egui::Ui, TaskRequest),
 ) {
@@ -269,7 +309,12 @@ fn panel(
                         top: 12,
                         bottom: 10,
                     })
-                    .show(ui, |ui| header_row(ui, header))
+                    .show(ui, |ui| {
+                        let done = header_row(ui, header);
+                        ui.add_space(SPACE_1);
+                        controls.show(ui, similar);
+                        done
+                    })
                     .inner;
                 request.accept |= done.accept;
                 request.cancel |= done.cancel;
@@ -307,8 +352,7 @@ fn header_row(ui: &mut egui::Ui, header: &Header) -> TaskRequest {
             .layout(egui::Layout::right_to_left(egui::Align::Min)),
     );
     buttons.spacing_mut().item_spacing.x = SPACE_2;
-    let done =
-        primary_button(&mut buttons, "Done").on_hover_text("Keep the changes and close (Enter)");
+    let done = primary_button(&mut buttons, "Done").on_hover_text("Keep the changes and close");
     super::widget_map::note(ui.ctx(), || "task-done".into(), done.rect);
     if done.clicked() {
         pressed.accept = true;

@@ -253,6 +253,7 @@ impl UiLayer {
         let active_tab = inputs.tabs.iter().find(|t| t.active).map(|t| t.tab);
         for hit in keymap::take_pressed(ui.ctx(), &f.keymap, &active_workbench.0, focus) {
             match hit.target {
+                keymap::Target::Task(_) => unreachable!("task keys are routed at the window"),
                 keymap::Target::Host(action) => {
                     let state = keymap::HostState {
                         active_tab,
@@ -823,9 +824,27 @@ impl UiLayer {
     /// The task panel: a bench's task or the application's own.
     fn draw_task(&mut self, ui: &mut Ui, f: &mut FrameIn<'_>, out: &mut FrameOut) {
         let inputs = &mut f.inputs;
+        let confirm = std::mem::take(&mut self.task_confirm);
+        let step = if inputs.measure_bar.is_some() {
+            core_document::workbench::TaskStep::Waiting("Measuring")
+        } else if inputs.task.is_some() {
+            inputs
+                .registry
+                .workbench(&out.active_workbench.0)
+                .map(|wb| wb.task_step(inputs.document))
+                .unwrap_or_default()
+        } else {
+            Default::default()
+        };
+        let controls = task_panel::Controls {
+            map: &f.keymap,
+            active: &out.active_workbench.0,
+            confirm,
+            step,
+        };
         if let Some(view) = inputs.similar {
             if inputs.task.is_none() && self.host_task.is_none() {
-                task_panel::draw_similar(ui, view, &mut out.commands);
+                task_panel::draw_similar(ui, view, controls, &mut out.commands);
                 return;
             }
             out.commands.push(UiCommand::Similar(SimilarAction::Cancel));
@@ -833,6 +852,7 @@ impl UiLayer {
         let task_result = task_panel::draw_task_panel(
             ui,
             task_panel::TaskPanelInputs {
+                controls,
                 active_workbench: out.active_workbench.clone(),
                 document: inputs.document,
                 registry: inputs.registry,
