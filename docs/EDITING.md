@@ -891,7 +891,8 @@ pipe's path.
   A dashed cross marks the previous pick when its position is known.
   Pick one replacement in the view or select a source feature in the
   tree. **Preview replacement** checks compatibility and rebuilds a
-  private copy. Review the highlighted result and any build errors.
+  private copy. The replacement must resolve where the feature stands
+  in the history. Review the highlighted result and downstream errors.
   **Done** commits that preview as one undo step. **Cancel** leaves the
   model alone. Changing the pick invalidates the preview.
   For example, if a pocket's sketch was deleted, choose its profile,

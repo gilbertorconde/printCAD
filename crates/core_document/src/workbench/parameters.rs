@@ -24,6 +24,11 @@ pub trait BenchParameters {
         Err("This feature has no replaceable inputs".into())
     }
 
+    /// Check geometry only the trial rebuild can resolve at this step.
+    fn validate_repair(&self, _doc: &Document, _id: FeatureId, _key: &str) -> Result<(), String> {
+        Ok(())
+    }
+
     /// The numbers of an owned feature that formulas may set and read:
     /// where each is in its JSON and what kind of quantity it is. A field
     /// listed here builds from `Document::feature_values`, which has every

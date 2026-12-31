@@ -69,6 +69,22 @@ fn trial(
     let mut registry = DocumentService::default();
     registry.set_kernel(&kernel_ogeom::QUERIES);
     workbenches::register_all_workbenches(&mut registry).map_err(|e| e.to_string())?;
+    let node = doc.get_feature_meta(id).ok_or("The feature was removed")?;
+    if node.suppressed {
+        return Err("Unsuppress this feature before repairing its inputs".into());
+    }
+    if let Some(body) = node.body {
+        if doc.body_frozen(body) {
+            return Err("Unfreeze this body to preview a repair".into());
+        }
+        if doc
+            .body_tip(body)
+            .and_then(|tip| doc.get_feature_meta(tip))
+            .is_some_and(|tip| tip.seq < node.seq)
+        {
+            return Err("Return to latest to preview this feature".into());
+        }
+    }
     let mut ctx = WbCtxParams::windowless().context(&mut doc, &registry);
     let (plan, candidate) = Plan::prepare(&registry, &mut ctx, id, &key, pick)?;
     let mut report = candidate.reason;
@@ -90,6 +106,21 @@ fn trial(
         &kernel_api::TessellationSettings::default(),
         &mut crate::headless::ShapeFiles,
     );
+    let node = doc.get_feature_meta(id).ok_or("The feature was removed")?;
+    if let Some(error) = doc
+        .derived()
+        .error(id)
+        .map(str::to_owned)
+        .or_else(|| doc.formula_error(id))
+    {
+        return Err(format!(
+            "{} cannot use this replacement: {error}",
+            node.name
+        ));
+    }
+    if let Some(owner) = registry.owner_of(&node.workbench_id) {
+        owner.validate_repair(&doc, id, &key)?;
+    }
     let mut meshes = Vec::new();
     for body in doc.bodies() {
         let Some(g) = doc.derived().imported_geometry(body.id) else {

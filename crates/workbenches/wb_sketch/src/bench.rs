@@ -861,6 +861,15 @@ impl BenchParameters for SketchWorkbench {
         crate::reconnect::reconnect(ctx, id, key, pick)
     }
 
+    fn validate_repair(
+        &self,
+        doc: &core_document::Document,
+        id: core_document::FeatureId,
+        key: &str,
+    ) -> Result<(), String> {
+        crate::reconnect::validate(doc, id, key)
+    }
+
     fn parameters(&self, node: &core_document::FeatureNode) -> Vec<core_document::Parameter> {
         params::parameters(node)
     }

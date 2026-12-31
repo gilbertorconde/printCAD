@@ -549,6 +549,51 @@ impl Anchor<'_> {
     }
 }
 
+pub(crate) fn validate(document: &Document, id: FeatureId, key: &str) -> Result<(), String> {
+    let feature = stored_sketch(document, id).ok_or("The repaired sketch is unavailable")?;
+    if let Some(first) = key.strip_prefix("external:") {
+        let first = Uuid::parse_str(first).map_err(|_| "Unknown projection")?;
+        let (source, group) = external_groups(&feature.sketch)
+            .into_iter()
+            .find(|(_, ids)| ids.first() == Some(&first))
+            .ok_or("The projection group is gone")?;
+        if source.reference.is_none()
+            && document.get_feature_meta(id).and_then(|n| n.body) == Some(BodyId(source.body))
+        {
+            let probe = crate::feature::projection_probe(&feature.plane, &source);
+            let curves = document
+                .derived()
+                .projected_references(id)
+                .and_then(|built| built.answer(&probe))
+                .ok_or("No projection at this point in the history")?
+                .as_ref()
+                .map_err(|why| format!("Projection failed at the sketch: {why}"))?;
+            if !external::already_holds(&feature.sketch, &group, curves) {
+                return Err("The projected geometry at this step does not match the sketch".into());
+            }
+        }
+    } else {
+        let node = document.get_feature_meta(id).ok_or("The sketch is gone")?;
+        let stored = node
+            .read::<SketchFeature>()
+            .ok_or("Cannot read the sketch support")?;
+        let probes = match stored.attached {
+            Some(a) => a.probes(),
+            None => stored.face.iter().map(|f| f.probe()).collect(),
+        };
+        for probe in probes {
+            document
+                .derived()
+                .probed_references(id)
+                .and_then(|built| built.answer(&probe))
+                .ok_or("No support at this point in the history")?
+                .as_ref()
+                .map_err(|why| format!("Sketch support failed: {why}"))?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -657,5 +702,22 @@ mod tests {
         assert_eq!(support.placed.origin, [0., 0., 8.]);
         assert_eq!(feature.plane.origin, [0., 0., 10.]);
         assert_eq!(feature.sketch.plane, feature.plane);
+        assert!(validate(&doc, id, &target.key).is_err());
+        let mut answers = core_document::ProbedReferences {
+            probes: vec![support.probe()],
+            answers: vec![Err("missing support".into())],
+        };
+        doc.derived_mut().set_probed_references(id, answers.clone());
+        assert!(validate(&doc, id, &target.key).is_err());
+        answers.answers[0] = Ok(kernel_api::ProbeAnswer::Face {
+            point: [3., 5., 8.],
+            normal: [0., 0., 1.],
+            surface: kernel_api::FaceSurface::Plane {
+                origin: [0., 0., 8.],
+                normal: [0., 0., 1.],
+            },
+        });
+        doc.derived_mut().set_probed_references(id, answers);
+        validate(&doc, id, &target.key).unwrap();
     }
 }
