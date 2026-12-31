@@ -47,6 +47,7 @@ pub(crate) mod session;
 pub(crate) mod session_state;
 pub(crate) mod session_store;
 pub(crate) mod shading;
+pub(crate) mod similar;
 pub(crate) mod sixdof;
 pub(crate) mod step_import;
 pub(crate) mod tabs;

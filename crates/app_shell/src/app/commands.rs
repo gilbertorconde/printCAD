@@ -214,6 +214,7 @@ impl PrintCadApp {
                 self.session.select_level(level);
                 self.redraw_needed = true;
             }
+            UiCommand::Similar(action) => self.similar_action(action),
             UiCommand::CloseViewportMenu => {
                 self.session.viewport_menu = None;
                 self.session.bench_menu = None;
@@ -681,17 +682,19 @@ impl PrintCadApp {
     }
 
     pub(crate) fn apply_tree_selection(&mut self, selection: TreeItemId) {
+        self.session.tools.similar = None;
         self.session.select_row(selection);
-        if let TreeItemId::Feature(id) = selection {
+        if self.user_settings.history_follows_selection
+            && let TreeItemId::Feature(id) = selection
+        {
             self.move_in_time_to(id);
         }
     }
 
     /// Show `feature`'s body as it stands at `feature`: the body's tip
-    /// moves there (off it, to the whole history, when `feature` is the
-    /// last), and what comes after draws muted until something later is
-    /// selected. A new feature goes in right there. Moving through history
-    /// is not an edit: it is no undo step of its own. A mesh body has no
+    /// moves there (off it for the last feature). Later features draw
+    /// muted and a new feature goes in right there. Moving through history
+    /// this way is not an undo step. A mesh body has no
     /// history to move through: what sits on it (a scan's measurements)
     /// stays whole whichever row is selected.
     pub(crate) fn move_in_time_to(&mut self, feature: core_document::FeatureId) {
@@ -1156,6 +1159,12 @@ impl PrintCadApp {
                 .is_err()
                 {
                     return;
+                }
+                if tip.is_some() {
+                    self.session
+                        .select_level(crate::contract::SelectionLevel::Row(TreeItemId::Feature(
+                            feature,
+                        )));
                 }
                 self.session.journal.label_next("Move tip");
                 self.close_gesture();

@@ -298,8 +298,17 @@ pub(super) fn input_page(
             pref_block(ui, &words, filter, |ui| radial_page(ui, state, registry));
         }
         3 => {
-            let words = ["Selection actions", "suggestions", "tabs"];
+            let words = [
+                "Selection actions",
+                "suggestions",
+                "tabs",
+                "history",
+                "rollback",
+                "tree",
+            ];
             pref_block(ui, &words, filter, |ui| {
+                ui.checkbox(&mut draft.history_follows_selection,"Move the history marker when selecting a feature")
+                    .on_hover_text("Show the body up to the selected feature. Select its last feature to return to the latest result.");
                 ui.checkbox(
                     &mut draft.show_selection_actions,
                     "Show actions beside the document tabs",

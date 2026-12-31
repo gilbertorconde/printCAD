@@ -531,6 +531,69 @@ mod tests {
     }
 
     #[test]
+    fn similar_exclusions_apply_together_and_stale_faces_never_replace_a_pick() {
+        use kernel_api::{FaceSurface, TriMesh};
+        let mut tab = session_on(crate::app::server::fallback());
+        let body = tab.document.create_body(Some("Plate".into()));
+        let geometry = core_document::ImportedGeometry {
+            mesh: TriMesh {
+                positions: vec![
+                    [0., 0., 0.],
+                    [1., 0., 0.],
+                    [0., 1., 0.],
+                    [0., 0., 2.],
+                    [1., 0., 2.],
+                    [0., 1., 2.],
+                ],
+                indices: vec![0, 2, 1, 3, 4, 5],
+                faces: vec![0, 1],
+                face_names: vec![71, 72],
+                face_surfaces: [-1., 1.]
+                    .map(|z| FaceSurface::Plane {
+                        origin: [0.; 3],
+                        normal: [0., 0., z],
+                    })
+                    .to_vec(),
+                ..Default::default()
+            }
+            .into(),
+            mesh_path: None,
+            source_asset: None,
+            revision: 0,
+            bounds_mm: None,
+            brep_blob_path: None,
+            face_colors_path: None,
+            health: None,
+        };
+        tab.document
+            .derived_mut()
+            .set_imported_geometry(body, geometry.clone());
+        tab.selection.body = Some(body.0);
+        let seq = tab.document.mutation_seq();
+        let mut proposal = crate::app::similar::Preview::start(&tab, body, false, 0).unwrap();
+        assert_eq!(tab.selection.whole_body(), Some(body.0));
+        assert!(proposal.apply(&mut tab));
+        let names = |tab: &DocumentSession| {
+            tab.selection
+                .face_refs()
+                .iter()
+                .map(|f| f.name)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(&tab), [71, 72]);
+        proposal.view.rows[0].included = false;
+        assert!(proposal.apply(&mut tab));
+        assert_eq!(names(&tab), [72]);
+        assert_eq!(tab.document.mutation_seq(), seq);
+        tab.document
+            .derived_mut()
+            .set_imported_geometry(body, geometry);
+        proposal.view.rows[0].included = true;
+        assert!(!proposal.apply(&mut tab));
+        assert_eq!(names(&tab), [72]);
+    }
+
+    #[test]
     fn breadcrumb_selects_a_maker_without_rewinding_or_extending_history() {
         use crate::contract::SelectionLevel as Level;
         let mut tab = session_on(crate::app::server::fallback());
@@ -602,6 +665,11 @@ mod tests {
         let (_, mesh, _) = tab.hovered_maker().unwrap();
         assert_eq!(mesh.positions, [[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]]);
         assert_eq!(tab.selection.edges.len(), 1);
+        tab.hover.level = None;
+        tab.hover.tree = Some(TreeItemId::Feature(pocket));
+        let (_, mesh, _) = tab.hovered_maker().unwrap();
+        assert_eq!(mesh.positions, [[0., 0., 0.], [0., 1., 0.], [0., 0., 1.]]);
+        tab.hover.tree = None;
         tab.select_level(maker);
         assert_eq!(tab.active_document_object, Some(pad));
         assert!(tab.selection.edges.is_empty());

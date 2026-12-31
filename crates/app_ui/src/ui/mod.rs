@@ -32,6 +32,7 @@ mod property_panel;
 mod radial;
 mod release_notes;
 mod save_over_modal;
+mod similar;
 mod start_page;
 mod status_bar;
 mod step_import_modal;

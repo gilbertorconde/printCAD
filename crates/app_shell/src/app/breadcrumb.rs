@@ -188,7 +188,9 @@ impl DocumentSession {
     pub(super) fn hovered_maker(
         &mut self,
     ) -> Option<(BodyId, std::sync::Arc<kernel_api::TriMesh>, u64)> {
-        let Some(Level::Row(Row::Feature(feature))) = self.hover.level else {
+        let Some(Level::Row(Row::Feature(feature))) =
+            self.hover.level.or_else(|| self.hover.tree.map(Level::Row))
+        else {
             self.drawn.maker_paint = None;
             return None;
         };

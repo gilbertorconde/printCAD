@@ -368,6 +368,20 @@ impl PrintCadApp {
                 return;
             }
         }
+        if self.session.tools.similar.is_some()
+            && let WindowEvent::KeyboardInput { event: key, .. } = &event
+            && key.state.is_pressed()
+            && matches!(
+                key.logical_key,
+                Key::Named(winit::keyboard::NamedKey::Escape)
+            )
+        {
+            if let Some(gfx) = &mut self.gfx {
+                gfx.ui_layer.swallow_key(egui::Key::Escape);
+            }
+            self.similar_action(crate::contract::SimilarAction::Cancel);
+            return;
+        }
         if self.through_key(&event) {
             return;
         }
@@ -527,6 +541,7 @@ impl PrintCadApp {
             }
         ) && let Some((x, y)) = self.input.cursor_in_viewport
             && self.may_start_box()
+            && self.session.tools.similar.is_none()
         {
             self.session.gestures.held = Some(crate::app::gesture::HostGesture::Box(
                 crate::app::box_select::BoxDrag::at(Vec2::new(x, y)),
@@ -551,7 +566,10 @@ impl PrintCadApp {
             orbit_pick,
         );
         redraw |= cam_res.wants_redraw();
-        if matches!(cam_res, CameraPointerResult::LmbReleasedMaybeSelect) && !boxed {
+        if matches!(cam_res, CameraPointerResult::LmbReleasedMaybeSelect)
+            && !boxed
+            && self.session.tools.similar.is_none()
+        {
             redraw |= if self.session.view.section_pick.is_some() {
                 self.section_pick_click()
             } else if self.session.tools.measure.is_some() {
@@ -564,6 +582,7 @@ impl PrintCadApp {
         }
         // A right click that opened the bench's own menu opens no other.
         if matches!(cam_res, CameraPointerResult::RmbReleasedMaybeMenu)
+            && self.session.tools.similar.is_none()
             && self.session.bench_menus_opened == menus_before
         {
             self.session.bench_menu = None;
@@ -676,7 +695,10 @@ impl PrintCadApp {
         camera.set_cursor_viewport(cursor);
         let result = camera.on_viewport_pointer(event, &self.user_settings.camera, orbit_pick);
         let mut redraw = wb.redraw || result.wants_redraw();
-        if matches!(result, CameraPointerResult::LmbReleasedMaybeSelect) && !boxed {
+        if matches!(result, CameraPointerResult::LmbReleasedMaybeSelect)
+            && !boxed
+            && self.session.tools.similar.is_none()
+        {
             redraw |= if self.session.view.section_pick.is_some() {
                 self.section_pick_click()
             } else if self.session.tools.measure.is_some() {
@@ -1124,6 +1146,7 @@ impl PrintCadApp {
         let point = self.session.hover.world_pos.filter(|_| body.is_some());
         let others = self.menu_candidates(body.is_some());
         self.session.viewport_menu = body.map(|body| crate::contract::ViewportMenu {
+            similar: self.similar_seed(core_document::BodyId(body)),
             body: core_document::BodyId(body),
             at: [(vp.0 + cx) / scale, (vp.1 + cy) / scale],
             face,

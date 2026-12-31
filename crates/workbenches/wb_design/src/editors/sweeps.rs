@@ -19,6 +19,37 @@ use super::{
     quantity, regions_rows, set_f32, sketch_combo, small_button, use_button,
 };
 
+/// Replace one section without leaving the editor to change the tree selection.
+fn section_sketch<T: Copy + PartialEq>(
+    f: &mut Form,
+    sections: &mut [T],
+    choices: &[(FeatureId, String)],
+    make: impl Fn(FeatureId) -> T,
+) -> bool {
+    if sections.is_empty() || choices.is_empty() {
+        return false;
+    }
+    let mut changed = false;
+    for i in 0..sections.len() {
+        let label = format!("Replace {}", i + 1);
+        if let Some(at) = choice_shown(
+            f,
+            &label,
+            "Choose sketch…".into(),
+            choices.iter().map(|(_, n)| n.clone()).collect(),
+            None,
+        ) && let Some((id, _)) = choices.get(at)
+        {
+            let new = make(*id);
+            if !sections.contains(&new) {
+                sections[i] = new;
+                changed = true;
+            }
+        }
+    }
+    changed
+}
+
 /// The Revolution, Groove, Loft, Pipe and Helix editors; `true` when it
 /// changed the feature. Any other kind is left alone.
 pub(super) fn sweep_editor(
@@ -39,6 +70,12 @@ pub(super) fn sweep_editor(
             subtractive,
             ..
         } => {
+            f.caption(
+                "Required: profile and both rails",
+                bench_api::Tone::Info,
+                true,
+                false,
+            );
             for (label, input) in [
                 ("Profile:", profile),
                 ("First rail:", first_rail),
@@ -176,36 +213,55 @@ pub(super) fn sweep_editor(
             subtractive,
         } => {
             use crate::feature::LoftSection;
-            label_row(f, "Sections (in order)");
-            let mut remove = None;
-            for (i, section) in sections.iter().enumerate() {
-                let name = match section {
-                    LoftSection::Feature(id) => ctx
-                        .document
-                        .get_feature_meta(*id)
-                        .map(|n| n.name.clone())
-                        .unwrap_or_else(|| "(missing)".into()),
-                    LoftSection::Face(pick) => format!(
-                        "face at ({:.1}, {:.1}, {:.1})",
-                        pick.point[0], pick.point[1], pick.point[2]
-                    ),
-                };
-                f.flow("", false, |f| {
-                    mono_value(f, &format!("{}. {name}", i + 1), true);
-                    if small_button(f, "×", "") && sections.len() > 1 {
-                        remove = Some(i);
-                    }
-                });
+            label_row(f, "Sections");
+            let choices = crate::build::sketch_choices(ctx.document, body, feature_id, None);
+            let picked_faces = if ctx.selected_body_id.is_none_or(|on| on == body.0) {
+                crate::DesignWorkbench::selected_flat_faces(ctx, body)
+            } else {
+                Vec::new()
+            };
+            let replacement = match picked_faces.as_slice() {
+                [face] => Some(LoftSection::Face(*face)),
+
+                _ => None,
+            };
+            let name = |section: &LoftSection| match section {
+                LoftSection::Feature(id) => ctx
+                    .document
+                    .get_feature_meta(*id)
+                    .map(|n| n.name.clone())
+                    .unwrap_or_else(|| "(missing)".into()),
+                LoftSection::Face(pick) => format!("Face at {}", coords(pick.point)),
+            };
+            f.caption(
+                &format!("Required · {} supplied · minimum 2", sections.len()),
+                bench_api::Tone::Muted,
+                true,
+                false,
+            );
+            if let Some(section) = replacement.filter(|v| !sections.contains(v)) {
+                f.caption(
+                    &format!("Replace a section with {}", name(&section)),
+                    bench_api::Tone::Good,
+                    true,
+                    false,
+                );
             }
-            if let Some(i) = remove {
-                sections.remove(i);
-                changed = true;
-            }
-            if let Some(new) = sketch_combo(f, ctx, body, feature_id, None, "Add section:")
-                && !sections.contains(&LoftSection::Feature(new))
-            {
-                sections.push(LoftSection::Feature(new));
-                changed = true;
+            changed |= f.ordered_picks("Sections", sections, 1, replacement, name);
+            let available: Vec<_> = choices
+                .into_iter()
+                .filter(|(id, _)| !sections.contains(&LoftSection::Feature(*id)))
+                .collect();
+            changed |= section_sketch(f, sections, &available, LoftSection::Feature);
+            if !available.is_empty() {
+                let names = available.iter().map(|(_, n)| n.clone()).collect();
+                if let Some(i) =
+                    choice_shown(f, "Add section:", "Choose sketch…".into(), names, None)
+                    && let Some((id, _)) = available.get(i)
+                {
+                    sections.push(LoftSection::Feature(*id));
+                    changed = true;
+                }
             }
             // A datum point closes the loft to it, at either end.
             let points: Vec<(FeatureId, String)> =
@@ -227,7 +283,7 @@ pub(super) fn sweep_editor(
             }
             // Every flat face picked, in the order picked, that is not a
             // section already.
-            let picked: Vec<LoftSection> = crate::DesignWorkbench::selected_flat_faces(ctx, body)
+            let picked: Vec<LoftSection> = picked_faces
                 .into_iter()
                 .map(LoftSection::Face)
                 .filter(|section| !sections.contains(section))
@@ -294,12 +350,26 @@ pub(super) fn sweep_editor(
             path_borrowed,
             path_curves,
         } => {
+            let valid = |id| ctx.document.get_feature_meta(id).is_some();
+            let have_profile = profile_face.is_some() || profile.is_some_and(valid);
+            let have_path = !path_edges.is_empty() || !path_borrowed.is_empty() || valid(*spine);
+            let next = if !have_profile {
+                "Next: choose a profile"
+            } else if !have_path {
+                "Next: choose a path"
+            } else {
+                "Profile and path supplied · sections optional"
+            };
+            f.caption(next, bench_api::Tone::Info, true, false);
+            let mut choices = crate::build::sketch_choices(ctx.document, body, feature_id, None);
+            choices
+                .retain(|(id, _)| Some(*id) != *profile && *id != *spine && !sections.contains(id));
             changed |= pipe_inputs_editor(
                 f,
                 ctx,
-                (body, feature_id),
+                (body, &choices),
                 spine,
-                (*profile, profile_face),
+                (profile, profile_face),
                 (path_edges, path_borrowed, path_curves),
             );
             let orientation_changed =
@@ -354,31 +424,30 @@ pub(super) fn sweep_editor(
                     "The kernel must certify this maximum error in mm. Unsupported or invalid requests fail; they do not use an ordinary sweep.",
                 );
             }
-            label_row(f, "Sections along the path (in order)");
-            let mut remove = None;
-            for (i, section) in sections.iter().enumerate() {
-                let name = ctx
-                    .document
+            f.caption(
+                "Optional sections along the path",
+                bench_api::Tone::Muted,
+                true,
+                false,
+            );
+            changed |= f.ordered_picks("Pipe sections", sections, 0, None, |section| {
+                ctx.document
                     .get_feature_meta(*section)
                     .map(|n| n.name.clone())
-                    .unwrap_or_else(|| "(missing)".into());
-                f.flow("", false, |f| {
-                    mono_value(f, &format!("{}. {name}", i + 1), true);
-                    if small_button(f, "×", "") {
-                        remove = Some(i);
-                    }
-                });
-            }
-            if let Some(i) = remove {
-                sections.remove(i);
-                changed = true;
-            }
-            if let Some(new) = sketch_combo(f, ctx, body, feature_id, None, "Add section:")
-                && Some(new) != *profile
-                && new != *spine
-                && !sections.contains(&new)
+                    .unwrap_or_else(|| "(missing)".into())
+            });
+            changed |= section_sketch(f, sections, &choices, |id| id);
+            if !choices.is_empty()
+                && let Some(i) = choice_shown(
+                    f,
+                    "Add section:",
+                    "Choose sketch…".into(),
+                    choices.iter().map(|(_, name)| name.clone()).collect(),
+                    None,
+                )
+                && let Some((new, _)) = choices.get(i)
             {
-                sections.push(new);
+                sections.push(*new);
                 changed = true;
             }
             // A datum point last closes the pipe to it.
@@ -662,9 +731,9 @@ fn project_axis_row(f: &mut Form, axis: &RevolveAxis, project_axis: &mut bool) -
 fn pipe_inputs_editor(
     f: &mut Form,
     ctx: &WorkbenchRuntimeContext,
-    (body, feature_id): (BodyId, FeatureId),
+    (body, choices): (BodyId, &[(FeatureId, String)]),
     spine: &mut FeatureId,
-    (profile, profile_face): (Option<FeatureId>, &mut Option<FacePick>),
+    (profile, profile_face): (&mut Option<FeatureId>, &mut Option<FacePick>),
     (path_edges, path_borrowed, path_curves): (
         &mut Vec<EdgePick>,
         &mut Vec<crate::feature::BorrowedRef>,
@@ -672,13 +741,42 @@ fn pipe_inputs_editor(
     ),
 ) -> bool {
     let mut changed = false;
+    let choose = |f: &mut Form, label: &str, current: Option<FeatureId>| {
+        let shown = current
+            .and_then(|id| ctx.document.get_feature_meta(id))
+            .map(|n| n.name.clone())
+            .unwrap_or_else(|| "Choose sketch…".into());
+        choice_shown(
+            f,
+            label,
+            shown,
+            choices.iter().map(|(_, name)| name.clone()).collect(),
+            None,
+        )
+        .and_then(|i| choices.get(i))
+        .map(|(id, _)| *id)
+    };
+    if !choices.is_empty()
+        && let Some(new) = choose(f, "Profile sketch:", *profile)
+    {
+        *profile = Some(new);
+        *profile_face = None;
+        changed = true;
+    }
     f.flow("Profile", true, |f| {
         let shown = match profile_face {
             Some(p) => format!("face at {}", coords(p.point)),
-            None => "its sketch".to_string(),
+            None => profile
+                .and_then(|id| ctx.document.get_feature_meta(id))
+                .map(|n| n.name.clone())
+                .unwrap_or_else(|| "Choose a sketch or face".into()),
         };
         mono_value(f, &shown, true);
-        let picked = ctx.selected_face_in(body).map(FacePick::of);
+        let picked = if ctx.selected_body_id.is_none_or(|on| on == body.0) {
+            crate::DesignWorkbench::selected_profile_face(ctx, body)
+        } else {
+            None
+        };
         if use_button(
             f,
             "Use selected face",
@@ -695,8 +793,7 @@ fn pipe_inputs_editor(
         }
     });
     let along_edges = !path_edges.is_empty() || !path_borrowed.is_empty();
-    if !along_edges && let Some(new) = sketch_combo(f, ctx, body, feature_id, Some(*spine), "Path:")
-    {
+    if !along_edges && let Some(new) = choose(f, "Path:", Some(*spine)) {
         *spine = new;
         path_curves.clear();
         changed = true;
@@ -713,7 +810,13 @@ fn pipe_inputs_editor(
             "none: the path sketch".to_string()
         };
         mono_value(f, &shown, true);
-        let picked: Vec<EdgePick> = picked_edges(ctx).iter().map(EdgePick::of).collect();
+        let into_body = ctx.document.body_placement(body).inverse();
+        let picked: Vec<_> = ctx
+            .selected_edges
+            .iter()
+            .filter(|edge| edge.body == body.0)
+            .map(|edge| EdgePick::of(edge.moved(&into_body)))
+            .collect();
         if use_button(
             f,
             "Use selected edges",
@@ -730,6 +833,17 @@ fn pipe_inputs_editor(
             changed = true;
         }
     });
+    if !path_edges.is_empty() {
+        let replacement = match ctx.selected_edges.as_slice() {
+            [edge] if edge.body == body.0 => Some(EdgePick::of(
+                edge.moved(&ctx.document.body_placement(body).inverse()),
+            )),
+            _ => None,
+        };
+        changed |= f.ordered_picks("Path edges", path_edges, 1, replacement, |edge| {
+            format!("Edge at {}", coords(edge.point))
+        });
+    }
     for (r, name) in &crate::borrow::edges_of_body(ctx.document, body) {
         let mut on = path_borrowed.contains(r);
         if f.check(&mut on, &format!("Along {name}"), "") {

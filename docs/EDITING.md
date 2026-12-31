@@ -187,13 +187,29 @@ The command behind it is `project.import` ([Scripting](SCRIPTING.md)).
 The **selection path** beside the tabs shows where a picked face or edge
 belongs. Hover a name to highlight it in the model. Click **Pad**, for
 example, to select it while keeping the holes cut by a later Pocket. The
-history marker stays put. Clicking a feature in the tree still moves it.
+history marker stays put even if you enable selection-driven history in the tree.
 
 ![Selection path from Carriage through Support and Mount to the Pad and the selected face](images/selection-path.png)
 
 An edge can border faces made by two features. A slash separates their
 names; either can be selected. If the maker is unknown, the path skips it.
 When space is tight, click **Selection** or the shortened path for the list.
+
+Right-click a face or edge and choose **Select similar**. The task searches
+that body, not every visible part. Pick the rule and adjust the tolerance:
+millimetres for sizes, degrees for angles. Parallel faces include opposite
+normals. Tangent surfaces follow connected faces, testing each join.
+
+For a row of drilled holes, right-click the inside wall, not the rim. Use
+**Matching holes** to compare bore diameter, depth and end type, or **Equal
+radii** to match just the radius. The rim itself is a circular edge: it can
+match by radius or by length.
+
+Check the count and the highlighted geometry. Point at a row to locate it;
+clear its checkbox to leave it out. **Done** replaces the pick. **Cancel**
+or **Escape** keeps the original selection. Neither edits the model.
+
+![Select similar previews matching bores on a plate before changing the pick](images/select-similar.png)
 
 With a selection, look to the right of the document tabs for up to four
 suggested tools. **More** lists the rest. Narrow windows use one **Actions**
@@ -406,6 +422,9 @@ faces of the solid clicked in the view are what a sweep takes:
   section and the faces follow. Its task's **Use selected faces** adds the
   faces picked since, and it says what to add while it has fewer than two
   sections.
+  Move a section earlier or later with its arrows. Use **Replace** and
+  its row number to choose a different sketch, or pick one flat face and
+  use the replace icon. Later sections keep their positions.
 - A **pipe** sweeps the picked face along the body's latest sketch, or
   along the curves picked on a sketch. Its task's **Use selected face**
   takes another face, and **Use selected edges** runs it along edges of the
@@ -858,15 +877,22 @@ pipe's path.
   while it lasts. **Hide the others** (a body's tree menu) hides every
   other body for good, as one undo step.
 - A feature's right-click menu offers edit, rename, its body's appearance
-  and placement, suppress, hide, move up, down or after another, set or
-  clear the tip, freeze the body, cut, copy, paste, delete, copy and paste
+  and placement, suppress, hide, move up, down or after another, **Insert
+  here** or **Return to latest**, freeze the body, cut, copy, paste, delete, copy and paste
   formulas, recompute and properties. A body's menu, in the tree or the
   view, offers appearance, placement, freeze, make unselectable, linked copy
   and the rest. Features after the tip are shown muted and are not built.
-- Selecting a feature shows its body as it stands there: the tip moves to
-  it (back to the whole history when it is the last), later features are
-  muted, and a feature made then goes in right after it. Moving through
-  history this way is not an undo step.
+- Click a feature to select it. Double-click to edit it. Neither moves
+  the history marker by default, including when a file opens partway
+  through a build. Hover a row to highlight the faces that feature made
+  when the model identifies them.
+- To add a feature in the middle, right-click its predecessor and choose
+  **Insert here**. The body builds through that row. The next feature goes
+  immediately after it. Right-click the marked row and choose **Return to
+  latest** to include the rest again.
+- To browse the build by clicking rows, enable **Preferences → Input →
+  Selection actions → Move the history marker when selecting a feature**.
+  Selecting the last feature shows the full history.
 - Pointing at a feature's row, or selecting it, tints the rows of the
   features that use it (a sketch's pads and pockets); a selected feature
   tints its inputs too (a pad's sketch).
@@ -879,8 +905,8 @@ pipe's path.
 - A thin green bar under a body's tip row (under the last feature when
   the whole history builds) marks where the body stops. Drag it up or
   down the history: the tip follows the row under the pointer and the
-  view shows the body as it stands there, the rows past it muted. Like
-  selecting a feature, this is not an undo step.
+  view shows the body as it stands there, the rows past it muted. Dragging
+  the marker is not an undo step.
 - Appearance, placement and moving in history open in the task panel: the
   view shows each change at once, Done keeps it as one undo step and Cancel
   puts back what was there.

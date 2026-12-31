@@ -449,6 +449,8 @@ pub struct CentreLine {
 /// or both (through), closed by a flat bottom or a drill point.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RecognizedHole {
+    /// Kernel face ordinals in the same order as the bore and bottom in [`Self::faces`].
+    pub face_ids: Vec<u32>,
     /// The centre of its opening, on its axis.
     pub entry: [f64; 3],
     /// Along its axis, into the material.
