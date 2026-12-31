@@ -13,8 +13,8 @@ use super::keymap::Keymap;
 
 mod menus;
 mod model;
-pub(super) mod organize;
 pub use model::RailItem;
+pub(super) mod organize;
 
 use crate::contract::{TreeFeatureCommand, TreeItemId};
 use menus::*;
