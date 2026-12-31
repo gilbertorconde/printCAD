@@ -174,6 +174,7 @@ impl Document {
     /// distinguish "this is the same mesh as last frame" from "this body's
     /// mesh has been replaced" with a cheap u64 comparison.
     pub(crate) fn set_imported_geometry(&mut self, body: BodyId, mut geometry: ImportedGeometry) {
+        self.derived.histories.remove(&body);
         let next_revision = self
             .derived
             .imported_meshes
@@ -195,6 +196,7 @@ impl Document {
     /// Drop a body's computed/imported geometry (mesh, BRep snapshot,
     /// face colours). Used when a body's history builds no solid.
     pub(crate) fn remove_imported_geometry(&mut self, body: BodyId) {
+        self.derived.histories.remove(&body);
         let removed = self.derived.imported_meshes.remove(&body).is_some();
         self.derived.local_meshes.remove(&body);
         self.derived.imported_brep_blobs.remove(&body);

@@ -886,6 +886,11 @@ pipe's path.
 - Pointing at a feature's row, or selecting it, tints the rows of the
   features that use it (a sketch's pads and pockets); a selected feature
   tints its inputs too (a pad's sketch).
+  Pause over a built solid feature for **Before**, **Contribution** and
+  **Result**. The middle view highlights new or reshaped faces through
+  the surrounding solid. The first step starts empty. Previews use shapes
+  from the last interactive build; hovering never runs the history, moves
+  the marker or selects a row.
 - A thin green bar under a body's tip row (under the last feature when
   the whole history builds) marks where the body stops. Drag it up or
   down the history: the tip follows the row under the pointer and the

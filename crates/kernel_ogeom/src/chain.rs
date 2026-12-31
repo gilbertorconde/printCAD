@@ -3,6 +3,8 @@
 //! the final result out, and `SolidOp::Boolean`'s external tool in. Tool
 //! snapshots for patterns are in-model `Shape`s, with no per-op serialization.
 
+mod history;
+use history::{History, Step};
 use kernel_api::{
     BoolKind, BooleanOp, ChainError, ChainProbe, ChainProjection, FeaturePreview, OpWarning,
     ProbeAnswer, ProjectedEdge, SolidBuildResult, SolidOp, TessellationSettings,
@@ -10,6 +12,7 @@ use kernel_api::{
 use kernel_api::{TopoName, naming as names};
 use ogeom::math::Point;
 use ogeom::topo::{Model, Shape, ShapeType, explore_unique};
+use std::sync::Arc;
 
 use crate::convert::{array, point};
 use crate::limit_reading::{LimitKeys, LimitReading, SharedMemo};
@@ -48,7 +51,7 @@ struct Saved {
     /// How many ops came before, and their key (see [`prefix_keys`]).
     at: usize,
     key: u64,
-    model: Model,
+    history: Arc<History>,
     current: Option<Shape>,
     names: NameMap,
     tools: Vec<Option<ToolSnapshot>>,
@@ -569,6 +572,8 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
 
     let mut model = Model::with_tolerances(tess::tolerances());
     let mut current: Option<Shape> = None;
+    let mut steps = Vec::<Step>::new();
+    let mut resumed_history = None;
     let op_tags = op_tags(ops_list, tags);
     let mut names = NameMap::default();
     let mut tools: Vec<Option<ToolSnapshot>> = Vec::with_capacity(ops_list.len());
@@ -628,7 +633,12 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
     if let (Some(cache), Some(prefix), Some(keys)) = (cache.as_deref_mut(), prefix.as_ref(), keys) {
         if let Some(saved) = cache.resume_point(prefix, preview.as_ref(), probes, projections) {
             start = saved.at;
-            model = saved.model.clone();
+            model = saved.history.model.clone();
+            if start == ops_list.len() {
+                resumed_history = Some(saved.history.clone());
+            } else {
+                steps.clone_from(&saved.history.steps);
+            }
             current = saved.current.clone();
             names = saved.names.clone();
             tools = saved.tools.clone();
@@ -693,11 +703,15 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
             roots.extend(preview_tools.iter().cloned());
             roots.extend(feature.solid.iter().cloned());
             roots.extend(tools.iter().flatten().filter_map(|t| t.solid.clone()));
+            roots.extend(steps.iter().map(|s| s.result.clone()));
             compact(&mut model, &roots);
             cache.keep(Saved {
                 at: index,
                 key: prefix[index],
-                model: model.clone(),
+                history: Arc::new(History {
+                    model: model.clone(),
+                    steps: steps.clone(),
+                }),
                 current: current.clone(),
                 names: names.clone(),
                 tools: tools.clone(),
@@ -1631,6 +1645,16 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
         // it was builds, warned of on its last op.
         let feature_ends = index + 1 == ops_list.len() || !one_feature(index, index + 1);
         if feature_ends
+            && cache.is_some()
+            && let Some(&tag) = tags.get(index)
+            && let Some(result) = &current
+        {
+            steps.push(Step {
+                tag,
+                result: result.clone(),
+            });
+        }
+        if feature_ends
             && let (Some(said), Some(before), Some(after)) =
                 (feature.said, feature.solid.as_ref(), current.as_ref())
             && crate::unchanged::left_alone(&model, before, after)
@@ -1788,7 +1812,8 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
             memo: cache.limits.clone(),
         });
     }
-    let result = SolidBuildResult {
+    let mut result = SolidBuildResult {
+        history: resumed_history.map(|h| h as Arc<dyn kernel_api::StepHistory>),
         brep_blob,
         mesh,
         bounds_mm,
@@ -1824,11 +1849,21 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
         let mut roots = vec![final_shape.clone()];
         roots.extend(tools.iter().flatten().filter_map(|t| t.solid.clone()));
         roots.extend(feature.solid.iter().cloned());
+        roots.extend(steps.iter().map(|s| s.result.clone()));
         compact(&mut model, &roots);
+        let history = Arc::new(History { model, steps });
+        if !history.steps.is_empty() {
+            result.history = Some(history.clone());
+        }
+        if edit.is_some()
+            && let Some(edited) = &mut cache.after_edit
+        {
+            edited.result.history = result.history.clone();
+        }
         cache.keep(Saved {
             at: ops_list.len(),
             key: prefix[ops_list.len()],
-            model,
+            history,
             current: Some(final_shape),
             names,
             tools,

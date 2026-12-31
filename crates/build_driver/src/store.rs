@@ -154,6 +154,9 @@ pub fn store_solid(document: &mut Document, body: BodyId, result: SolidBuildResu
             health: None,
         },
     );
+    if let Some(history) = result.history {
+        document.derived_mut().set_step_history(body, history);
+    }
     if !edited {
         document.mark_clean();
     }
