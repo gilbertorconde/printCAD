@@ -461,6 +461,34 @@ fn three_step_pads(pads: usize) -> (Vec<SolidOp>, Vec<TopoName>) {
     (ops, tags)
 }
 
+#[test]
+fn history_samples_whole_features_across_a_resumed_build() {
+    let mut cache = kernel_ogeom::ChainCache::default();
+    let detail = TessellationSettings::default();
+    let (ops, tags) = three_step_pads(3);
+    let mut kernel = OgeomKernel::new();
+    for count in [4, 6, 6] {
+        let result = kernel
+            .execute_solid_chain(
+                kernel_ogeom::ChainRequest::new(&ops[..count], &detail)
+                    .tags(&tags[..count])
+                    .cache(Some(&mut cache)),
+            )
+            .unwrap();
+        let history = result.history.unwrap();
+        assert!(history.sample(301).unwrap().before.is_none());
+        let second = history.sample(302).unwrap();
+        let top = |m: &kernel_api::TriMesh| m.bounds().unwrap().1[2];
+        assert_eq!(top(&second.before.unwrap()), 7.0);
+        assert_eq!(top(&second.result), 14.0);
+        assert!(!second.changed.is_empty());
+        assert_eq!(
+            history.sample(303).as_ref().map(|m| top(&m.result)),
+            (count == 6).then_some(21.0)
+        );
+    }
+}
+
 /// An upright picked on the right side before the top step was padded,
 /// in pieces or whole, is found by its names once the refine has joined
 /// it into one 21 mm edge: the round goes along all of it, unwarned.

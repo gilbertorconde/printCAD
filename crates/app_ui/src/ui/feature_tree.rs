@@ -13,6 +13,7 @@ use super::keymap::Keymap;
 
 mod menus;
 mod model;
+mod previews;
 pub use model::RailItem;
 pub(super) mod organize;
 
@@ -927,7 +928,14 @@ fn draw_row(
     }
 
     let response = match spec.tooltip {
-        Some(tip) => response.on_hover_text(tip),
+        Some(tip) => response.on_hover_ui(|ui| {
+            ui.label(tip);
+            if let TreeItemId::Feature(id) = spec.id
+                && let Some((document, _)) = options.bench_menus
+            {
+                previews::show(ui, document, id);
+            }
+        }),
         None => response,
     };
     let response = match node {
