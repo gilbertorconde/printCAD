@@ -296,6 +296,8 @@ pub enum UiCommand {
     /// The tip bar was dragged below the last of its body's rows: the
     /// whole history builds, with no undo step.
     MoveTipToEnd(core_document::BodyId),
+    OrganizeFeatures(Vec<(core_document::FeatureId, core_document::TreeMarks)>),
+    RenameFeatures(Vec<(core_document::FeatureId, String)>),
     /// Suppress or unsuppress several features as one undo step.
     SuppressFeatures {
         features: Vec<core_document::FeatureId>,

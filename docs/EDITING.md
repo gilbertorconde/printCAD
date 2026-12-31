@@ -876,6 +876,18 @@ pipe's path.
   back what was shown. Export and the slicer take what the view shows
   while it lasts. **Hide the others** (a body's tree menu) hides every
   other body for good, as one undo step.
+- In **Model**, choose a scope beside **Organize** to show favorites,
+  failed, hidden, suppressed, frozen or externally referenced objects.
+  Type in **Filter** to search all assembly branches, including collapsed
+  ones. Choose **All objects** and clear the search to show the whole tree.
+- Ctrl-click features, then open **Organize**. Set a folder and a group
+  independently, mark favorites or choose a color label. Folder and group
+  views keep the original branches and build order. Enter a blank name to
+  clear membership. The file keeps these choices.
+- **Batch rename** previews each name in history order. Use `{name}` for
+  the existing name and `{n}` for a number starting at 1. An empty, duplicate
+  or occupied name blocks the batch. **Apply names** updates formulas and
+  makes one undo step.
 - A feature's right-click menu offers edit, rename, its body's appearance
   and placement, suppress, hide, move up, down or after another, **Insert
   here** or **Return to latest**, freeze the body, cut, copy, paste, delete, copy and paste
