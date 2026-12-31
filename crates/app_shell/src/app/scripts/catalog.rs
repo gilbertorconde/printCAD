@@ -63,7 +63,7 @@ pub(crate) fn doc_commands() -> Vec<CommandSpec> {
             .read_only(),
         CommandSpec::new(
             "doc.select",
-            "Select a body or a feature, as a click on its row",
+            "Select an item and move the history marker for a feature",
         )
         .param("id", ParamKind::Id, ""),
         CommandSpec::new(

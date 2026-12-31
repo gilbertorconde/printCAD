@@ -130,7 +130,7 @@ See also: `doc.select`
 
 It takes a body, a feature, an imported part or a component; any other id is
 refused ("is not in this document"). Selecting a feature moves its body's tip
-to it, as a click on its row does.
+to it regardless of the interactive selection preference.
 
 It needs the app's window: a `printcad --script` run refuses it.
 
