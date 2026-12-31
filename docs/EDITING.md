@@ -623,10 +623,13 @@ largest fails.
 
 **When a fillet or chamfer fails**, its error names the edges that cannot
 take it ("edge 2 of 3: …"), they draw red while the feature is selected or
-its task is open, and the task lists them. The task also gives the largest
-size that fits every edge, with **Use** to set it, and what each failing
-edge takes alone. **Leave these edges sharp** (in the task and the feature's
-tree menu) takes the failing edges out of the feature in one step that undo
+its task is open, and the task lists them. **Show failing edges** frames
+those edges without changing the selection. Hover a row to highlight one
+edge. When a smaller size is confirmed for the entire selection, compare
+it with the requested size and choose **Apply fit**. A fit for an edge
+alone is not a limit for the group. Edit the size directly or use **Leave
+these edges sharp** (in the task or tree menu) to remove the failing
+edges from the feature in one step that undo
 puts back; the feature never builds part of its edges on its own.
 
 ![An angle bracket with the fillet in its inside corner painted](images/bracket-fillet.png)
