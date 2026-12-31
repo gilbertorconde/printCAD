@@ -289,20 +289,30 @@ pub(crate) fn add_external(
     let mut added = 0;
     let mut repeated = 0;
     let mut last_error = None;
+    let mut candidates = (edges.len() > 1).then(|| crate::external::Candidates::of(sketch));
     let mut accept = |source, answer: crate::external_follow::Projection| {
         match answer {
             Ok(curves) => {
                 // An edge or element the sketch already holds comes once.
                 let held = (edge_target.is_some() && curves.is_empty())
-                    || crate::sketch::external_groups(sketch)
-                        .iter()
-                        .any(|(_, group)| crate::external::already_holds(sketch, group, &curves));
+                    || match &candidates {
+                        Some(index) => index.holds(sketch, &curves),
+                        None => crate::sketch::external_groups(sketch)
+                            .iter()
+                            .any(|(_, group)| {
+                                crate::external::already_holds(sketch, group, &curves)
+                            }),
+                    };
                 if held {
                     repeated += 1;
                     return;
                 }
+                let from = sketch.geometry.len();
                 for curve in &curves {
                     added += crate::external::add(sketch, curve, source);
+                }
+                if let Some(index) = &mut candidates {
+                    index.added(sketch, from);
                 }
                 if let Some((bench, id)) = edge_target
                     && let Ok(mut cache) = bench.tab.solid_projections.lock()

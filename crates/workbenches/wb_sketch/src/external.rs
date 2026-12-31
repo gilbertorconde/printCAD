@@ -344,39 +344,183 @@ pub fn refresh_in_place(sketch: &mut Sketch, group: &[Uuid], projected: &[Projec
 /// Whether `projected` is what one source's elements already are: the same
 /// kinds of shape, every point within `REPEAT_MM` of where it is.
 pub fn already_holds(sketch: &Sketch, group: &[Uuid], projected: &[ProjectedEdge]) -> bool {
-    let mut moved = sketch.clone();
-    if !refresh_in_place(&mut moved, group, projected) {
-        return false;
-    }
-    let near = |a: Option<Vec2D>, b: Option<Vec2D>| match (a, b) {
-        (Some(a), Some(b)) => (a.to_glam() - b.to_glam()).length() <= REPEAT_MM,
-        _ => false,
-    };
-    group.iter().all(|id| {
-        let (Some(was), Some(now)) = (sketch.get_geometry(*id), moved.get_geometry(*id)) else {
+    let mut remaining = group;
+    for curve in projected {
+        let Some((ids, rest)) = remaining.split_at_checked(element_count(curve)) else {
             return false;
         };
-        let points: Vec<Uuid> = match was {
-            GeometryElement::Point(p) => vec![p.id],
-            other => Sketch::curve_point_ids(other),
-        };
-        let size = |g: &GeometryElement| match g {
-            GeometryElement::Circle(c) => c.radius,
-            GeometryElement::Arc(a) => a.radius,
-            GeometryElement::Ellipse(e) => e.major.to_glam().length() * (1.0 + e.ratio),
-            GeometryElement::Conic(c) => c.axis.to_glam().length() + c.minor,
-            _ => 0.0,
-        };
-        (size(was) - size(now)).abs() <= REPEAT_MM
-            && points
+        if !matches_curve(sketch, ids, curve) {
+            return false;
+        }
+        remaining = rest;
+    }
+    remaining.is_empty()
+}
+
+fn matches_curve(sketch: &Sketch, ids: &[Uuid], curve: &ProjectedEdge) -> bool {
+    let near = |id, p| {
+        sketch
+            .point_position(id)
+            .is_some_and(|at| (at.to_glam() - v(p).to_glam()).length() <= REPEAT_MM)
+    };
+    let same_size = |a: f64, b: f64| (a - b).abs() <= REPEAT_MM;
+    let line = |id, start, end| matches!(sketch.get_geometry(id), Some(GeometryElement::Line(l)) if near(l.start, start) && near(l.end, end));
+    if let ProjectedEdge::Polyline(points) = curve {
+        return points.len() == ids.len() + 1
+            && ids
                 .iter()
-                .all(|p| near(sketch.point_position(*p), moved.point_position(*p)))
-    })
+                .zip(points.windows(2))
+                .all(|(&id, p)| line(id, p[0], p[1]));
+    }
+    let [id] = ids else { return false };
+    let Some(element) = sketch.get_geometry(*id) else {
+        return false;
+    };
+    match (curve, element) {
+        (ProjectedEdge::Point(p), GeometryElement::Point(point)) => near(point.id, *p),
+        (ProjectedEdge::Line { start, end }, GeometryElement::Line(l)) => {
+            near(l.start, *start) && near(l.end, *end)
+        }
+        (
+            ProjectedEdge::Circle {
+                centre,
+                radius,
+                range,
+            },
+            GeometryElement::Circle(c),
+        ) => full_turn(*range) && same_size(c.radius, *radius) && near(c.center, *centre),
+        (
+            ProjectedEdge::Circle {
+                centre,
+                radius,
+                range,
+            },
+            GeometryElement::Arc(a),
+        ) => {
+            !full_turn(*range)
+                && same_size(a.radius, *radius)
+                && near(a.center, *centre)
+                && near(a.start, circle_point(*centre, *radius, range.0))
+                && near(a.end, circle_point(*centre, *radius, range.1))
+        }
+        (
+            ProjectedEdge::Ellipse {
+                centre,
+                major,
+                ratio,
+                range,
+            },
+            GeometryElement::Ellipse(e),
+        ) => {
+            full_turn(*range) == e.arc.is_none()
+                && near(e.center, *centre)
+                && same_size(
+                    e.major.to_glam().length() * (1.0 + e.ratio),
+                    v(*major).to_glam().length() * (1.0 + ratio),
+                )
+                && e.arc.is_none_or(|ends| {
+                    near(ends.start, ellipse_point(*centre, *major, *ratio, range.0))
+                        && near(ends.end, ellipse_point(*centre, *major, *ratio, range.1))
+                })
+        }
+        (
+            ProjectedEdge::Parabola { .. } | ProjectedEdge::Hyperbola { .. },
+            GeometryElement::Conic(c),
+        ) => conic_of(curve).is_some_and(|p| {
+            c.kind == p.kind
+                && same_size(
+                    c.axis.to_glam().length() + c.minor,
+                    p.axis.to_glam().length() + p.minor,
+                )
+                && near(c.center, p.origin)
+                && near(c.start, p.start)
+                && near(c.end, p.end)
+        }),
+        (ProjectedEdge::Spline { control_points, .. }, GeometryElement::BSpline(b)) => {
+            !b.periodic
+                && b.control_points.len() == control_points.len()
+                && b.control_points
+                    .iter()
+                    .zip(control_points)
+                    .all(|(&id, &p)| near(id, p))
+                && b.fit_points
+                    .iter()
+                    .all(|&id| sketch.point_position(id).is_some())
+        }
+        _ => false,
+    }
 }
 
 /// How close a projection must come to external geometry already in the
 /// sketch to be the same curve again, mm.
 const REPEAT_MM: f64 = 1e-3;
+
+/// Candidates for one insertion batch. A line must start within the
+/// tolerance of the stored start, including across a cell boundary.
+#[derive(Default)]
+pub(super) struct Candidates {
+    lines: std::collections::HashMap<[i64; 2], Vec<Uuid>>,
+    other: Vec<Vec<Uuid>>,
+}
+
+impl Candidates {
+    fn cell(p: [f64; 2]) -> [i64; 2] {
+        p.map(|x| (x / REPEAT_MM).floor() as i64)
+    }
+
+    pub(super) fn of(sketch: &Sketch) -> Self {
+        let mut candidates = Self::default();
+        for (_, group) in external_groups(sketch) {
+            candidates.insert(sketch, group);
+        }
+        candidates
+    }
+
+    fn insert(&mut self, sketch: &Sketch, group: Vec<Uuid>) {
+        if let [id] = group.as_slice()
+            && let Some(GeometryElement::Line(line)) = sketch.get_geometry(*id)
+            && let Some(p) = sketch.point_position(line.start)
+        {
+            self.lines
+                .entry(Self::cell([p.x, p.y]))
+                .or_default()
+                .push(*id);
+        } else if !group.is_empty() {
+            self.other.push(group);
+        }
+    }
+
+    pub(super) fn added(&mut self, sketch: &Sketch, from: usize) {
+        let ids = sketch.geometry[from..]
+            .iter()
+            .map(GeometryElement::id)
+            .filter(|id| sketch.external.contains_key(id))
+            .collect();
+        self.insert(sketch, ids);
+    }
+
+    pub(super) fn holds(&self, sketch: &Sketch, curves: &[ProjectedEdge]) -> bool {
+        let start = match curves {
+            [ProjectedEdge::Line { start, .. }] => *start,
+            [ProjectedEdge::Polyline(points)] if points.len() == 2 => points[0],
+            _ => {
+                return self
+                    .other
+                    .iter()
+                    .any(|group| already_holds(sketch, group, curves));
+            }
+        };
+        let [x, y] = Self::cell(start);
+        (x.saturating_sub(1)..=x.saturating_add(1)).any(|i| {
+            (y.saturating_sub(1)..=y.saturating_add(1)).any(|j| {
+                self.lines.get(&[i, j]).is_some_and(|ids| {
+                    ids.iter()
+                        .any(|id| already_holds(sketch, std::slice::from_ref(id), curves))
+                })
+            })
+        })
+    }
+}
 
 /// Bring one source's elements up to `projected`, the curves its edge or
 /// face comes to now: moved in place where they are the same kinds of
@@ -720,9 +864,6 @@ mod tests {
         }
     }
 
-    /// A projected spline is one spline of the sketch, with the kernel's
-    /// degree, knots and weights, which the profile hands on exactly and a
-    /// fresh projection moves in place.
     /// An edge projected again, from any point along it, is the curve the
     /// sketch holds; a neighbouring one is not.
     #[test]
@@ -735,6 +876,8 @@ mod tests {
         add(&mut sketch, &edge(0.0), source());
         let (_, group) = external_groups(&sketch).remove(0);
         assert!(already_holds(&sketch, &group, &[edge(0.0)]));
+        assert!(already_holds(&sketch, &group, &[edge(REPEAT_MM)]));
+        assert!(!already_holds(&sketch, &group, &[edge(1.01 * REPEAT_MM)]));
         assert!(!already_holds(&sketch, &group, &[edge(1.0)]));
         let circle = ProjectedEdge::Circle {
             centre: [0.0, 0.0],
@@ -744,6 +887,9 @@ mod tests {
         assert!(!already_holds(&sketch, &group, &[circle]));
     }
 
+    /// A projected spline is one spline of the sketch, with the kernel's
+    /// degree, knots and weights, which the profile hands on exactly and a
+    /// fresh projection moves in place.
     #[test]
     fn a_projected_spline_stays_a_spline() {
         let mut sketch = Sketch::new("t");
@@ -776,6 +922,8 @@ mod tests {
         assert_eq!(nurbs, (2, vec![1.0, 0.5, 1.0]));
 
         let group = external_groups(&sketch)[0].1.clone();
+        assert!(already_holds(&sketch, &group, &[spline(0.0)]));
+        assert!(!already_holds(&sketch, &group, &[spline(1.0)]));
         assert!(update(&mut sketch, &group, &spline(1.0)), "in place");
         let GeometryElement::BSpline(b) = sketch.get_geometry(group[0]).unwrap() else {
             panic!("still a spline");
@@ -801,6 +949,8 @@ mod tests {
         add(&mut sketch, &arc, source());
         let chain = ProjectedEdge::Polyline(vec![[0.0, 0.0], [1.0, 1.0], [2.0, 0.0]]);
         assert_eq!(add(&mut sketch, &chain, source()), 2);
+        let (_, group) = external_groups(&sketch).remove(0);
+        assert!(already_holds(&sketch, &group, &[full, arc, chain]));
         let kinds: Vec<&str> = sketch
             .geometry
             .iter()
@@ -817,6 +967,51 @@ mod tests {
         let arc = arc_of(&sketch);
         let end = sketch.point_position(arc.end).unwrap();
         assert!(end.x.abs() < 1e-6 && (end.y - 2.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn adjacent_projections_keep_their_own_points_and_constraints() {
+        let mut sketch = Sketch::new("chain");
+        let mut candidates = Candidates::default();
+        let segment = |x: f64, y| ProjectedEdge::Line {
+            start: [x, y],
+            end: [x + 1., y],
+        };
+        for i in 0..100 {
+            let x = f64::from(i);
+            let from = sketch.geometry.len();
+            add(
+                &mut sketch,
+                &segment(x, 0.),
+                ExternalSource {
+                    point: [x, 0., 0.],
+                    defining: i % 2 == 0,
+                    ..source()
+                },
+            );
+            candidates.added(&sketch, from);
+        }
+        assert!(candidates.holds(&sketch, &[segment(50., -0.0009)]));
+        assert!(!candidates.holds(&sketch, &[segment(50., 0.0011)]));
+        let GeometryElement::Line(first) = &sketch.geometry[2] else {
+            panic!()
+        };
+        let GeometryElement::Line(second) = &sketch.geometry[5] else {
+            panic!()
+        };
+        let (id, end, next, other) = (first.id, first.end, second.start, second.id);
+        assert_ne!(end, next);
+        assert_eq!(sketch.point_position(end), sketch.point_position(next));
+        let constraint =
+            sketch.add_constraint(crate::sketch::ConstraintKind::Horizontal { element: id });
+        let src = sketch.external[&id];
+        refresh_group(&mut sketch, src, &[id], &[segment(0., 2.)]);
+        assert_eq!(sketch.point_position(end), Some(Vec2D::new(1., 2.)));
+        assert_eq!(sketch.point_position(next), Some(Vec2D::new(1., 0.)));
+        assert!(sketch.external[&id].defining && !sketch.external[&other].defining);
+        sketch.remove_geometry_cascade(&[other]);
+        assert_eq!(sketch.constraints[0].id, constraint);
+        assert_eq!(sketch.point_position(end), Some(Vec2D::new(1., 2.)));
     }
 
     #[test]
@@ -904,6 +1099,8 @@ mod tests {
         assert_eq!(all.len(), 2);
         let (src, group) = all.into_iter().find(|(s, _)| s.section).unwrap();
         assert_eq!(group.len(), 2);
+        assert!(already_holds(&sketch, &group, &cut));
+        assert!(!already_holds(&sketch, &group, &cut[..1]));
         // Taller now: both move in place.
         let taller = [
             ProjectedEdge::Line {

@@ -178,7 +178,7 @@ fn bring_in(
         .find(|group| crate::external::already_holds(sketch, group, &curves));
     // A vertex another projection already ends at is taken as it is.
     if pick.vertex && held.is_none() {
-        let mut probe = sketch.clone();
+        let mut probe = Sketch::new("");
         let probed = add_projection(&mut probe, &curves, source);
         if let Some(end) = nearest_point(&probe, &probed, pick.at)
             && let Some(at) = probe.point_position(end)
@@ -226,15 +226,14 @@ fn add_projection(
     curves: &[kernel_api::ProjectedEdge],
     source: ExternalSource,
 ) -> Vec<Uuid> {
-    let before: HashSet<Uuid> = sketch.external.keys().copied().collect();
+    let from = sketch.geometry.len();
     for curve in curves {
         crate::external::add(sketch, curve, source);
     }
-    sketch
-        .geometry
+    sketch.geometry[from..]
         .iter()
         .map(GeometryElement::id)
-        .filter(|id| sketch.external.contains_key(id) && !before.contains(id))
+        .filter(|id| sketch.external.contains_key(id))
         .collect()
 }
 
