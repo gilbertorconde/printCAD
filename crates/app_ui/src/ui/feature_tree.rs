@@ -15,6 +15,7 @@ mod menus;
 mod model;
 mod previews;
 pub use model::RailItem;
+pub(super) mod organize;
 
 use crate::contract::{TreeFeatureCommand, TreeItemId};
 use menus::*;
@@ -74,6 +75,14 @@ pub struct TreeUiResult {
 pub struct DocumentTree {
     document_label: String,
     nodes: Vec<TreeNode>,
+    pub(super) rollbacks: Vec<Rollback>,
+}
+
+#[derive(Debug)]
+pub(super) struct Rollback {
+    pub body: BodyId,
+    pub feature: FeatureId,
+    pub excluded: usize,
 }
 
 #[derive(Debug)]
@@ -183,6 +192,7 @@ pub struct TreeDrawOptions<'a> {
     /// Case-insensitive substring over labels; a branch stays visible when
     /// any descendant matches.
     pub filter: &'a str,
+    scope: Option<&'a organize::Filter>,
     /// Resolved from `reveal_body` at the top of a draw; the row that should
     /// be brought into view.
     scroll_to: Option<TreeItemId>,
@@ -208,12 +218,22 @@ impl<'a> TreeDrawOptions<'a> {
             reveal_item: None,
             related: None,
             filter,
+            scope: None,
             scroll_to: None,
             bench_menus: None,
             keymap: None,
             read_only: false,
             read_only_links: &[],
         }
+    }
+
+    pub(super) fn scoped(mut self, scope: &'a organize::Filter) -> Self {
+        self.scope = Some(scope);
+        self
+    }
+
+    fn filtering(&self) -> bool {
+        !self.filter.is_empty() || self.scope.is_some_and(|f| *f != organize::Filter::All)
     }
 
     /// Draw these features selected too, beside `selected`.
@@ -329,13 +349,17 @@ fn hovered_id() -> egui::Id {
     egui::Id::new("tree_hovered_feature")
 }
 
-fn matches_filter(node: &TreeNode, filter: &str) -> bool {
-    if filter.is_empty() {
+fn matches_filter(node: &TreeNode, options: &TreeDrawOptions<'_>) -> bool {
+    if !options.filtering() {
         return true;
     }
-    let needle = filter.to_lowercase();
-    node.label.to_lowercase().contains(&needle)
-        || node.children.iter().any(|c| matches_filter(c, filter))
+    let document = options.bench_menus.map(|(doc, _)| doc);
+    let in_scope = options.scope.is_none_or(|f| f.matches(node, document));
+    (in_scope && (options.filter.is_empty() || node.label.to_lowercase().contains(options.filter)))
+        || node
+            .children
+            .iter()
+            .any(|child| matches_filter(child, options))
 }
 
 pub fn draw_tree(ui: &mut Ui, model: &DocumentTree, options: TreeDrawOptions<'_>) -> TreeUiResult {
@@ -398,9 +422,9 @@ pub fn draw_tree(ui: &mut Ui, model: &DocumentTree, options: TreeDrawOptions<'_>
         tooltip: options.read_only.then_some(file_session::READ_ONLY_TIP),
     };
     let open = draw_row(ui, &root, &options, &mut result, None);
-    if open || !options.filter.is_empty() {
+    if open || options.filtering() {
         for node in model.nodes() {
-            if matches_filter(node, options.filter) {
+            if matches_filter(node, &options) {
                 draw_node(ui, node, 1, &options, &mut result);
             }
         }
@@ -980,7 +1004,7 @@ fn draw_node(
         }
     };
     // The tip bar shows in the plain tree, not a filtered one.
-    let bars = options.filter.is_empty();
+    let bars = !options.filtering();
     if bars
         && node.is_tip
         && let Some(body) = node.history_body
@@ -989,9 +1013,9 @@ fn draw_node(
     }
     // A closed branch stays closed to the eye, but not to a filter: what
     // matches is shown wherever it sits.
-    if open || !options.filter.is_empty() {
+    if open || options.filtering() {
         for child in &node.children {
-            if matches_filter(child, options.filter) {
+            if matches_filter(child, options) {
                 draw_node(ui, child, depth + 1, options, result);
             }
         }
@@ -1025,11 +1049,42 @@ fn node_row(
     let editing_here =
         matches!((node.id, options.editing), (TreeItemId::Feature(a), Some(b)) if a == b);
     let mut badges = Vec::new();
+    if let TreeItemId::Feature(id) = node.id
+        && let Some((doc, _)) = options.bench_menus
+        && let Some(marks) = doc.get_feature_meta(id).and_then(|n| n.marks.as_deref())
+    {
+        if marks.favorite {
+            badges.push(Badge {
+                text: "FAV",
+                color: WARNING,
+                tooltip: Some("Favorite".into()),
+                opens_details: false,
+            });
+        }
+        if let Some([r, g, b]) = marks.color {
+            badges.push(Badge {
+                text: "●",
+                color: egui::Color32::from_rgb(r, g, b),
+                tooltip: Some("Color label".into()),
+                opens_details: false,
+            });
+        }
+    }
     if node.is_tip {
         badges.push(Badge {
             text: "TIP",
             color: SUCCESS,
             tooltip: Some("The body's shape stops at this feature".to_string()),
+            opens_details: false,
+        });
+    } else if node.after_tip {
+        badges.push(Badge {
+            text: "LATER",
+            color: ACCENT,
+            tooltip: Some(
+                "Beyond the history marker. Return to latest to include this step in the history."
+                    .into(),
+            ),
             opens_details: false,
         });
     }
@@ -1459,7 +1514,17 @@ mod tests {
         let second = doc.create_body(Some("Second".into()));
         let c = feature(&mut doc, second, "C");
         doc.set_body_tip(first, Some(a));
-        let rail = tree(&doc).rail();
+        let model = tree(&doc);
+        let [rollback] = model.rollbacks.as_slice() else {
+            panic!("only the first body is rolled back")
+        };
+        assert_eq!(
+            (rollback.body, rollback.feature, rollback.excluded),
+            (first, a, 1)
+        );
+        doc.set_body_tip(first, None);
+        assert!(tree(&doc).rollbacks.is_empty());
+        let rail = model.rail();
         let row = |item: &RailItem| (item.id, item.body, item.after_tip);
         assert_eq!(
             rail.iter().map(row).collect::<Vec<_>>(),
