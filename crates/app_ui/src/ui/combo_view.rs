@@ -249,6 +249,62 @@ pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboV
                     }
                 });
 
+                if !tree_model.rollbacks.is_empty() {
+                    egui::ScrollArea::vertical()
+                        .id_salt("history_stops")
+                        .max_height(118.0)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            for stop in &tree_model.rollbacks {
+                                let Some(feature) = document.get_feature_meta(stop.feature) else {
+                                    continue;
+                                };
+                                let Some(body) = document.body(stop.body) else {
+                                    continue;
+                                };
+                                egui::Frame::new()
+                                    .fill(BG2)
+                                    .inner_margin(egui::Margin::symmetric(10, 5))
+                                    .show(ui, |ui| {
+                                        ui.set_width(ui.available_width());
+                                        let title = format!(
+                                            "Insert after {} · {}",
+                                            feature.name, body.name
+                                        );
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(&title)
+                                                    .font(sans_medium(FONT_SM))
+                                                    .color(TEXT1),
+                                            )
+                                            .truncate(),
+                                        )
+                                        .on_hover_text(title);
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "Rollback · {} excluded",
+                                                    stop.excluded
+                                                ))
+                                                .font(sans(FONT_XS))
+                                                .color(ACCENT),
+                                            );
+                                            if ui_kit::widgets::small_secondary_button(
+                                                ui,
+                                                "Return to latest",
+                                            )
+                                            .clicked()
+                                            {
+                                                result.commands.push(
+                                                    super::UiCommand::MoveTipToEnd(stop.body),
+                                                );
+                                            }
+                                        });
+                                    });
+                            }
+                        });
+                }
+
                 // The active workbench's own panel content.
                 if registry.workbench_mut(&active_workbench.0).is_ok() {
                     let wb = bench_panel::bench_ui(registry, &active_workbench.0);
