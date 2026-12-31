@@ -184,6 +184,36 @@ pub fn draw_viewport_strip(
     writeback
 }
 
+pub(super) fn draw_similar(
+    ui: &mut egui::Ui,
+    view: &crate::contract::SimilarView,
+    commands: &mut Vec<crate::contract::UiCommand>,
+) {
+    use crate::contract::{SimilarAction, UiCommand};
+    let header = Header {
+        title: "Select similar".into(),
+        subtitle: String::new(),
+        status: None,
+        confirmable: true,
+    };
+    let request = keyboard_request(ui);
+    panel(ui, &header, request, |ui, request| {
+        if request.cancel {
+            commands.push(UiCommand::Similar(SimilarAction::Cancel));
+        } else if request.accept {
+            commands.push(UiCommand::Similar(SimilarAction::Apply));
+        } else {
+            super::similar::draw(ui, view, commands);
+            if view.busy {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Checking the solid…");
+                });
+            }
+        }
+    });
+}
+
 /// Enter, when no text field owns it: a focused field keeps its own Enter
 /// and the next press arrives. Escape never ends a task: it stays with the
 /// bench, which puts away a tool, a pick or a selection with it.
@@ -277,18 +307,17 @@ fn header_row(ui: &mut egui::Ui, header: &Header) -> TaskRequest {
             .layout(egui::Layout::right_to_left(egui::Align::Min)),
     );
     buttons.spacing_mut().item_spacing.x = SPACE_2;
-    if primary_button(&mut buttons, "Done")
-        .on_hover_text("Keep the changes and close (Enter)")
-        .clicked()
-    {
+    let done =
+        primary_button(&mut buttons, "Done").on_hover_text("Keep the changes and close (Enter)");
+    super::widget_map::note(ui.ctx(), || "task-done".into(), done.rect);
+    if done.clicked() {
         pressed.accept = true;
     }
-    if header.confirmable
-        && secondary_button(&mut buttons, "Cancel")
-            .on_hover_text("Put everything back as it was and close")
-            .clicked()
-    {
-        pressed.cancel = true;
+    if header.confirmable {
+        let cancel = secondary_button(&mut buttons, "Cancel")
+            .on_hover_text("Put everything back as it was and close");
+        super::widget_map::note(ui.ctx(), || "task-cancel".into(), cancel.rect);
+        pressed.cancel = cancel.clicked();
     }
     let taken = buttons.min_rect();
     let text_rect = egui::Rect::from_min_max(

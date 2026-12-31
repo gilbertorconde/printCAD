@@ -240,22 +240,82 @@ pub fn faces_submesh(
         if !include(*id) {
             continue;
         }
-        let a = glam::Vec3::from_array(*mesh.positions.get(tri[0] as usize)?);
-        let b = glam::Vec3::from_array(*mesh.positions.get(tri[1] as usize)?);
-        let c = glam::Vec3::from_array(*mesh.positions.get(tri[2] as usize)?);
-        let n = (b - a).cross(c - a);
-        if n.length_squared() < 1e-12 {
-            continue;
-        }
-        let n = n.normalize();
-        let base = out.positions.len() as u32;
-        for v in [a, b, c] {
-            out.positions.push(v.to_array());
-            out.normals.push(n.to_array());
-        }
-        out.indices.extend_from_slice(&[base, base + 1, base + 2]);
+        append_triangle(mesh, tri, &mut out)?;
     }
     (!out.indices.is_empty()).then_some(out)
+}
+
+fn append_triangle(
+    mesh: &kernel_api::TriMesh,
+    tri: &[u32; 3],
+    out: &mut kernel_api::TriMesh,
+) -> Option<(f32, glam::Vec3, glam::Vec3)> {
+    let a = glam::Vec3::from_array(*mesh.positions.get(tri[0] as usize)?);
+    let b = glam::Vec3::from_array(*mesh.positions.get(tri[1] as usize)?);
+    let c = glam::Vec3::from_array(*mesh.positions.get(tri[2] as usize)?);
+    let n = (b - a).cross(c - a);
+    let area = n.length_squared();
+    if area < 1e-12 {
+        return Some((0.0, a, n));
+    }
+    let n = n.normalize();
+    let base = out.positions.len() as u32;
+    for v in [a, b, c] {
+        out.positions.push(v.to_array());
+        out.normals.push(n.to_array());
+    }
+    out.indices.extend_from_slice(&[base, base + 1, base + 2]);
+    Some((area, (a + b + c) / 3.0, n))
+}
+
+/// Build a set of picks in one triangle pass. The largest triangle supplies
+/// an interior point, and its index (not a nearest-face search) names the pick.
+pub fn picked_faces(
+    mesh: &kernel_api::TriMesh,
+    body: Uuid,
+    ids: &[u32],
+) -> Option<Vec<PickedFace>> {
+    let slots: std::collections::HashMap<_, _> = ids
+        .iter()
+        .copied()
+        .enumerate()
+        .map(|(i, id)| (id, i))
+        .collect();
+    let mut parts: Vec<_> = ids
+        .iter()
+        .map(|_| (kernel_api::TriMesh::default(), 0.0, None))
+        .collect();
+    for (index, (tri, id)) in mesh
+        .indices
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .zip(&mesh.faces)
+        .enumerate()
+    {
+        let Some(&slot) = slots.get(id) else { continue };
+        let (part, best, face) = &mut parts[slot];
+        let (area, centre, normal) = append_triangle(mesh, tri, part)?;
+        if area > *best {
+            *best = area;
+            *face = Some(face_ref_on(mesh, index, centre, normal, centre));
+        }
+    }
+    parts
+        .into_iter()
+        .zip(ids)
+        .map(|((part, _, face), &id)| {
+            Some(PickedFace {
+                face: face?,
+                highlight: FaceHighlight {
+                    body,
+                    face: Some(id),
+                    mesh: part.into(),
+                    revision: core_document::fresh_revision(),
+                },
+            })
+        })
+        .collect()
 }
 
 /// The faces picked, in order, after Ctrl picks `face`: taken out when it

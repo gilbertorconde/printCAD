@@ -195,6 +195,22 @@ An edge can border faces made by two features. A slash separates their
 names; either can be selected. If the maker is unknown, the path skips it.
 When space is tight, click **Selection** or the shortened path for the list.
 
+Right-click a face or edge and choose **Select similar**. The task searches
+that body, not every visible part. Pick the rule and adjust the tolerance:
+millimetres for sizes, degrees for angles. Parallel faces include opposite
+normals. Tangent surfaces follow connected faces, testing each join.
+
+For a row of drilled holes, right-click the inside wall, not the rim. Use
+**Matching holes** to compare bore diameter, depth and end type, or **Equal
+radii** to match just the radius. The rim itself is a circular edge: it can
+match by radius or by length.
+
+Check the count and the highlighted geometry. Point at a row to locate it;
+clear its checkbox to leave it out. **Done** replaces the pick. **Cancel**
+or **Escape** keeps the original selection. Neither edits the model.
+
+![Select similar previews matching bores on a plate before changing the pick](images/select-similar.png)
+
 With a selection, look to the right of the document tabs for up to four
 suggested tools. **More** lists the rest. Narrow windows use one **Actions**
 button. Nothing opens when you select geometry. In **Preferences → Input →

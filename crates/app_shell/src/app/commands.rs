@@ -214,6 +214,7 @@ impl PrintCadApp {
                 self.session.select_level(level);
                 self.redraw_needed = true;
             }
+            UiCommand::Similar(action) => self.similar_action(action),
             UiCommand::CloseViewportMenu => {
                 self.session.viewport_menu = None;
                 self.session.bench_menu = None;
@@ -681,6 +682,7 @@ impl PrintCadApp {
     }
 
     pub(crate) fn apply_tree_selection(&mut self, selection: TreeItemId) {
+        self.session.tools.similar = None;
         self.session.select_row(selection);
         if let TreeItemId::Feature(id) = selection {
             self.move_in_time_to(id);

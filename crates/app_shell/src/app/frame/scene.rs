@@ -247,6 +247,7 @@ impl PrintCadApp {
                 // tint; hover brightens, and a peer's selection tints
                 // subordinate to it, so your own interaction always wins.
                 let is_hovered = !previewing
+                    && self.session.tools.similar.is_none()
                     && (self.session.hover.body == Some(body_id.0)
                         || crate::app::breadcrumb::lights_body(
                             &self.session.document,
@@ -656,6 +657,16 @@ impl PrintCadApp {
         // Each paint's submission by the body it is drawn for, so it draws
         // in that body's pane of a split view.
         let mut overlay_bodies: Vec<(Uuid, Uuid)> = Vec::new();
+        if let Some(similar) = &self.session.tools.similar {
+            similar.draw(
+                all_meshes,
+                &mut overlay_bodies,
+                [self.overlay_ids.face_hover, self.overlay_ids.edge_hover],
+                [paint, HOVER_PAINT],
+            );
+            self.finish_paints(all_meshes, overlay_bodies);
+            return;
+        }
         // The faces Ctrl added before the last, each in a slot of its own.
         for (i, picked) in self.session.selection.earlier_faces.iter().enumerate() {
             let face = &picked.highlight;
@@ -950,6 +961,14 @@ impl PrintCadApp {
             }
         }
         self.measure_paints(all_meshes, &mut overlay_bodies);
+        self.finish_paints(all_meshes, overlay_bodies);
+    }
+
+    fn finish_paints(
+        &mut self,
+        all_meshes: &mut [BodySubmission],
+        overlay_bodies: Vec<(Uuid, Uuid)>,
+    ) {
         // A paint over a body the section leaves whole is left whole too.
         if self.frame_submission.clip_plane.is_some() {
             for (slot, body) in &overlay_bodies {
