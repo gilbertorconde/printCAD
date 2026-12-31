@@ -2,6 +2,7 @@
 //! `crate::contract`'s inputs and answering with its commands.
 //! [`UiLayer`] is all the host sees of it.
 
+mod actions;
 mod assistant;
 mod bench_ui;
 mod combo_view;

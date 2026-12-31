@@ -335,7 +335,34 @@ impl UiLayer {
             &mut out.commands,
         );
 
-        tab_bar::draw_tab_bar(ui, tabs, &mut out.commands);
+        let actions =
+            (settings.show_selection_actions && inputs.screen == Screen::Workspace).then(|| {
+                let selected = inputs.tree_selection.is_some()
+                    || inputs.bodies_selected
+                    || !ctx.selected_edges.is_empty()
+                    || !ctx.selected_faces.is_empty()
+                    || !ctx.selected_parts.is_empty();
+                let busy = inputs.measuring
+                    || inputs.task.is_some()
+                    || inputs.editing_feature.is_some()
+                    || self.host_task.is_some()
+                    || !out.active_tool.active_ids.is_empty()
+                    || ui.ctx().dragged_id().is_some();
+                actions::Actions::for_selection(
+                    inputs.registry,
+                    &inputs.active_workbench.0,
+                    settings,
+                    &ctx,
+                    selected && !busy,
+                )
+            });
+        tab_bar::draw_tab_bar(
+            ui,
+            tabs,
+            &mut out.commands,
+            actions.as_ref(),
+            &mut out.active_tool,
+        );
 
         // About lands on its page; Preferences keeps the last group.
         let unit = f.unit;
