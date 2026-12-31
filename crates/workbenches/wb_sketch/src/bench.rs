@@ -144,6 +144,30 @@ impl Workbench for SketchWorkbench {
 }
 
 impl BenchFeatures for SketchWorkbench {
+    fn geometry_inputs(
+        &self,
+        document: &core_document::Document,
+        node: &core_document::FeatureNode,
+        features: &mut Vec<FeatureId>,
+        bodies: &mut Vec<core_document::BodyId>,
+    ) {
+        use sketch_model::sketch::ExternalReference;
+        if !sketch_model::SketchFeature::stores_external(&node.data) {
+            return;
+        }
+        if let Some(sketch) = document.read_feature::<sketch_model::SketchFeature>(node.id) {
+            for source in sketch.sketch.external.values() {
+                match source.reference {
+                    Some(ExternalReference::SketchElement { sketch, .. }) => {
+                        features.push(FeatureId(sketch))
+                    }
+                    Some(ExternalReference::Datum { datum }) => features.push(FeatureId(datum)),
+                    None => bodies.push(core_document::BodyId(source.body)),
+                }
+            }
+        }
+    }
+
     fn feature_warning(
         &self,
         document: &core_document::Document,

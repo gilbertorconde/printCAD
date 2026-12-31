@@ -266,6 +266,10 @@ impl Document {
                 key: key.clone(),
                 formula: self.feature_tree.get_node(*id)?.formulas.get(key).cloned(),
             },
+            Op::SetTreeMarks { id, .. } => Op::SetTreeMarks {
+                id: *id,
+                marks: self.feature_tree.get_node(*id)?.marks.clone(),
+            },
             Op::SetFeatureVisible { id, .. } => Op::SetFeatureVisible {
                 id: *id,
                 visible: self.feature_tree.get_node(*id)?.visible,
@@ -293,6 +297,7 @@ impl Document {
                     id: node.id,
                     workbench_id: node.workbench_id.clone(),
                     name: node.name.clone(),
+                    marks: node.marks.clone(),
                     body: node.body,
                     deps: self.feature_tree.dependencies(*id),
                     data: serde_json::Value::clone(&node.data),
@@ -773,6 +778,7 @@ impl Document {
                 id,
                 workbench_id,
                 name,
+                marks,
                 body,
                 deps,
                 data,
@@ -791,6 +797,7 @@ impl Document {
                     id: *id,
                     workbench_id: workbench_id.clone(),
                     name: name.clone(),
+                    marks: marks.clone(),
                     body: *body,
                     visible: !*hidden,
                     suppressed: *suppressed,
@@ -853,6 +860,11 @@ impl Document {
                             node.formulas.remove(key);
                         }
                     }
+                }
+            }
+            Op::SetTreeMarks { id, marks } => {
+                if let Some(node) = self.feature_tree.get_node_mut(*id) {
+                    node.marks.clone_from(marks);
                 }
             }
             Op::SetFeatureVisible { id, visible } => {

@@ -19,6 +19,16 @@ pub trait BenchFeatures {
         FeatureInfo::fallback(node)
     }
 
+    /// Geometry read outside the feature DAG, for inspecting dependencies.
+    fn geometry_inputs(
+        &self,
+        _document: &Document,
+        _node: &FeatureNode,
+        _features: &mut Vec<FeatureId>,
+        _bodies: &mut Vec<BodyId>,
+    ) {
+    }
+
     /// The feature an owned feature consumes, whose row it sits under in
     /// the tree (a pad under its sketch, a sketch under its datum). `None`
     /// puts it at its body's top level in build order: a feature that

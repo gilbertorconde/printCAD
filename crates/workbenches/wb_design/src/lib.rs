@@ -385,6 +385,33 @@ impl Workbench for DesignWorkbench {
 }
 
 impl BenchFeatures for DesignWorkbench {
+    fn geometry_inputs(
+        &self,
+        document: &core_document::Document,
+        node: &core_document::FeatureNode,
+        _features: &mut Vec<FeatureId>,
+        bodies: &mut Vec<core_document::BodyId>,
+    ) {
+        use crate::feature::{BorrowSource, DesignFeature};
+        match document.read_feature::<DesignFeature>(node.id) {
+            Some(DesignFeature::BodyBoolean {
+                tool_body,
+                more_tools,
+                ..
+            }) => {
+                bodies.push(tool_body);
+                bodies.extend(more_tools);
+            }
+            Some(DesignFeature::Clone { source }) => bodies.push(source),
+            Some(DesignFeature::Borrow {
+                source: BorrowSource::Solid { body, .. },
+                frozen: None,
+                ..
+            }) => bodies.push(body),
+            _ => {}
+        }
+    }
+
     fn editing_feature(&self) -> Option<FeatureId> {
         self.task_feature()
     }

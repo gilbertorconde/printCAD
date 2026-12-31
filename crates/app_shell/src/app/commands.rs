@@ -236,6 +236,37 @@ impl PrintCadApp {
             UiCommand::ToggleTreeFeature(feature) => self.toggle_tree_feature(feature),
             UiCommand::MoveTipTo(feature) => self.move_in_time_to(feature),
             UiCommand::MoveTipToEnd(body) => self.move_tip_to_end(body),
+            UiCommand::OrganizeFeatures(changes) => {
+                for (id, marks) in changes {
+                    self.session.document.set_tree_marks(id, marks);
+                }
+                self.session.journal.label_next("Organize features");
+                self.close_gesture();
+            }
+            UiCommand::RenameFeatures(rows) => {
+                if let Some(why) = self.session.document.rename_conflict(&rows) {
+                    app_log::warn(why);
+                } else {
+                    let mut calls = Vec::new();
+                    for (id, name) in rows {
+                        if let Err(err) = self.session.document.rename_feature(id, &name) {
+                            app_log::warn(err.to_string());
+                            break;
+                        }
+                        if let Some(call) =
+                            crate::app::scripts::recorded_of(&UiCommand::RenameTreeItem {
+                                item: TreeItemId::Feature(id),
+                                name,
+                            })
+                        {
+                            calls.push(call);
+                        }
+                    }
+                    self.record_calls(calls);
+                    self.session.journal.label_next("Rename features");
+                    self.close_gesture();
+                }
+            }
             UiCommand::SuppressFeatures {
                 features,
                 suppressed,

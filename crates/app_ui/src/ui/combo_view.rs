@@ -172,7 +172,11 @@ pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboV
                 let selected_id = active_tree_selection
                     .or_else(|| active_document_object.map(TreeItemId::from))
                     .unwrap_or(TreeItemId::DocumentRoot);
-                let mut jump_to = None;
+                let graph_jump = ui.id().with(("graph_jump", document.id()));
+                let inspect = ui
+                    .data_mut(|d| d.remove_temp::<Option<TreeItemId>>(graph_jump))
+                    .flatten();
+                let mut jump_to = inspect;
 
                 // Header: "Model", the problem count and the filter box.
                 let (header, _) = ui.allocate_exact_size(
@@ -248,6 +252,14 @@ pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboV
                         }
                     }
                 });
+                let scope = feature_tree::organize::controls(
+                    ui,
+                    document,
+                    selected_id,
+                    tree_also,
+                    &mut result.commands,
+                );
+                let needle = filter.trim().to_lowercase();
 
                 if !tree_model.rollbacks.is_empty() {
                     egui::ScrollArea::vertical()
@@ -349,8 +361,9 @@ pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboV
                             feature_tree::TreeDrawOptions::new(
                                 Some(selected_id),
                                 editing_feature,
-                                filter.trim(),
+                                &needle,
                             )
+                            .scoped(&scope)
                             .with_also(tree_also)
                             .revealing(reveal_body)
                             .jumping_to(jump_to)
@@ -361,7 +374,8 @@ pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboV
                             .with_file_marks(read_only, read_only_links),
                         );
                         result.bench_command = tree_ui.bench_command;
-                        result.tree_selection = tree_ui.selection;
+                        result.tree_selection =
+                            tree_ui.selection.filter(|row| Some(*row) != inspect);
                         if let Some(feature) = tree_ui.toggle_feature {
                             result
                                 .commands
@@ -416,6 +430,21 @@ pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboV
                     rename_buffer,
                     variables,
                 );
+                if let Some(target) = props.graph_target {
+                    let row = if let TreeItemId::Body(body) = target {
+                        tree_model
+                            .path_to_body(body)
+                            .and_then(|p| p.last().copied())
+                            .unwrap_or(target)
+                    } else {
+                        target
+                    };
+                    filter.clear();
+                    ui.data_mut(|d| d.insert_temp(graph_jump, Some(row)));
+                    result.commands.push(super::UiCommand::SelectLevel(
+                        crate::contract::SelectionLevel::Row(row),
+                    ));
+                }
                 result.commands.extend(props.commands);
                 if props.feature_command.is_some() {
                     result.tree_feature_command = props.feature_command;

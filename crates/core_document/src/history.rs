@@ -753,6 +753,46 @@ mod tests {
     }
 
     #[test]
+    fn filing_survives_replay_and_deletion_undo_without_reordering() {
+        let mut doc = Document::new("Cabinet");
+        let mut journal = OpJournal::new(8);
+        let id = doc.add_variable_set("Dims").unwrap();
+        let second = doc.add_variable_set("Other").unwrap();
+        journal.note(&mut doc);
+        doc.take_pending_ops();
+        let mut peer = doc.clone();
+        let seq = doc.get_feature_meta(id).unwrap().seq;
+        let marks = crate::TreeMarks {
+            folder: "Cases".into(),
+            group: "Front".into(),
+            favorite: true,
+            color: Some([20, 110, 180]),
+        };
+        doc.set_tree_marks(id, marks.clone());
+        journal.note(&mut doc);
+        for op in doc.take_pending_ops() {
+            peer.apply_remote_op(&op);
+        }
+        assert_eq!(
+            peer.get_feature_meta(id).unwrap().marks.as_deref(),
+            Some(&marks)
+        );
+        assert!(doc.rename_conflict(&[(id, "Other".into())]).is_some());
+        assert!(
+            doc.rename_conflict(&[(id, "A".into()), (second, "A".into())])
+                .is_some()
+        );
+        doc.remove_feature(id).unwrap();
+        journal.note(&mut doc);
+        journal.undo(&mut doc);
+        let restored = doc.get_feature_meta(id).unwrap();
+        assert_eq!(restored.marks.as_deref(), Some(&marks));
+        assert_eq!(restored.seq, seq);
+        journal.undo(&mut doc);
+        assert!(doc.get_feature_meta(id).unwrap().marks.is_none());
+    }
+
+    #[test]
     fn undo_and_redo_walk_the_op_stream_both_ways() {
         let mut doc = Document::new("Journal");
         let mut journal = OpJournal::new(16);

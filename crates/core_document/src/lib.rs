@@ -83,7 +83,7 @@ pub use derived::{BuildStatus, Derived, DerivedMut, PipeBuildStamp};
 pub use evaluate::{Evaluation, Parameter, SlotValue};
 pub use feature::{
     BodyId, DataRevision, FeatureError, FeatureId, FeatureNode, FeatureOrigin, FeatureTree,
-    WorkbenchFeature, data_revision, node_revision,
+    TreeMarks, WorkbenchFeature, data_revision, node_revision,
 };
 pub use grid::PlaneGrid;
 pub use handle_arrow::handle_arrow;
@@ -495,6 +495,7 @@ impl Document {
             id,
             workbench_id: F::workbench_id(),
             name,
+            marks: None,
             body,
             deps: feature.dependencies(),
             data: feature.to_json(),
@@ -570,6 +571,7 @@ impl Document {
             id,
             workbench_id: kind,
             name,
+            marks: None,
             body,
             deps,
             data,
@@ -935,6 +937,38 @@ impl Document {
         if let Some(node) = self.feature_tree.get_node_mut(feature_id) {
             node.dirty = false;
         }
+    }
+
+    /// Change a row's filing without changing its place in history.
+    pub fn set_tree_marks(&mut self, id: FeatureId, marks: TreeMarks) {
+        let Some(node) = self.get_feature_meta(id) else {
+            return;
+        };
+        let value = (marks != TreeMarks::default()).then_some(marks);
+        if node.marks.as_deref() != value.as_ref() {
+            self.record_and_apply(op::DocumentOp::SetTreeMarks {
+                id,
+                marks: value.map(Box::new),
+            });
+        }
+    }
+
+    /// Check the whole rename before rewriting any formula or row. Existing
+    /// names remain reserved until the complete change is accepted.
+    pub fn rename_conflict(&self, rows: &[(FeatureId, String)]) -> Option<String> {
+        let mut names = std::collections::HashSet::new();
+        for (id, name) in rows {
+            let Some(node) = self.get_feature_meta(*id) else {
+                return Some("A selected feature was removed".into());
+            };
+            if name.trim().is_empty() {
+                return Some("A name cannot be empty".into());
+            }
+            if !names.insert(name) || (node.name != *name && self.has_object_named(name)) {
+                return Some(format!("Already in use: {name}"));
+            }
+        }
+        None
     }
 
     /// Show/hide a feature (e.g. hide a sketch once a pad consumes it).
