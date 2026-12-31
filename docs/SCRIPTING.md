@@ -58,6 +58,26 @@ The Design workbench's commands also answer to `part` (`pc.part.pad`,
 - `help()` lists every command; `help("sketch")` those starting with
   `sketch`. `show(value)` gives a table as readable text, for `print`;
   it prints nothing itself: `print(show(t))`.
+- `pc.clock_ms()` reads a monotonic stopwatch in fractional milliseconds.
+  Subtract readings in the same script to measure elapsed time, including
+  command waits. It is not the time of day or CPU time. For example, measure
+  adding an external edge separately from waiting for the rebuild:
+
+  ```lua
+  local base = pc.sketch.new{}
+  local body = pc.doc.feature{id = base}.body
+  pc.sketch.rect{sketch = base, x = 0, y = 0, width = 20, height = 10}
+  pc.design.pad{sketch = base, length = 5}
+  assert(#pc.doc.rebuild() == 0)
+  local sketch = pc.sketch.new{body = body, plane = "XY", offset = 5}
+  local edge = {body = body, point = {10, 0, 5}, direction = {1, 0, 0}}
+  local start = pc.clock_ms()
+  pc.sketch.external{sketch = sketch, edges = {edge}}
+  local added = pc.clock_ms()
+  local failures = pc.doc.rebuild()
+  return {add_ms = added - start,
+          rebuild_ms = pc.clock_ms() - added, failures = failures}
+  ```
 - Ids of bodies, features, sketch elements and constraints are strings.
   Commands that make something answer its id.
 - An empty `{}` in a command's arguments is the empty list. `array()`

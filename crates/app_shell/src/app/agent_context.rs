@@ -68,7 +68,9 @@ objects' dimensions (doc.parameters lists them, doc.set_formula sets one): \
 `3 * Printer.nozzle`, `Pad.length / 2`, with units such as mm, in and deg; \
 configurations (config.list, config.activate) switch chosen variables between \
 sizes. Solids rebuild after a change: call doc.rebuild before reading them \
-with doc.faces or doc.measure. `view` shows the scene as the user sees it, \
+with doc.faces or doc.measure. To time work inside one `lua` script, subtract \
+two `pc.clock_ms()` readings. Include `pc.doc.rebuild()` before the second \
+reading to include pending builds. `view` shows the scene as the user sees it, \
 `log` the application's recent messages. The resource printcad://guide/scripting \
 is the full command reference. Give every `call` and `lua` a short `description` \
 of what it does (\"Pocket the bolt holes\"): the user reads it in the chat as \

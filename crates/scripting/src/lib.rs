@@ -429,19 +429,21 @@ mod tests {
         assert_eq!(out.value.as_deref(), Some("2"));
     }
 
-    /// The time limit is on the script's own Lua: a script that spends
-    /// longer than it waiting for commands (a rebuild, say) still ends.
+    /// The stopwatch includes command waits; the Lua time limit excludes them.
     #[test]
     fn waiting_for_a_command_does_not_count_against_the_time_limit() {
         let mut engine = ScriptEngine::sandboxed();
         engine.set_time_limit(Duration::from_millis(50));
         let out = engine.run_script(
-            "for _ = 1, 3 do pc.doc.wait() end return 'done'",
+            "local start = pc.clock_ms()\n\
+             for _ = 1, 3 do pc.doc.wait() end\n\
+             return pc.clock_ms() - start",
             "slow commands",
             &mut Recorder::default(),
         );
         assert_eq!(out.error, None);
-        assert_eq!(out.returned, Some(json!("done")));
+        let elapsed = out.returned.unwrap().as_f64().unwrap();
+        assert!(elapsed >= 100.0, "three 40 ms waits took {elapsed} ms");
     }
 
     /// A sandboxed engine has no library that reaches files, programs or

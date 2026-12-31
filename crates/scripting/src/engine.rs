@@ -140,6 +140,15 @@ impl ScriptEngine {
             .set_name("prelude")
             .exec()
             .expect("the prelude runs");
+        // Command waits advance the stopwatch, but not the Lua time budget.
+        let epoch = started.get();
+        let clock = lua
+            .create_function(move |_, ()| Ok(epoch.elapsed().as_secs_f64() * 1_000.0))
+            .expect("script clock");
+        lua.globals()
+            .get::<mlua::Table>("pc")
+            .and_then(|pc| pc.raw_set("clock_ms", clock))
+            .expect("pc.clock_ms");
         lua.set_memory_limit(DEFAULT_MEMORY_LIMIT)
             .expect("a memory limit is set");
         Self {

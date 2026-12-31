@@ -158,6 +158,12 @@ import from, in a folder of this run's that goes when printCAD closes. It runs a
 stops after 30 seconds of running Lua (time spent waiting for commands,
 such as a rebuild, does not count) or at 512 MB of memory.
 
+An agent can measure elapsed milliseconds inside a single `lua` call with
+`local start = pc.clock_ms()` and `return pc.clock_ms() - start`. This
+monotonic clock includes command waits. Call `pc.doc.rebuild()` before the
+second reading to include outstanding builds. It does not measure when a
+frame reaches the screen.
+
 For agents that take skills, `docs/skills/printcad-modelling/` is one:
 the modelling loop (orient, find the commands, build in steps, rebuild,
 measure against what the part should be, look) and the conventions that
