@@ -321,6 +321,7 @@ impl PrintCadApp {
             if matches!(event, WindowEvent::KeyboardInput { .. })
                 && (self.questions.unsaved.is_some()
                     || self.questions.save_over.is_some()
+                    || self.autosave.recovery.view.open
                     || self.session.file.mesh_units_pending.is_some())
             {
                 return;
@@ -1077,6 +1078,7 @@ impl PrintCadApp {
         Some(Self::submit_gap(
             &mut self.kernel_worker,
             &mut self.session.tools.gap_token,
+            self.session.tab,
             a,
             &first,
             &second,
@@ -1086,6 +1088,7 @@ impl PrintCadApp {
     pub(crate) fn submit_gap(
         worker: &mut kernel_worker::KernelWorker,
         token: &mut u64,
+        tab: uuid::Uuid,
         body: core_document::BodyId,
         first: &crate::app::measure::Part,
         second: &crate::app::measure::Part,
@@ -1093,7 +1096,7 @@ impl PrintCadApp {
         *token += 1;
         let relative = first.placement.inverse().after(&second.placement);
         worker.request_min_distance(kernel_worker::KernelRequest::MinDistance {
-            body_id: body.0,
+            body_id: crate::app::tabs::worker_key(tab, body.0),
             token: *token,
             first: first.geometry.clone(),
             second: second.geometry.clone(),

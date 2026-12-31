@@ -1037,6 +1037,28 @@ is in [AI agents](AI.md).
 - Recompute (Edit › Recompute, or its button on the status bar) rebuilds
   every body.
 
+## Checkpoints and recovery
+
+In **File › Checkpoints**, give the current document a name for this point
+and choose **Save checkpoint**. This keeps a local copy, not a save over
+the file. Checkpoints survive closing the tab and restarting. The list is
+shared by documents on this device. Delete a point only when you no longer
+need it.
+
+**Compare with last save** lists changes to editable bodies, features,
+variables and document settings relative to the file on disk. It does not
+compare mesh or asset bytes. **Open last save as copy** and a checkpoint's
+**Open copy** each open a separate, unsaved tab. Save it under a new name
+to keep both versions. The original tab keeps its edits and undo history.
+
+For example, show a hidden sketch, save a checkpoint, then delete its
+body. When warned that this clears history, choose **Save point and
+continue** to keep an automatic checkpoint before the deletion. **Cancel**
+leaves the body alone. If the write fails, the action waits; fix the
+storage problem and try again, cancel, or explicitly continue without a
+point. An autosave failure is reported too and the document stays eligible
+for the next autosave.
+
 ## Undo
 
 Undo steps back through the recorded edits by applying their inverses. Each

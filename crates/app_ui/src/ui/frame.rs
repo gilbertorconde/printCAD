@@ -211,9 +211,22 @@ impl UiLayer {
         if let Some((name, offered)) = &file.mesh_units {
             mesh_units_modal::draw(ui.ctx(), name, *offered, &mut out.commands);
         }
+        let checkpoints = f.inputs.checkpoints.open
+            && f.inputs.unsaved_question.is_none()
+            && file.save_over.is_none()
+            && file.mesh_units.is_none();
+        if checkpoints {
+            checkpoints::draw(
+                ui.ctx(),
+                f.inputs.checkpoints,
+                f.inputs.has_saved_file,
+                &mut out.commands,
+            );
+        }
         if f.inputs.unsaved_question.is_some()
             || file.save_over.is_some()
             || file.mesh_units.is_some()
+            || checkpoints
         {
             ui.input_mut(|i| {
                 i.events.retain(|event| {

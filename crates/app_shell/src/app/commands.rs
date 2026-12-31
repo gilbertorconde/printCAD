@@ -59,6 +59,7 @@ struct FrameIntents {
     close_others: Option<uuid::Uuid>,
     save_all: bool,
     revert_tab: Option<uuid::Uuid>,
+    checkpoint: Option<crate::contract::CheckpointAction>,
     /// The answer to the unsaved-edits question.
     unsaved_answer: Option<file_session::Unsaved>,
     /// A close or quit to go on with, the save it waited on written (over
@@ -131,6 +132,14 @@ impl PrintCadApp {
     ) {
         let mut intents = FrameIntents::default();
         for command in commands {
+            if let Some(label) = self.barrier_command(&command) {
+                self.before_barrier(label, move |app, event_loop, allowed| {
+                    if allowed {
+                        app.apply_ui_commands(vec![command], event_loop);
+                    }
+                });
+                continue;
+            }
             if let Some(call) = crate::app::scripts::recorded_of(&command) {
                 self.record_calls(vec![call]);
             }
@@ -451,6 +460,7 @@ impl PrintCadApp {
             UiCommand::OpenDropped(paths) => self.open_dropped(paths),
             UiCommand::RecoverDocument(copy) => self.recover_document(copy),
             UiCommand::DiscardRecovery(copy) => self.discard_recovery(copy),
+            UiCommand::Checkpoint(action) => intents.checkpoint = Some(action),
             UiCommand::CloseTab(tab) => intents.close_tab = Some(tab),
             UiCommand::CloseOtherTabs(tab) => intents.close_others = Some(tab),
             UiCommand::SaveAll => intents.save_all = true,
