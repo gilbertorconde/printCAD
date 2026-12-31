@@ -53,9 +53,25 @@ pub struct FailingEdge {
     pub fits: Option<f64>,
 }
 
+/// Read-only geometry retained by an interactive build. Sampling a step
+/// meshes its two existing states without replaying the operation chain.
+pub trait StepHistory: std::fmt::Debug + Send + Sync {
+    fn sample(&self, feature: TopoName) -> Option<StepMeshes>;
+}
+
+pub struct StepMeshes {
+    pub before: Option<TriMesh>,
+    pub result: TriMesh,
+    /// Faces new to the result, including faces reshaped by the step.
+    pub changed: Vec<u32>,
+}
+
 /// Result of executing a body's solid-op chain.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SolidBuildResult {
+    /// Shared with the interactive build cache, never written to a file.
+    #[serde(skip)]
+    pub history: Option<std::sync::Arc<dyn StepHistory>>,
     /// Native-format shape snapshot of the final solid (for later
     /// re-tessellation, persistence, and downstream booleans).
     pub brep_blob: Vec<u8>,
