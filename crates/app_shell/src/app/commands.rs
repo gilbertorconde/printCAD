@@ -216,6 +216,9 @@ impl PrintCadApp {
                 self.session.viewport_menu = None;
                 self.repeat_last_tool();
             }
+            UiCommand::ViewportFaceAction { target, action } => {
+                self.viewport_face_action(target, action);
+            }
             UiCommand::LookAtFace { body, face } => {
                 self.session.viewport_menu = None;
                 self.look_at_face(body, face);
@@ -1284,6 +1287,61 @@ impl PrintCadApp {
         }
         // What the card made is no call: a crash replays from it as made.
         crate::app::crash::forget(self.session.tab);
+    }
+
+    /// Validate before changing selection or entering an editor: an open
+    /// menu cannot act on a replacement mesh or an unrelated selection.
+    fn viewport_face_action(
+        &mut self,
+        target: crate::contract::ViewportFaceTarget,
+        action: crate::contract::ViewportFaceAction,
+    ) {
+        use crate::contract::ViewportFaceAction;
+
+        if self
+            .session
+            .viewport_menu
+            .as_ref()
+            .and_then(|menu| menu.face_target)
+            != Some(target)
+            || self.session.task_open
+            || self.registry.is_modal(&self.session.active_workbench.0)
+            || self.current_file_read_only()
+            || self.session.jobs.links.read_only.contains(&target.body)
+            || !target.is_current(&self.session.document)
+        {
+            return;
+        }
+        match &action {
+            ViewportFaceAction::EditOwner(owner) => {
+                if target.editable_owner(&self.session.document, &self.registry) != Some(*owner) {
+                    return;
+                }
+            }
+            ViewportFaceAction::NewDirectEdit { workbench, id } => {
+                if !self
+                    .registry
+                    .menu_items(&target.scope(), &self.session.document)
+                    .iter()
+                    .any(|(bench, entry)| bench == workbench && entry.id == *id && entry.enabled)
+                {
+                    return;
+                }
+            }
+        }
+        if !self.select_viewport_menu_face(target) {
+            return;
+        }
+        self.session.viewport_menu = None;
+        match action {
+            ViewportFaceAction::EditOwner(owner) => {
+                self.apply_tree_activation(TreeItemId::Feature(owner));
+            }
+            ViewportFaceAction::NewDirectEdit { workbench, id } => {
+                self.run_bench_command(workbench, &id, target.scope());
+            }
+        }
+        self.redraw_needed = true;
     }
 
     /// Run one of a bench's menu entries. A feature the bench made the
