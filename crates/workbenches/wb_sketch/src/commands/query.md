@@ -97,7 +97,7 @@ assert(found, "the lens sits between the centres")
 It reads the sketch's closed profile, and refuses a sketch with none ("profile
 is not closed").
 
-`minimum` is the Sketcher preference when left out (0.8 mm unless changed);
+`minimum` is the active printer profile’s limit when left out (0.8 mm unless changed);
 `thin` is true when the thinnest wall is under it.
 
 See also: `sketch.status`
