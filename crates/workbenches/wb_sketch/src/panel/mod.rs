@@ -264,11 +264,13 @@ impl SketchWorkbench {
             }
             // A generated sketch is edited by its numbers.
             if let (Some(id), true) = (self.tab.active_sketch_id, feature.generator.is_some()) {
+                self.tab.motions = Default::default();
                 crate::generator::panel::show(ui, ctx, id);
                 return TaskOutcome::Open;
             }
         }
 
+        self.update_motions(ui.ctx(), ctx);
         let before = (self.tab.hovered, self.tab.hovered_constraint);
         let widgets = self.task_widgets(ctx);
         let out = bench_panel::show(ui, egui::Id::new(PANEL), &widgets, Some(&*ctx.document));
@@ -354,6 +356,7 @@ impl SketchWorkbench {
         let plane = feature.plane;
         let sketch = &feature.sketch;
         let mut widgets = self.problem_widgets(&feature);
+        self.tab.motions.widgets(&mut widgets);
         if self.tab.sketch_picker.is_some() {
             widgets.extend(self.picker_widgets(ctx, &plane));
         }
