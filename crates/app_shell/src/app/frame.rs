@@ -455,6 +455,7 @@ impl PrintCadApp {
         // Update camera animation and assemble this frame's scene submission
         // before the UI/render block takes its borrows on `gfx`.
         self.call_workbench_on_frame(dt_secs);
+        self.refresh_display_placements();
         self.drive_orientations();
         self.drive_measurements();
         self.drive_temporary_view();
