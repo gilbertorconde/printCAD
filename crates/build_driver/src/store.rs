@@ -199,9 +199,10 @@ fn mark_unbuilt(
     let mut derived = document.derived_mut();
     for feature in unbuilt {
         if feature != failed {
-            derived.set_feature_error(
+            derived.set_blocked(
                 feature,
-                Some(format!("not built: `{name}` before it fails")),
+                failed,
+                format!("not built: `{name}` before it fails"),
             );
         }
     }

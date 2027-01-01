@@ -67,6 +67,7 @@ struct FrameIntents {
     request_workbench: Option<ActiveWorkbench>,
     undo: bool,
     redo: bool,
+    history_jump: Option<core_document::history::HistoryJump>,
     toggle_log_panel: bool,
     set_projection: Option<settings::ProjectionMode>,
     recompute_all: bool,
@@ -135,7 +136,10 @@ impl PrintCadApp {
                 self.record_calls(vec![call]);
             }
             if self.scripting.recording.is_some()
-                && matches!(command, UiCommand::Undo | UiCommand::Redo)
+                && matches!(
+                    command,
+                    UiCommand::Undo | UiCommand::Redo | UiCommand::HistoryJump(_)
+                )
             {
                 app_log::warn(
                     "Undo and Redo are not in the recording: what they took back stays in it",
@@ -215,6 +219,7 @@ impl PrintCadApp {
                 self.session.select_level(level);
                 self.redraw_needed = true;
             }
+            UiCommand::Repair(action) => self.repair_action(action),
             UiCommand::Similar(action) => self.similar_action(action),
             UiCommand::CloseViewportMenu => {
                 self.session.viewport_menu = None;
@@ -332,6 +337,7 @@ impl PrintCadApp {
                 intents.workbench_switch = Some((from, to));
             }
             UiCommand::Undo => intents.undo = true,
+            UiCommand::HistoryJump(choice) => intents.history_jump = Some(choice),
             UiCommand::RunConsole(line) => self.run_console_line(&line),
             UiCommand::RunCommand { id, args } => self.run_palette_command(id, args),
             UiCommand::RunScriptFile(path) => self.run_script_file(&path),
@@ -715,7 +721,13 @@ impl PrintCadApp {
 
     pub(crate) fn apply_tree_selection(&mut self, selection: TreeItemId) {
         self.session.tools.similar = None;
+        if self.session.tools.repair.is_some() {
+            self.session.selection.clear_view();
+        }
         self.session.select_row(selection);
+        if self.session.tools.repair.is_some() {
+            return;
+        }
         if self.user_settings.history_follows_selection
             && let TreeItemId::Feature(id) = selection
         {

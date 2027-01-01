@@ -14,6 +14,7 @@ use super::keymap::Keymap;
 mod menus;
 mod model;
 mod previews;
+pub(super) mod problems;
 pub use model::RailItem;
 pub(super) mod organize;
 
@@ -51,6 +52,7 @@ pub struct TreeUiResult {
     /// A row's "!" was clicked: its label and the full message, to show
     /// where it can be read at length and copied.
     pub details: Option<(String, String)>,
+    pub problem: Option<TreeItemId>,
     /// The document row's menu asked for a new variable set.
     pub new_variable_set: bool,
     /// The document row's menu asked for the configurations table.
@@ -857,12 +859,9 @@ fn draw_row(
                 )
             })
             .inner
-            .on_hover_text(format!(
-                "{}\n\nClick to open this in a window you can copy from",
-                problem.why
-            ));
+            .on_hover_text(format!("{}\n\nClick to open Problems", problem.why));
         if chip.clicked() {
-            result.details = Some((spec.label.to_string(), problem.why.clone()));
+            result.problem = Some(spec.id);
         }
         right -= w + 6.0;
     }
@@ -1634,11 +1633,8 @@ mod tests {
         assert_eq!(lines.next(), Some("Drilling"), "{tooltip}");
     }
 
-    /// A failing feature, one left unbuilt after it and one reading it each
-    /// name their problem, and the header's jump walks them in the tree's
-    /// order, round again from the last.
     #[test]
-    fn each_problem_row_names_its_problem_and_the_jump_walks_them() {
+    fn problems_group_blocked_steps_and_readers_and_refresh_after_repair() {
         use core_document::{
             BenchBuild, BenchCommands, BenchFeatures, BenchOutput, BenchPanels, BenchParameters,
             BenchTools, Workbench, WorkbenchContext, WorkbenchDescriptor,
@@ -1683,7 +1679,7 @@ mod tests {
         doc.derived_mut()
             .set_feature_error(failed, Some("the cut misses the solid".into()));
         doc.derived_mut()
-            .set_feature_error(later, Some("not built: `Failed` before it fails".into()));
+            .set_blocked(later, failed, "unavailable".into());
         let mut registry = DocumentService::default();
         registry.register_workbench(Box::new(Bench)).unwrap();
         let tree = DocumentTree::build(&doc, &registry);
@@ -1704,15 +1700,17 @@ mod tests {
         assert_eq!(word(reader), Some("Input broken"));
         assert_eq!(word(later), Some("Not built"));
 
-        let order = tree.problems();
-        assert_eq!(order.len(), 3);
-        assert_eq!(tree.next_problem(None), Some(order[0]));
-        assert_eq!(tree.next_problem(Some(order[0])), Some(order[1]));
-        assert_eq!(tree.next_problem(Some(order[2])), Some(order[0]));
+        let groups = problems::groups(&tree, &doc);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].root.id, TreeItemId::Feature(failed));
+        let blocked: HashSet<_> = groups[0].blocked.iter().map(|n| n.id).collect();
         assert_eq!(
-            tree.next_problem(Some(TreeItemId::Feature(sound))),
-            Some(order[0])
+            blocked,
+            HashSet::from([TreeItemId::Feature(reader), TreeItemId::Feature(later)])
         );
+        doc.derived_mut().clear_body_feature_errors(body);
+        let repaired = DocumentTree::build(&doc, &registry);
+        assert!(problems::groups(&repaired, &doc).is_empty());
     }
 
     /// A hovered sketch ties the features built on it; a selected pad

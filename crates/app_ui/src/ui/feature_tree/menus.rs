@@ -41,6 +41,18 @@ pub(super) fn attach_feature_menu(
                 result.activation = Some(node.id);
                 ui.close();
             }
+            if let Some((doc, registry)) = options.bench_menus
+                && !core_document::repair::targets(registry, doc, feature_id).is_empty()
+            {
+                let repair = ui.button("Repair reference…");
+                super::super::widget_map::note(ui.ctx(), || "repair-open".into(), repair.rect);
+                if repair.clicked() {
+                    result.commands.push(super::super::UiCommand::Repair(
+                        crate::contract::RepairAction::Open(feature_id),
+                    ));
+                    ui.close();
+                }
+            }
             if menu_entry(ui, "Rename", options.key("edit.rename")).clicked() {
                 result.local = Some(super::super::MenuLocal::Rename(node.id));
                 ui.close();
