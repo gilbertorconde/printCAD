@@ -50,6 +50,28 @@ How documents, bodies, sketches and features behave in the app.
   its own switch, Origin lines on its Preferences page, on by default;
   off, a sketch axis shows only while hovered or picked.
 
+## Checkpoints and recovery
+
+In **File › Checkpoints**, give the current document a name for this point
+and choose **Save checkpoint**. This keeps a local copy, not a save over
+the file. Checkpoints survive closing the tab and restarting. The list is
+shared by documents on this device. Delete a point only when you no longer
+need it.
+
+**Compare with last save** lists changes to editable bodies, features,
+variables and document settings relative to the file on disk. It does not
+compare mesh or asset bytes. **Open last save as copy** and a checkpoint's
+**Open copy** each open a separate, unsaved tab. Save it under a new name
+to keep both versions. The original tab keeps its edits and undo history.
+
+For example, show a hidden sketch, save a checkpoint, then delete its
+body. When warned that this clears history, choose **Save point and
+continue** to keep an automatic checkpoint before the deletion. **Cancel**
+leaves the body alone. If the write fails, the action waits; fix the
+storage problem and try again, cancel, or explicitly continue without a
+point. An autosave failure is reported too and the document stays eligible
+for the next autosave.
+
 ## Import
 
 File › Import, or a file dropped on the window, brings a file into the
@@ -299,9 +321,15 @@ a model edge, a point coincident with a model vertex, a circle tangent to a
 round edge. That is one undo step. Enter applies the tool to a single item,
 Escape or a right click puts it away.
 
-**Finishing.** Done in the task panel's header, or Enter, ends the edit and returns
-to the workbench you came from. Escape in the view drops what is in
-progress first: a typed value, a half-drawn shape, the selection.
+**Finishing.** The task header shows the current shortcuts. Enter sets a
+typed value or finishes a chain before it can finish the sketch. A shape
+that still needs a point stays open. Escape backs out of the innermost
+step first: a typed value, a half-drawn shape, the tool, then the selection.
+Use **Cancel** to discard the edit, **Done** to keep it. Change **Confirm
+step or finish task** and **Back out of current step** under **Tasks** in
+Keyboard preferences. A focused field keeps its editing keys and Tab.
+In the view, Shift gives fine adjustment on handles; double-click an
+editable value to type, or right-click for context actions.
 
 ![The sketcher's task panel: what the solver says, its settings and the constraints](images/sketch-panel.png)
 
@@ -1094,6 +1122,13 @@ returns to the editable view. **End** releases the original without
 changing the document or its undo history.
 
 ## Undo
+
+Open the arrow next to **Undo** or **Redo** to see your recorded gestures,
+nearest first. Choose a row to include that step and all rows above it.
+For example, choosing the third row undoes three gestures. Redo lists
+them in the order they can be reapplied. An accepted task is one row;
+finish or cancel an open task before jumping. A new edit clears redo.
+Other people's edits are not entries in your history.
 
 Undo steps back through the recorded edits by applying their inverses. Each
 mouse gesture or command is one step, and the history keeps 64 steps. In a
