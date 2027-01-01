@@ -125,6 +125,7 @@ impl std::fmt::Debug for SettingsEdit {
 pub enum UiCommand {
     File(FileCommand),
     Compare(super::CompareAction),
+    PrintCheck(super::PrintAction),
     /// A change to the user's settings: one field, or a few that go
     /// together, with nothing else to do but save them.
     EditSettings(SettingsEdit),
@@ -133,6 +134,7 @@ pub enum UiCommand {
     FitView,
     /// Frame the selected body, or the active one.
     FitSelection,
+    Fit(super::FitAction),
     SetDrawStyle(settings::DrawStyle),
     /// The print bed drawn around the model, or not.
     TogglePrintBed,

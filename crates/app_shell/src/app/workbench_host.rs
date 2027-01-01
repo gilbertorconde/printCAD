@@ -25,6 +25,7 @@ pub(crate) struct WbCtxParams {
     pub pixels_per_point: f32,
     pub sketch_palette: core_document::SketchPalette,
     pub view_proj: Option<[[f32; 4]; 4]>,
+    pub min_wall_mm: Option<f64>,
     pub hovered_world_pos: Option<[f32; 3]>,
     pub hovered_body_id: Option<Uuid>,
     pub hovered_base_plane: Option<core_document::BasePlane>,
@@ -73,6 +74,7 @@ impl WbCtxParams {
         ctx.pixels_per_point = self.pixels_per_point;
         ctx.sketch_palette = self.sketch_palette;
         ctx.hovered_world_pos = self.hovered_world_pos;
+        ctx.min_wall_mm = self.min_wall_mm;
         ctx.hovered_body_id = self.hovered_body_id;
         ctx.hovered_base_plane = self.hovered_base_plane;
         ctx.selected_body_id = self.selected_body_id;
@@ -180,6 +182,7 @@ impl PrintCadApp {
             pixels_per_point: self.pixels_per_point(),
             sketch_palette: self.sketch_palette(),
             view_proj: Some(self.session.view.camera.view_projection()),
+            min_wall_mm: Some(self.user_settings.printing.active.min_wall_mm),
             hovered_world_pos: self.session.hover.world_pos,
             hovered_body_id: self.session.hover.body,
             hovered_base_plane: self.session.hover.base_plane,
@@ -220,6 +223,7 @@ impl PrintCadApp {
             pixels_per_point: self.pixels_per_point(),
             sketch_palette: self.sketch_palette(),
             view_proj: Some(self.session.view.camera.view_projection()),
+            min_wall_mm: Some(self.user_settings.printing.active.min_wall_mm),
             hovered_world_pos: self.session.hover.world_pos,
             hovered_body_id: self.session.hover.body,
             hovered_base_plane: None,

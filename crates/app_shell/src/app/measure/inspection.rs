@@ -64,6 +64,30 @@ pub(crate) fn clearance(
     a: &Target,
     b: &Target,
 ) -> Result<(f64, [f32; 3], [f32; 3], String), String> {
+    let (mm, first, second, contact) = contact_between(a, b)?;
+    let status = match contact {
+        Contact::Separate => "Separate".into(),
+        Contact::Touching => "Touching".into(),
+        Contact::Intersecting => "Intersecting".into(),
+        Contact::Contained(_) => "Intersecting (containment)".into(),
+        Contact::Unknown(reason) => format!("Surface gap only · overlap unknown: {reason}"),
+    };
+    Ok((mm, first, second, status))
+}
+
+type Gap<T> = (f64, [f32; 3], [f32; 3], T);
+
+pub(crate) fn clearance_evidence(a: &Target, b: &Target) -> Result<Gap<Option<String>>, String> {
+    let (mm, first, second, contact) = contact_between(a, b)?;
+    let reason = if let Contact::Unknown(reason) = contact {
+        Some(reason)
+    } else {
+        None
+    };
+    Ok((mm, first, second, reason))
+}
+
+fn contact_between(a: &Target, b: &Target) -> Result<Gap<Contact>, String> {
     if a.body == b.body {
         return Err("choose two different bodies".into());
     }
@@ -73,19 +97,12 @@ pub(crate) fn clearance(
     let first = a.world(gap.on_a);
     let second = a.world(gap.on_b);
     Ok(match contact {
-        Contact::Separate => (gap.distance_mm, first, second, "Separate".into()),
-        Contact::Touching => (0.0, first, first, "Touching".into()),
-        Contact::Intersecting => (0.0, first, first, "Intersecting".into()),
+        Contact::Separate | Contact::Unknown(_) => (gap.distance_mm, first, second, contact),
+        Contact::Touching | Contact::Intersecting => (0., first, first, contact),
         Contact::Contained(point) => {
             let shared = a.world(point);
-            (0.0, shared, shared, "Intersecting (containment)".into())
+            (0., shared, shared, contact)
         }
-        Contact::Unknown(reason) => (
-            gap.distance_mm,
-            first,
-            second,
-            format!("Surface gap only · overlap unknown: {reason}"),
-        ),
     })
 }
 

@@ -40,6 +40,7 @@ pub(crate) struct WallCheck {
     pub regions: Vec<MedialRegion>,
     /// The wall under which a place counts as thin, in millimetres.
     pub minimum: f64,
+    follows_printer: bool,
     /// The document's edit count when the profile was last compared.
     pub seen_seq: u64,
 }
@@ -107,7 +108,7 @@ fn mm(value: f64) -> String {
 pub(crate) fn check(
     ctx: &WorkbenchRuntimeContext,
     sketch: FeatureId,
-    minimum: f64,
+    minimum: Option<f64>,
 ) -> Result<WallCheck, String> {
     let feature = crate::stored_sketch(ctx.document, sketch).ok_or("that is not a sketch")?;
     let wires = profile::extract_wires(&feature.sketch).map_err(|e| e.to_string())?;
@@ -129,7 +130,8 @@ pub(crate) fn check(
         sketch,
         wires,
         regions,
-        minimum,
+        minimum: minimum.or(ctx.min_wall_mm).unwrap_or(DEFAULT_MINIMUM_MM),
+        follows_printer: minimum.is_none(),
         seen_seq: ctx.document.mutation_seq(),
     })
 }
@@ -347,9 +349,9 @@ impl SketchWorkbench {
             tab.dim_capture.sync(&tab.tool_state, None);
             self.flush_draw_record(ctx);
         }
-        let minimum = self.options.min_wall;
-        match check(ctx, id, minimum) {
+        match check(ctx, id, None) {
             Ok(check) => {
+                let minimum = check.minimum;
                 let summary = check.summary();
                 if check.thinnest().is_some_and(|(wall, _)| wall < minimum) {
                     ctx.log_warn(summary);
@@ -384,14 +386,14 @@ impl SketchWorkbench {
         let a = core_document::Args(args);
         let sketch = FeatureId(a.id("sketch")?);
         let minimum = match a.opt_number("minimum")? {
-            Some(m) if m > 0.0 => m,
+            Some(m) if m > 0.0 => Some(m),
             Some(_) => {
                 return Err(core_document::CommandError::bad(
                     "minimum",
                     "must be more than zero",
                 ));
             }
-            None => self.options.min_wall,
+            None => None,
         };
         if stored_sketch(ctx.document, sketch).is_none() {
             return Err(core_document::CommandError::bad(
@@ -425,6 +427,10 @@ impl SketchWorkbench {
         if Some(check.sketch) != tab.active_sketch_id {
             tab.wall_check = None;
             return;
+        }
+        // The medial axis is geometric; reclassify it without another kernel call.
+        if check.follows_printer {
+            check.minimum = ctx.min_wall_mm.unwrap_or(DEFAULT_MINIMUM_MM);
         }
         let seq = ctx.document.mutation_seq();
         if check.seen_seq == seq {
@@ -624,6 +630,21 @@ mod wall_thickness {
     }
 
     #[test]
+    fn printer_changes_reclassify_only_checks_without_an_explicit_limit() {
+        let (mut doc, mut wb, sketch) = scene();
+        let mut ctx = ctx(&mut doc, sketch);
+        ctx.min_wall_mm = Some(0.5);
+        let args = commands::object(serde_json::json!({"sketch":sketch.0.to_string()}));
+        let report = wb
+            .run_command("sketch.wall_thickness", &args, &mut ctx)
+            .unwrap();
+        assert_eq!(report["thin"], false);
+        ctx.min_wall_mm = Some(1.0);
+        wb.on_frame(0.016, &mut ctx);
+        assert_eq!(wb.shown_wall_check().unwrap().report()["thin"], true);
+    }
+
+    #[test]
     fn an_edit_to_the_profile_puts_the_check_away() {
         let (mut doc, mut wb, sketch) = scene();
         let mut ctx = ctx(&mut doc, sketch);
@@ -634,7 +655,9 @@ mod wall_thickness {
             .unwrap();
         assert_eq!(report["thin"], serde_json::json!(false), "{report}");
         assert!((report["thinnest"].as_f64().unwrap() - 0.6).abs() < 1e-9);
+        ctx.min_wall_mm = Some(1.0);
         wb.on_frame(0.016, &mut ctx);
+        assert_eq!(wb.shown_wall_check().unwrap().report()["thin"], false);
         assert!(
             wb.shown_wall_check().is_some(),
             "an unchanged sketch keeps it"

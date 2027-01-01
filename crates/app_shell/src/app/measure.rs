@@ -6,7 +6,7 @@
 //! and the chain's totals follow (its path, its edges' length, its faces'
 //! area).
 
-mod inspection;
+pub(super) mod inspection;
 mod picks;
 mod reuse;
 mod smart;
