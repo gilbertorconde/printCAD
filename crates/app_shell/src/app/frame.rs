@@ -591,6 +591,7 @@ impl PrintCadApp {
                         split_linked: self.session.view.side_camera.is_none(),
                         journal: &self.session.journal,
                         recent: &self.files.recent.files,
+                        fit: self.session.tools.fit.as_ref().map(|fit| &fit.view),
                         recoverable: &self.autosave.recoverable,
                         checkpoints: &self.autosave.recovery.view,
                         has_saved_file: self.session.file.path.is_some(),
@@ -1182,6 +1183,7 @@ impl PrintCadApp {
         self.expire_candidates();
         self.drive_repair();
         self.drive_similar();
+        self.drive_fit();
         self.drive_comparison();
         let draw_style = self.user_settings.rendering.draw_style;
         let wireframe = draw_style == settings::DrawStyle::Wireframe;
