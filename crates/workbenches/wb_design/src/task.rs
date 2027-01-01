@@ -2,6 +2,8 @@
 //! task panel. Edits apply live; Cancel restores the payload captured when
 //! the task opened, or deletes a feature the tool itself just created.
 
+mod dimensions;
+
 use bench_api::{ButtonStyle, Entry, Fields, GapSize, NoteKind, PanelEvent, Stack, Widget};
 use core_document::{
     FeatureId, TaskInfo, TaskOutcome, TaskRequest, WorkbenchFeature, WorkbenchRuntimeContext,
@@ -29,6 +31,7 @@ pub(crate) enum TaskKind {
 pub(crate) struct TaskState {
     pub feature: FeatureId,
     pub kind: TaskKind,
+    pub count_grip: bool,
     /// The feature payload when the task opened, which OK's recorded
     /// call is told apart from.
     pub snapshot: serde_json::Value,
@@ -40,6 +43,7 @@ pub(crate) struct TaskState {
     /// The name as typed in the Name field and not yet applied: it goes
     /// in when the field is left or the task accepted, and Esc drops it.
     pub name_draft: Option<String>,
+    dimension: Option<dimensions::Editor>,
     /// The bodies a split made, its pieces.
     pub pieces: Vec<core_document::BodyId>,
     /// The sketch the tool closed for the feature: the notice that says
@@ -144,6 +148,7 @@ impl DesignWorkbench {
         self.tab.task = Some(TaskState {
             feature: id,
             kind,
+            count_grip: false,
             snapshot: serde_json::Value::clone(&node.data),
             created_by_tool: created.is_some(),
             pieces: created
@@ -153,6 +158,7 @@ impl DesignWorkbench {
             repaired: created.as_ref().and_then(|m| m.repaired.clone()),
             made_by: created.map(|m| (m.tool, m.body)),
             name_draft: None,
+            dimension: None,
             twist_input_error: None,
         });
     }
@@ -213,7 +219,13 @@ impl DesignWorkbench {
             return TaskOutcome::Cancelled;
         }
         let widgets = self.task_widgets(ctx, target_id);
-        let out = bench_panel::show(ui, egui::Id::new(PANEL), &widgets, Some(&*ctx.document));
+        let mut out = bench_panel::show(ui, egui::Id::new(PANEL), &widgets, Some(&*ctx.document));
+        if self.tab.held.is_none()
+            && self.tab.typed.is_none()
+            && let Some(task) = &mut self.tab.task
+        {
+            dimensions::draw(ui, ctx, target_id, &widgets, &mut task.dimension, &mut out);
+        }
         self.tab.focused = focused_number(&widgets, out.focused.as_deref())
             .map(|key| (target_id, key.to_string()));
         self.apply_output(ctx, target_id, out);
@@ -454,6 +466,17 @@ impl DesignWorkbench {
         }
         self.name_row(f, ctx, feature_id, &node.name);
         self.repair_notice(f, ctx);
+        let even = match &feature {
+            DesignFeature::LinearPattern { spacings, .. } => spacings.is_empty(),
+            DesignFeature::PolarPattern { angles, .. } => angles.is_empty(),
+            _ => false,
+        };
+        if even && let Some(task) = self.tab.task.as_mut() {
+            let options = vec!["Spacing".into(), "Count".into()];
+            if let Some(i)=f.select_hinted("last_grip",bench_api::Select{label:"Last grip".into(),options,selected:usize::from(task.count_grip) ,..Default::default()},"Drag the arrow beside the final copy. Spacing keeps the count; Count keeps the gap."){
+                task.count_grip=i==1;
+            }
+        }
         let deps_before = ctx.document.feature_tree().dependencies(feature_id);
         let sketch_before = feature.sketch();
         let (changed, formula_edits) = {
@@ -1434,6 +1457,91 @@ mod tests {
         }
     }
 
+    #[test]
+    fn driving_label_edits_the_pad_in_panel_units_and_preserves_untouched_source() {
+        let Scene { mut doc, pad, .. } = scene();
+        let mut wb = DesignWorkbench::default();
+        let panel = panel();
+        doc.set_feature_formula(pad, "/Pad/length", Some("2 * 5 mm".into()))
+            .unwrap();
+        open(&mut wb, &panel, &mut doc, pad);
+        let mut time = 1.0;
+        let mut draw = |doc: &mut Document, events: Vec<egui::Event>| {
+            time += if events.is_empty() { 0.4 } else { 0.05 };
+            let mut ctx =
+                WorkbenchRuntimeContext::new(doc, [0., -20., 0.], [0.; 3], (0, 0, 800, 600));
+            ctx.active_document_object = Some(pad);
+            ctx.pixels_per_point = 1.;
+            ctx.view_proj = Some([
+                [0.05, 0., 0., 0.],
+                [0., 0., 0.05, 0.],
+                [0., -0.05, 0., 0.],
+                [0., 0., 0., 1.],
+            ]);
+            let mut output = panel.run_ui(
+                egui::RawInput {
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    wb.draw_task_panel(ui, &mut ctx, OPEN);
+                },
+            );
+            output.textures_delta.clear();
+        };
+        let at = egui::pos2(555., 150.);
+        let click = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for typed in [None, Some("1 in")] {
+            for _ in 0..3 {
+                draw(&mut doc, vec![egui::Event::PointerMoved(at)]);
+            }
+            for _ in 0..2 {
+                draw(&mut doc, vec![click(true)]);
+                draw(&mut doc, vec![click(false)]);
+            }
+            draw(&mut doc, vec![]);
+            draw(&mut doc, vec![]);
+            assert!(panel.egui_wants_keyboard_input(), "edit {typed:?}");
+            let focused = panel.memory(|m| m.focused()).unwrap();
+            let field = panel.read_response(focused).unwrap().rect;
+            assert!(
+                field.height() < 50. && (field.center().y - at.y).abs() < 40.,
+                "{field:?}"
+            );
+            if let Some(text) = typed {
+                draw(&mut doc, vec![egui::Event::Text(text.into())]);
+            }
+            draw(
+                &mut doc,
+                vec![egui::Event::Key {
+                    key: egui::Key::Enter,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            );
+            if typed.is_none() {
+                assert_eq!(doc.feature_formula(pad, "/Pad/length"), Some("2 * 5 mm"));
+            }
+        }
+        assert!(doc.feature_formula(pad, "/Pad/length").is_none());
+        let value = doc
+            .get_feature_data(pad)
+            .unwrap()
+            .pointer("/Pad/length")
+            .unwrap()
+            .as_f64()
+            .unwrap();
+        assert!((value - 25.4).abs() < 1e-5, "{value}");
+    }
+
     /// A formula typed into a field goes to the feature and leaves its
     /// number; a number typed over a formula takes the formula away; the
     /// pointer on a failing edge's row lights that edge.
@@ -1653,7 +1761,7 @@ mod tests {
         // The handle: a ray far past the edge stops at the limit; the same
         // number typed is kept.
         let eye = glam::Vec3::new(5.0, -50.0, 10.0);
-        let handle = crate::handles::handles_of(ctx.document, id, eye)
+        let handle = crate::handles::handles_of(ctx.document, id, eye, false)
             .pop()
             .unwrap();
         let dragged = handle
@@ -1762,7 +1870,7 @@ mod tests {
             doc.update_feature_data(id, moved.to_json()).unwrap();
             let eye = glam::Vec3::new(5.0, -50.0, 50.0);
             let found: Vec<(String, [f32; 3], f32, f32)> =
-                crate::handles::handles_of(&doc, id, eye)
+                crate::handles::handles_of(&doc, id, eye, false)
                     .iter()
                     .map(|h| match h.shape {
                         crate::handles::Shape::Line { dir, .. } => {

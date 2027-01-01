@@ -18,6 +18,7 @@ mod application_tests;
 #[cfg(test)]
 #[path = "solver/migration.rs"]
 mod migration;
+pub mod motions;
 pub mod report;
 
 pub fn solve_checked(
