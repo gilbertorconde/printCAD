@@ -860,20 +860,27 @@ fn a_sweep_is_recorded_frame_by_frame_without_touching_the_document() {
 }
 
 #[test]
-fn an_exploded_view_spreads_the_bodies_and_puts_them_back() {
+fn exploding_is_a_display_pose_even_while_another_edit_moves_a_body() {
     let (mut doc, base, part) = scene();
     let before = [base, part].map(|b| doc.body_placement(b));
     let mut wb = AssemblyWorkbench::default();
     let mut ctx = context(&mut doc);
+    let seq = ctx.document.mutation_seq();
     activate(&mut wb, &mut ctx, "asm.explode");
-    let apart = |ctx: &WorkbenchRuntimeContext| {
-        let [a, b] = [base, part]
-            .map(|body| glam::Vec3::from_array(ctx.document.body_placement(body).translation));
-        a.distance(b)
-    };
+    let poses = wb.display_placements(ctx.document);
+    let apart = poses[0].1.offset().distance(poses[1].1.offset());
     let was = glam::Vec3::from_array(before[0].translation)
         .distance(glam::Vec3::from_array(before[1].translation));
-    assert!((apart(&ctx) - 2.0 * was).abs() < 1e-3, "twice as far apart");
-    wb.finish_editing(&mut ctx);
+    assert!((apart - 2.0 * was).abs() < 1e-3, "twice as far apart");
+    assert_eq!(ctx.document.mutation_seq(), seq);
     assert_eq!([base, part].map(|b| ctx.document.body_placement(b)), before);
+    let moved = BodyPlacement::new(glam::Quat::IDENTITY, glam::Vec3::X * 20.0);
+    ctx.document.set_body_placement(part, moved);
+    assert_eq!(
+        wb.display_placements(ctx.document)[1].1.translation,
+        [30., 0., 0.]
+    );
+    wb.finish_editing(&mut ctx);
+    assert!(wb.display_placements(ctx.document).is_empty());
+    assert_eq!(ctx.document.body_placement(part), moved);
 }

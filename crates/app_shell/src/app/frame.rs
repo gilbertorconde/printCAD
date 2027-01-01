@@ -461,6 +461,7 @@ impl PrintCadApp {
         // Update camera animation and assemble this frame's scene submission
         // before the UI/render block takes its borrows on `gfx`.
         self.call_workbench_on_frame(dt_secs);
+        self.refresh_display_placements();
         self.drive_orientations();
         self.drive_measurements();
         self.drive_temporary_view();
@@ -1418,9 +1419,10 @@ impl PrintCadApp {
         {
             let [r, g, b, _] = ui_kit::tokens::WARNING.to_normalized_gamma_f32();
             let (hi, lo) = marking.body.0.as_u64_pair();
+            let id = Uuid::from_u128(MARKING_SLOT ^ u128::from(hi));
             all_meshes.push(BodySubmission {
                 scalar: None,
-                id: Uuid::from_u128(MARKING_SLOT ^ u128::from(hi)),
+                id,
                 revision: marking.version ^ lo,
                 mesh: Arc::clone(&marking.drawn),
                 color: [r, g, b],
@@ -1432,7 +1434,15 @@ impl PrintCadApp {
                 edge_color: None,
                 front_only: false,
                 vertex_colors: false,
-                instance: None,
+                instance: super::display_placements::world_delta(
+                    &self.session.document,
+                    &self.session.drawn.display_placements,
+                    marking.body,
+                )
+                .map(|delta| render_wgpu::MeshInstance {
+                    key: id,
+                    transform: delta.matrix(),
+                }),
                 section: Default::default(),
             });
         }
@@ -1560,6 +1570,12 @@ impl PrintCadApp {
             }
         }
 
+        super::display_placements::apply(
+            &self.session.document,
+            &self.session.drawn.display_placements,
+            &self.session.drawn.overlay_bodies,
+            &mut all_meshes,
+        );
         self.frame_submission.bodies = all_meshes;
         use settings::DrawStyle;
         self.frame_submission.draw_edges = matches!(
@@ -1653,7 +1669,11 @@ impl PrintCadApp {
             }
             return (lo.x <= hi.x).then_some((lo, hi));
         }
-        for bounds in crate::app::view_fit::drawn_body_bounds(&self.session.document) {
+        for bounds in crate::app::view_fit::displayed_body_bounds(
+            &self.session.document,
+            &self.session.drawn.display_placements,
+            |body| self.session.tools.temporary.shows(body),
+        ) {
             add(bounds);
         }
         for feature in features {
@@ -1697,6 +1717,9 @@ impl PrintCadApp {
     /// already made when the picked point has not moved. Returns whether the
     /// hover changed.
     fn refresh_hovered_face(&mut self) -> bool {
+        if self.display_placements_active() {
+            return self.session.hover.face.take().is_some();
+        }
         let probe = self
             .session
             .hover

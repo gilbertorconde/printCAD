@@ -239,6 +239,9 @@ impl PrintCadApp {
     /// a datum plane aims it there, a point joins the three it waits for.
     /// Whether it took the click.
     pub(crate) fn section_pick_click(&mut self) -> bool {
+        if self.display_placements_active() {
+            return false;
+        }
         let Some(pick) = self.session.view.section_pick.clone() else {
             return false;
         };

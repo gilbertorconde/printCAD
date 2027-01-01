@@ -1,12 +1,12 @@
-//! The exploded view's panel: the spread, or the steps once bodies are
-//! picked for one.
+//! Display-only exploded arrangements, named and saved explicitly.
 
 use super::*;
 
 /// What a field of the exploded view's panel asks.
 pub(super) enum ExplodeEdit {
     Spread(f32),
-    /// The view scrubbed to a step.
+    Name(String),
+    Save,
     At(f32),
     TurnAxis(usize),
     TurnDegrees(f32),
@@ -14,12 +14,14 @@ pub(super) enum ExplodeEdit {
     Shift(usize, f32),
     Play,
     AddStep,
+    EditStep(usize),
+    SaveStep,
+    CancelStep,
     RemoveStep(usize),
 }
 
 impl AssemblyWorkbench {
-    /// The exploded view's spread, or, once bodies are picked for a step,
-    /// its steps; closing puts every body back.
+    /// Describe the automatic spread or the arrangement being edited.
     pub(super) fn explode_walk(
         ctx: &WorkbenchRuntimeContext,
         spread: f32,
@@ -41,25 +43,53 @@ impl AssemblyWorkbench {
             Some(PanelEvent::Number { value, .. }) => Some(*value as f32),
             _ => None,
         };
-        if steps.view.is_none() && steps.picked.is_empty() {
+        let (id, event) = f::raw(form, "name");
+        form.push(Widget::Entry(bench_api::Entry {
+            id,
+            label: "Name".into(),
+            value: steps.name.clone(),
+            placeholder: "Arrangement name".into(),
+            ..Default::default()
+        }));
+        if let Some(PanelEvent::Text { value, .. }) = event {
+            edit = Some(ExplodeEdit::Name(value.clone()));
+        }
+        let save = form.button(
+            "save_view",
+            if steps.view.is_some() {
+                "Save / rename"
+            } else {
+                "Save arrangement"
+            },
+            ButtonStyle::Primary,
+            !steps.name.trim().is_empty() && steps.editing.is_none(),
+        );
+        form.push(save.widget);
+        if save.set {
+            edit = Some(ExplodeEdit::Save);
+        }
+        if steps.view.is_none() && steps.draft.is_none() {
             let (id, event) = f::raw(form, "spread");
             form.push(w::hinted(
                 "How far each body moves out, as a share of its distance from the middle",
-                slider(id, "Spread", spread, 3.0),
+                slider(id, "Separation", spread, 3.0),
             ));
-            form.push(w::text(
-                "Each body moves straight out from the middle of the assembly. \
-                 Nothing is kept: the bodies go back when this closes. Click bodies to \
-                 make a step of a view kept in the document.",
-            ));
-            return number(event).map(ExplodeEdit::Spread);
+            if let Some(value) = number(event) {
+                edit = Some(ExplodeEdit::Spread(value));
+            }
         }
-        let view = steps
-            .view
-            .and_then(|id| crate::exploded::view_of(ctx.document, id))
-            .unwrap_or_default();
+        let view = steps.arrangement(ctx.document).unwrap_or_default();
         for (i, step) in view.steps.iter().enumerate() {
             let names: Vec<String> = step.bodies.iter().map(|b| body_name(ctx, *b)).collect();
+            let (change, pressed) = f::button(
+                form,
+                &format!("edit_step:{i}"),
+                "Edit direction",
+                ButtonStyle::Small,
+            );
+            if pressed {
+                edit = Some(ExplodeEdit::EditStep(i));
+            }
             let (remove, pressed) = f::button(
                 form,
                 &format!("remove_step:{i}"),
@@ -69,9 +99,8 @@ impl AssemblyWorkbench {
             if pressed {
                 edit = Some(ExplodeEdit::RemoveStep(i));
             }
-            // The button first, so a long line wraps beside it rather
-            // than squeezing it.
             form.push(w::row(vec![
+                change,
                 remove,
                 w::text(format!(
                     "{}. {}: {}",
@@ -97,13 +126,18 @@ impl AssemblyWorkbench {
                 edit = Some(ExplodeEdit::Play);
             }
             form.push(w::hinted(
-                "Play the steps in order, a step a second, round again",
+                "Play a step a second, repeating at the end",
                 play,
             ));
         }
         let picked: Vec<String> = steps.picked.iter().map(|b| body_name(ctx, *b)).collect();
-        let mut next = vec![w::text(if picked.is_empty() {
-            "Click the bodies it moves".to_string()
+        let mut next = vec![w::text(if let Some(i) = steps.editing {
+            format!(
+                "Translation of step {}. Its rotation and radial spread are kept.",
+                i + 1
+            )
+        } else if picked.is_empty() {
+            "Click the bodies the next step moves".to_string()
         } else {
             picked.join(", ")
         })];
@@ -120,162 +154,237 @@ impl AssemblyWorkbench {
                 edit = Some(ExplodeEdit::Shift(k, value as f32));
             }
         }
-        let (axis, picked_axis) = f::choice(
-            form,
-            "turn_axis",
-            "Turn about",
-            &["X", "Y", "Z"],
-            steps.turn_axis.min(2),
-        );
-        next.push(axis);
-        if let Some(index) = picked_axis {
-            edit = Some(ExplodeEdit::TurnAxis(index));
-        }
-        let (turn, typed) = f::number(form, "turn_degrees", "Turn", steps.turn_degrees, Dim::Angle);
-        next.push(turn);
-        if let Some(value) = typed {
-            edit = Some(ExplodeEdit::TurnDegrees(value as f32));
-        }
-        let (radial, typed) = f::number(form, "radial", "Spread out", steps.radial, Dim::Length);
-        next.push(w::hinted(
-            "How far each body moves straight out from the middle of the step's bodies",
-            radial,
-        ));
-        if let Some(value) = typed {
-            edit = Some(ExplodeEdit::Radial(value as f32));
-        }
-        if !steps.picked.is_empty() {
-            let (add, pressed) = f::button(form, "add_step", "Add step", ButtonStyle::Secondary);
-            next.push(add);
-            if pressed {
-                edit = Some(ExplodeEdit::AddStep);
+        if steps.editing.is_some() {
+            for (id, label, action) in [
+                ("save_step", "Apply direction", ExplodeEdit::SaveStep),
+                (
+                    "cancel_step",
+                    "Cancel direction edit",
+                    ExplodeEdit::CancelStep,
+                ),
+            ] {
+                let (button, pressed) = f::button(form, id, label, ButtonStyle::Secondary);
+                next.push(button);
+                if pressed {
+                    edit = Some(action);
+                }
+            }
+        } else {
+            let (axis, picked_axis) = f::choice(
+                form,
+                "turn_axis",
+                "Turn about",
+                &["X", "Y", "Z"],
+                steps.turn_axis.min(2),
+            );
+            next.push(axis);
+            if let Some(index) = picked_axis {
+                edit = Some(ExplodeEdit::TurnAxis(index));
+            }
+            let (turn, typed) =
+                f::number(form, "turn_degrees", "Turn", steps.turn_degrees, Dim::Angle);
+            next.push(turn);
+            if let Some(value) = typed {
+                edit = Some(ExplodeEdit::TurnDegrees(value as f32));
+            }
+            let (radial, typed) =
+                f::number(form, "radial", "Spread out", steps.radial, Dim::Length);
+            next.push(w::hinted(
+                "How far each body moves straight out from the middle of the step's bodies",
+                radial,
+            ));
+            if let Some(value) = typed {
+                edit = Some(ExplodeEdit::Radial(value as f32));
+            }
+            if !steps.picked.is_empty() {
+                let (add, pressed) =
+                    f::button(form, "add_step", "Add step", ButtonStyle::Secondary);
+                next.push(add);
+                if pressed {
+                    edit = Some(ExplodeEdit::AddStep);
+                }
             }
         }
-        form.push(w::section("Next step", next));
+        form.push(w::section(
+            if steps.editing.is_some() {
+                "Edit direction"
+            } else {
+                "Next step"
+            },
+            next,
+        ));
         form.push(w::text(
-            "The view is kept in the document: double-click it in the tree to show it \
-             again. The bodies go back when this closes.",
+            "Only the display changes. Enter a name and save to keep this arrangement; \
+             double-click it in the tree to reopen it. Unsaved edits are discarded on close.",
         ));
         edit
     }
 
-    /// The spread changed, or a step added or taken away (kept as
-    /// `asm.exploded_view` keeps it), or the view scrubbed or played.
+    /// Change the display draft; only Save writes and records the arrangement.
     pub(super) fn explode_edit(
         &mut self,
         ctx: &mut WorkbenchRuntimeContext,
         edit: ExplodeEdit,
     ) -> Option<TaskOutcome> {
-        let Some(Task::Explode {
-            placements,
-            spread,
-            steps,
-        }) = &mut self.tab.task
-        else {
+        let Some(Task::Explode { spread, steps }) = &mut self.tab.task else {
             return None;
         };
-        let placements = placements.clone();
-        let view = steps
-            .view
-            .and_then(|id| crate::exploded::view_of(ctx.document, id))
-            .unwrap_or_default();
-        let mut edited = None;
         match edit {
-            ExplodeEdit::Spread(value) => {
-                *spread = value;
-                crate::explode(ctx, &placements, *spread);
-                return None;
+            ExplodeEdit::Spread(value) => *spread = value,
+            ExplodeEdit::Name(value) => steps.name = value,
+            ExplodeEdit::At(value) => {
+                steps.at = value;
+                steps.playing = false;
             }
-            ExplodeEdit::At(value) => steps.at = value,
-            ExplodeEdit::TurnAxis(index) => {
-                steps.turn_axis = index.min(2);
-                return None;
-            }
-            ExplodeEdit::TurnDegrees(value) => {
-                steps.turn_degrees = value;
-                return None;
-            }
-            ExplodeEdit::Radial(value) => {
-                steps.radial = value;
-                return None;
-            }
+            ExplodeEdit::TurnAxis(index) => steps.turn_axis = index.min(2),
+            ExplodeEdit::TurnDegrees(value) => steps.turn_degrees = value,
+            ExplodeEdit::Radial(value) => steps.radial = value,
             ExplodeEdit::Shift(k, value) => {
-                steps.shift[k] = value;
-                return None;
-            }
-            ExplodeEdit::Play => {
-                steps.playing = !steps.playing;
-                return None;
-            }
-            ExplodeEdit::AddStep => {
-                let mut changed = view.clone();
-                let bodies = std::mem::take(&mut steps.picked);
-                // Turned about, and spread from, the middle of its bodies.
-                let middles: Vec<glam::Vec3> = bodies
-                    .iter()
-                    .filter_map(|b| {
-                        let at = placements.iter().find(|(p, _)| p == b)?.1;
-                        crate::exploded::centre(ctx.document, *b, &at).map(glam::Vec3::from_array)
-                    })
-                    .collect();
-                let middle = (middles.iter().copied().sum::<glam::Vec3>()
-                    / middles.len().max(1) as f32)
-                    .to_array();
-                changed.steps.push(crate::ExplodeStep {
-                    bodies,
-                    shift: steps.shift,
-                    turn: (steps.turn_degrees != 0.0).then_some(crate::exploded::StepTurn {
-                        point: middle,
-                        axis: AXES[steps.turn_axis.min(2)],
-                        degrees: steps.turn_degrees,
-                    }),
-                    radial: (steps.radial != 0.0).then_some(crate::exploded::StepRadial {
-                        centre: middle,
-                        axis: None,
-                        distance: steps.radial,
-                    }),
-                });
-                steps.at = changed.steps.len() as f32;
-                edited = Some(changed);
-            }
-            ExplodeEdit::RemoveStep(i) => {
-                let mut changed = view.clone();
-                changed.steps.remove(i);
-                steps.at = steps.at.min(changed.steps.len() as f32);
-                edited = Some(changed);
-            }
-        }
-        if let Some(changed) = edited {
-            // Back where they sat, so the view plays from there.
-            crate::restore_placements(ctx, &placements);
-            let mut args = serde_json::json!({
-                "steps": serde_json::to_value(&changed.steps).unwrap_or_default(),
-            });
-            if let Some(id) = steps.view {
-                args["view"] = serde_json::json!(id.0.to_string());
-            }
-            let made = crate::commands::run(
-                "asm.exploded_view",
-                &crate::commands::object(args.clone()),
-                ctx,
-            );
-            match made
-                .ok()
-                .and_then(|id| uuid::Uuid::parse_str(id.as_str()?).ok())
-            {
-                Some(id) => {
-                    steps.view = Some(FeatureId(id));
-                    args["view"] = serde_json::json!(id.to_string());
-                    ctx.record(
-                        "asm.exploded_view",
-                        crate::commands::object(args),
-                        serde_json::json!(id.to_string()),
-                    );
+                if let Some(shift) = steps.shift.get_mut(k) {
+                    *shift = value;
                 }
-                None => ctx.log_warn("Could not keep the exploded view"),
+            }
+            ExplodeEdit::Play => steps.playing = !steps.playing,
+            ExplodeEdit::CancelStep => {
+                steps.editing = None;
+                steps.shift = [0.0; 3];
+            }
+            ExplodeEdit::Save => {
+                if steps.name.trim().is_empty() || steps.editing.is_some() {
+                    return None;
+                }
+                if let Some(id) = steps.view {
+                    let current = crate::exploded::view_of(ctx.document, id);
+                    if current.is_none()
+                        || steps
+                            .before
+                            .as_ref()
+                            .is_some_and(|before| Some(before) != current.as_ref())
+                    {
+                        ctx.log_warn(
+                            "The saved arrangement changed or was removed; reopen it before saving",
+                        );
+                        return None;
+                    }
+                }
+                let mut args = serde_json::json!({"name": steps.name});
+                if let Some(id) = steps.view {
+                    args["view"] = serde_json::json!(id.0.to_string());
+                }
+                if let Some(draft) = &steps.draft {
+                    args["steps"] = serde_json::json!(draft.steps);
+                } else if steps.view.is_none() {
+                    args["steps"] =
+                        serde_json::json!(crate::frames::spread_steps(ctx.document, *spread));
+                }
+                match crate::commands::run(
+                    "asm.exploded_view",
+                    &crate::commands::object(args.clone()),
+                    ctx,
+                ) {
+                    Ok(result) => {
+                        if let Some(id) = result
+                            .as_str()
+                            .and_then(|id| uuid::Uuid::parse_str(id).ok())
+                        {
+                            let new = steps.view.is_none();
+                            steps.view = Some(FeatureId(id));
+                            steps.draft = None;
+                            steps.before = None;
+                            if new {
+                                steps.at = crate::exploded::view_of(ctx.document, FeatureId(id))
+                                    .map_or(0.0, |view| view.steps.len() as f32);
+                            }
+                            ctx.record("asm.exploded_view", crate::commands::object(args), result);
+                        }
+                    }
+                    Err(error) => ctx.log_warn(format!("Could not save the arrangement: {error}")),
+                }
+            }
+            action => {
+                let saved = steps
+                    .view
+                    .and_then(|id| crate::exploded::view_of(ctx.document, id));
+                if steps.view.is_some() && saved.is_none() {
+                    ctx.log_warn(
+                        "The saved arrangement was removed; reopen an arrangement before editing",
+                    );
+                    return None;
+                }
+                if steps.draft.is_none() {
+                    steps.before = saved.clone();
+                    steps.draft = Some(saved.unwrap_or_default());
+                }
+                let draft = steps.draft.as_mut()?;
+                steps.playing = false;
+                match action {
+                    ExplodeEdit::EditStep(i) => {
+                        let step = draft.steps.get(i)?;
+                        steps.shift = step.shift;
+                        steps.editing = Some(i);
+                    }
+                    ExplodeEdit::SaveStep => {
+                        let i = steps.editing?;
+                        draft.steps.get_mut(i)?.shift = steps.shift;
+                        steps.editing = None;
+                        steps.shift = [0.0; 3];
+                    }
+                    ExplodeEdit::RemoveStep(i) => {
+                        if i >= draft.steps.len() {
+                            return None;
+                        }
+                        draft.steps.remove(i);
+                        steps.editing = match steps.editing {
+                            Some(editing) if editing == i => None,
+                            Some(editing) if editing > i => Some(editing - 1),
+                            other => other,
+                        };
+                        steps.at = steps.at.min(draft.steps.len() as f32);
+                    }
+                    ExplodeEdit::AddStep => {
+                        if steps.picked.is_empty() || steps.editing.is_some() {
+                            return None;
+                        }
+                        let bodies = std::mem::take(&mut steps.picked);
+                        let placed = draft.positions(
+                            ctx.document,
+                            ctx.document
+                                .bodies()
+                                .iter()
+                                .filter(|body| bodies.contains(&body.id))
+                                .map(|body| (body.id, body.placement)),
+                            draft.steps.len() as f32,
+                        );
+                        let mut middle = glam::Vec3::ZERO;
+                        let count = placed.len();
+                        for (body, at) in &placed {
+                            middle += crate::exploded::centre(ctx.document, *body, at)
+                                .map(glam::Vec3::from_array)
+                                .unwrap_or_else(|| at.offset());
+                        }
+                        let middle = (middle / count.max(1) as f32).to_array();
+                        draft.steps.push(crate::ExplodeStep {
+                            bodies,
+                            shift: steps.shift,
+                            turn: (steps.turn_degrees != 0.0).then_some(
+                                crate::exploded::StepTurn {
+                                    point: middle,
+                                    axis: AXES[steps.turn_axis.min(2)],
+                                    degrees: steps.turn_degrees,
+                                },
+                            ),
+                            radial: (steps.radial != 0.0).then_some(crate::exploded::StepRadial {
+                                centre: middle,
+                                axis: None,
+                                distance: steps.radial,
+                            }),
+                        });
+                        steps.at = draft.steps.len() as f32;
+                    }
+                    _ => unreachable!(),
+                }
             }
         }
-        self.show_steps(ctx);
         None
     }
 }

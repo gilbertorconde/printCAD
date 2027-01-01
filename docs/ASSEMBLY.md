@@ -268,12 +268,18 @@ the assembly as it stands under that name. `asm.save_state` and
 
 ## Exploded view and parts list
 
-Exploded view (E) moves every body straight out from the middle of the
-assembly by the spread you set. Nothing is kept: the bodies go back when
-it closes. Click bodies while it is open to make a step of a view kept in
-the document: the bodies picked and how they move, Add step, and on to
-the next. A step can shift its bodies (Shift x, y, z), turn them about X,
-Y or Z through their middle (Turn about, Turn) and spread them, pushing
+**Exploded view** (E) separates visible bodies for inspection. Drag the
+slider to move each part away from the centre of the assembly. Give the
+arrangement a name and save it to keep it in the tree. The dashed lines
+connect parts to their assembled positions. The view is for display only:
+joints, placements, model exports and the slicer use the assembled model,
+even while the parts are apart.
+
+For a custom sequence, click the bodies a step moves, set the direction
+and choose **Add step**. Edit a step's X, Y and Z shifts to redirect it
+without losing its rotation or radial motion. Save the arrangement to keep
+your edits; closing without saving discards the draft. A step can turn its
+bodies about X, Y or Z through their middle (Turn about, Turn) and spread them, pushing
 each straight out from that middle (Spread out), or any mix of the
 three; in a script a step's `turn = {point, axis, degrees}` and `radial = {centre,
 axis, distance}` take any axis, a radial one with an axis pushing square
