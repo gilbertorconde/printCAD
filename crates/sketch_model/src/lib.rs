@@ -16,6 +16,7 @@ pub mod curves;
 pub mod feature;
 pub mod generator;
 pub mod geom2d;
+pub mod health;
 pub mod measure;
 pub mod operations;
 pub mod params;
