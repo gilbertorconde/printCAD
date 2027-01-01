@@ -284,25 +284,7 @@ mod tests {
     }
 
     fn offered(document: &Document, feature: FeatureId, count: bool) -> Vec<Handle> {
-        let node = document.get_feature_meta(feature).unwrap();
-        let body = node.body.unwrap();
-        let part = DesignFeature::from_json(document.feature_values(feature).unwrap_or(&node.data))
-            .unwrap();
-        let maker = Maker {
-            document,
-            body,
-            node,
-            feature,
-            listed: crate::params::feature_parameters(node)
-                .into_iter()
-                .map(|parameter| parameter.pointer)
-                .collect(),
-            placement: document.body_placement(body),
-        };
-        pattern_handles(&maker, &part, count)
-            .into_iter()
-            .flatten()
-            .collect()
+        handles_of(document, feature, Vec3::Z, count)
     }
 
     #[test]
