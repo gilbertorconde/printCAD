@@ -57,6 +57,12 @@ impl UiLayer {
     }
 
     fn draw_ui(&mut self, window: &Window, mut inputs: UiFrameInputs<'_>) -> UiFrameOutput {
+        let size = window.inner_size().to_logical::<f32>(window.scale_factor());
+        self.display.apply(
+            &self.ctx,
+            inputs.settings,
+            egui::vec2(size.width, size.height),
+        );
         let mut raw_input = self.state.take_egui_input(window);
         if let Some(steps) = self.bench_ui.as_mut() {
             steps.feed(&mut raw_input);
@@ -572,6 +578,8 @@ impl UiLayer {
             toolbar::draw_toolbars(
                 ui,
                 toolbar::ToolbarInputs {
+                    collapse_labels: settings.collapse_toolbar_labels,
+                    density: settings.ui_density,
                     registry: inputs.registry,
                     ctx: &ctx,
                     keymap: &f.keymap,
@@ -650,6 +658,7 @@ impl UiLayer {
             ui,
             &status_bar::StatusBarInputs {
                 comparison: inputs.comparison,
+                visual_mode: settings.rendering.visual_mode,
                 workspace: inputs.screen == Screen::Workspace,
                 fps: inputs.fps,
                 scene_redraws_per_s: inputs.scene_redraws_per_s,
@@ -725,13 +734,25 @@ impl UiLayer {
         );
     }
 
+    fn task_panel_open(&self, inputs: &UiFrameInputs<'_>) -> bool {
+        inputs.similar.is_some()
+            || inputs.repair.is_some()
+            || inputs.task.is_some()
+            || self.host_task.is_some()
+    }
+
     /// The tree and the property panel, and the edits they ask for.
     fn draw_combo(&mut self, ui: &mut Ui, f: &mut FrameIn<'_>, out: &mut FrameOut) {
         let inputs = &mut f.inputs;
-        if (inputs.similar.is_some() || inputs.repair.is_some())
-            && ui.available_width() < 2.0 * task_panel::TASK_PANEL_WIDTH + 240.0
-        {
-            return;
+        let task = self.task_panel_open(inputs);
+        let reserve = if task {
+            task_panel::TASK_PANEL_WIDTH + 240.
+        } else {
+            240.
+        };
+        let narrow = ui.available_width() < reserve + 420.;
+        if !narrow {
+            self.narrow_tree_open = false;
         }
         let combo = combo_view::draw_combo_view(
             ui,
@@ -759,11 +780,12 @@ impl UiLayer {
                 keymap: &f.keymap,
                 read_only: inputs.file.read_only,
                 read_only_links: inputs.file.read_only_links,
-                folded: inputs.settings.left_panel_folded,
+                folded: inputs.settings.left_panel_folded || (narrow && !self.narrow_tree_open),
             },
         );
         let commands = &mut out.commands;
         if let Some(folded) = combo.fold {
+            self.narrow_tree_open = narrow && !folded;
             commands.push(UiCommand::EditSettings(SettingsEdit::set(
                 |s| &mut s.left_panel_folded,
                 folded,
@@ -837,10 +859,12 @@ impl UiLayer {
             self.bench_chat_typed = true;
             self.assistant.type_into(ui.ctx(), &chat.id, "@");
         }
+        let task = self.task_panel_open(inputs);
         let assistant = assistant::draw_assistant(
             ui,
             &mut self.assistant,
             assistant::AssistantInputs {
+                task_open: task,
                 chats: inputs.chats,
                 approvals: inputs.approvals,
                 agents: inputs
@@ -1111,11 +1135,17 @@ impl UiLayer {
     fn draw_viewport_cards(&mut self, ui: &mut Ui, f: &mut FrameIn<'_>, out: &mut FrameOut) {
         let inputs = &mut f.inputs;
         let viewport = out.viewport;
+        let drawn = floating_card::Drawn {
+            lines: inputs.screen_space_overlays,
+            marks: inputs.screen_space_marks,
+            labels: inputs.screen_space_labels,
+        };
         match &inputs.note_card {
             Some(view) => note_card::draw(
                 ui.ctx(),
                 viewport,
                 ui.ctx().pixels_per_point(),
+                drawn,
                 view,
                 &mut self.note_draft,
                 &mut out.commands,
@@ -1125,11 +1155,7 @@ impl UiLayer {
         out.card = floating_card::draw(
             ui.ctx(),
             viewport,
-            floating_card::Drawn {
-                lines: inputs.screen_space_overlays,
-                marks: inputs.screen_space_marks,
-                labels: inputs.screen_space_labels,
-            },
+            drawn,
             &mut self.card,
             inputs
                 .viewport_hud

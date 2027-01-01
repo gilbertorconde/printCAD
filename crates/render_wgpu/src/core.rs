@@ -1275,6 +1275,19 @@ mod tests {
         // Its own colours kept see-through redraw the scene too.
         frame.bodies[0].vertex_colors = true;
         assert_ne!(moved, scene_fingerprint(&frame));
+        let mut paints = std::collections::HashSet::new();
+        for highlight in [
+            crate::HighlightState::None,
+            crate::HighlightState::SelectedPaint,
+            crate::HighlightState::CandidatePaint,
+            crate::HighlightState::AddedPaint,
+            crate::HighlightState::RemovedPaint,
+            crate::HighlightState::LinkedPaint,
+        ] {
+            frame.bodies[0].highlight = highlight;
+            assert!(paints.insert(scene_fingerprint(&frame)), "{highlight:?}");
+        }
+        frame.bodies[0].highlight = crate::HighlightState::None;
         frame.bodies[0].scalar = Some(crate::ScalarField {
             values: Arc::from([0.0]),
             revision: 0,

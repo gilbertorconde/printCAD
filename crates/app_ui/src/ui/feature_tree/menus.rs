@@ -524,8 +524,7 @@ pub(super) fn attach_body_menu(
                     1 => "Convert to solid".to_string(),
                     n => format!("Convert {n} meshes to solids"),
                 };
-                if ui
-                    .button(label)
+                if super::super::context_menu::shape_button(ui, "shape-convert", &label)
                     .on_hover_text(
                         "Build a B-rep solid from the mesh's triangles, flat regions merged \
                      into faces and curved ones kept as facets (Refine shape then finds \
@@ -544,8 +543,7 @@ pub(super) fn attach_body_menu(
                     1 => "Refine shape".to_string(),
                     n => format!("Refine {n} shapes"),
                 };
-                if ui
-                    .button(label)
+                if super::super::context_menu::shape_button(ui, "shape-refine", &label)
                     .on_hover_text(
                         "Find the cylinders, cones, spheres and tori among the converted \
                      solid's facets and rebuild them as round faces, so holes and fillets \
@@ -566,8 +564,7 @@ pub(super) fn attach_body_menu(
                     1 => "Repair shape".to_string(),
                     n => format!("Repair {n} shapes"),
                 };
-                if ui
-                    .button(label)
+                if super::super::context_menu::shape_button(ui, "shape-repair", &label)
                     .on_hover_text(
                         "Run the kernel's repair on the shapes its checker calls broken. \
                      This clears the undo history.",
