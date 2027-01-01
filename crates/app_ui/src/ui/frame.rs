@@ -828,15 +828,14 @@ impl UiLayer {
 
     /// The task panel: a bench's task or the application's own.
     fn draw_task(&mut self, ui: &mut Ui, f: &mut FrameIn<'_>, out: &mut FrameOut) {
-        let inputs = &mut f.inputs;
         let confirm = std::mem::take(&mut self.task_confirm);
-        let step = if inputs.measure_bar.is_some() {
+        let step = if f.inputs.measure_bar.is_some() {
             core_document::workbench::TaskStep::Waiting("Measuring")
-        } else if inputs.task.is_some() {
-            inputs
+        } else if f.inputs.task.is_some() {
+            f.inputs
                 .registry
                 .workbench(&out.active_workbench.0)
-                .map(|wb| wb.task_step(inputs.document))
+                .map(|wb| wb.task_step(f.inputs.document))
                 .unwrap_or_default()
         } else {
             Default::default()
@@ -847,6 +846,7 @@ impl UiLayer {
             confirm,
             step,
         };
+        let inputs = &mut f.inputs;
         if let Some(view) = inputs.similar {
             if inputs.task.is_none() && self.host_task.is_none() {
                 task_panel::draw_similar(ui, view, controls, &mut out.commands);
