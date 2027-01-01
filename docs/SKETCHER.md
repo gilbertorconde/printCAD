@@ -222,6 +222,17 @@ Auto constraints on.
 Select elements, then pick a constraint. A plain letter picks a drawing
 tool; Shift and a letter picks a constraint.
 
+**Preview a constraint.** Select a sloping line and click **Horizontal**
+beside the document tabs. The dashed line shows the proposed position;
+**Apply** in the task panel commits the constraint. **Dismiss** or Escape
+leaves the sketch and selection alone. The toolbar and shortcuts still
+apply constraints directly.
+
+The suggestions follow the picks: try a circle for a radius, a point for
+Lock, two lines for Parallel or a point and a curve for Point on object.
+**More** (or **Actions** in a narrow window) lists additional choices.
+The panel flags conflicts or redundancy when the solver can identify them.
+
 | Constraint | Key | Variants |
 | --- | --- | --- |
 | Coincident | Shift+C | |

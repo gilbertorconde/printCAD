@@ -52,6 +52,7 @@ mod settings;
 pub mod snap;
 pub mod spline_edit;
 mod step;
+mod suggestions;
 mod svg_import;
 mod tools;
 mod verdict;
@@ -609,6 +610,7 @@ struct Tab {
     tool_state: ToolState,
     /// Selected geometry ids (select mode; click toggles).
     selected: selection::Selection,
+    suggestion: Option<suggestions::Trial>,
     /// Geometry under the cursor (select mode).
     hovered: Option<Uuid>,
     /// Cursor position in sketch coordinates (for previews), updated on
@@ -1038,6 +1040,7 @@ impl SketchWorkbench {
         }
         self.tab.tool_state = ToolState::Idle;
         self.tab.corner_task = None;
+        self.tab.suggestion = None;
         self.tab.node_edit = None;
         self.tab.selected.clear();
         self.tab.related_dimensions = false;

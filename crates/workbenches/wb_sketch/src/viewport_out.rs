@@ -1015,7 +1015,7 @@ impl SketchWorkbench {
             }
         });
         let params = ovp::typed_params(&self.tab.tool_params, &self.tab.tool_state, &typed);
-        overlay::build_pointer(
+        let mut out = overlay::build_pointer(
             proj,
             pal,
             &feature.sketch,
@@ -1033,7 +1033,11 @@ impl SketchWorkbench {
             snap,
             self.options.hint_lines,
             self.tool_proposal(ctx, feature).as_ref(),
-        )
+        );
+        if let Some(trial) = self.current_suggestion(ctx) {
+            trial.draw(&mut out, proj, pal);
+        }
+        out
     }
 }
 
