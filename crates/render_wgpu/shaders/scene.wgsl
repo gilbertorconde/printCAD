@@ -57,6 +57,8 @@ struct Draw {
     section: vec4<f32>,
     // x = neutral paint pattern; y = 1 for edges carrying a line body's alpha.
     paint: vec4<u32>,
+    // x = technical illustration, y = translucent X-ray; model bodies only.
+    styles: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -328,7 +330,7 @@ fn shade_mesh(in: MeshOut, front: bool, mapped: bool) -> vec4<f32> {
                 cap = albedo * 0.32;
             }
         }
-        return vec4<f32>(paint_color(cap, in.position.xy), tint.a);
+        return vec4<f32>(paint_color(cap, in.position.xy), opacity);
     }
     var n = normalize(in.normal);
     if (!front) {
@@ -358,7 +360,7 @@ fn shade_mesh(in: MeshOut, front: bool, mapped: bool) -> vec4<f32> {
         tone *= mix(0.78, 1.0, smoothstep(0.0, 0.28, facing));
         let paper = mix(vec3<f32>(0.94, 0.96, 1.0), albedo, 0.55);
         let ink = albedo * 0.12 + vec3<f32>(0.025, 0.035, 0.055);
-        return vec4<f32>(mix(ink, paper, tone), opacity);
+        return vec4<f32>(paint_color(mix(ink, paper, tone), in.position.xy), opacity);
     }
     if (draw.styles.y > 0.5) {
         // Every front, rear and interior layer blends without writing depth.
@@ -366,7 +368,7 @@ fn shade_mesh(in: MeshOut, front: bool, mapped: bool) -> vec4<f32> {
         let facing = abs(dot(n, view_dir));
         let density = mix(0.7, 1.6, (1.0 - facing) * (1.0 - facing));
         let color = clamp(albedo * (0.65 + 0.35 * facing), vec3<f32>(0.0), vec3<f32>(1.0));
-        return vec4<f32>(color, opacity * density);
+        return vec4<f32>(paint_color(color, in.position.xy), opacity * density);
     }
     var spec_sum = vec3<f32>(0.0);
     if (spec_k > 1e-6) {
@@ -492,7 +494,7 @@ fn fs_edge(in: EdgeOut) -> @location(0) vec4<f32> {
     if (draw.paint.y != 0u) {
         return vec4<f32>(paint_color(draw.edge_color.rgb, in.line_pixel), draw.face_color.a);
     }
-    return vec4<f32>(draw.edge_color.rgb, 1.0);
+    return vec4<f32>(draw.edge_color.rgb, select(1.0, 0.5, draw.styles.y > 0.5));
 }
 
 // ------------------------------------------------------------------ pick

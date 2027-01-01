@@ -199,6 +199,8 @@ pub(crate) struct DrawUniform {
     section: [f32; 4],
     /// x: paint pattern; y: 1 for a line body whose edges carry its opacity.
     paint: [u32; 4],
+    /// x: ink-like technical shading; y: translucent X-ray material.
+    styles: [f32; 4],
 }
 
 const IDENTITY: [[f32; 4]; 4] = [
@@ -276,6 +278,22 @@ impl DrawUniform {
                 0,
                 0,
             ],
+            styles: [0.0; 4],
+        }
+    }
+
+    fn apply_effects(&mut self, body: &BodySubmission, effects: crate::SceneEffects) {
+        if (!effects.technical && !effects.xray) || !style_body(body) {
+            return;
+        }
+        let technical = effects.technical
+            && body.opacity >= 1.0
+            && !body.vertex_colors
+            && body.mesh.colors.is_empty();
+        self.styles[0] = if technical { 1.0 } else { 0.0 };
+        self.styles[1] = if effects.xray { 1.0 } else { 0.0 };
+        if technical && body.edge_color.is_none() {
+            self.edge_color[..3].copy_from_slice(&[0.035, 0.045, 0.065]);
         }
     }
 }
@@ -660,6 +678,10 @@ pub(crate) enum MeshPipelineMode {
     Edges,
     /// Line overlays over everything, blended at the body's opacity.
     EdgesOnTop,
+    /// Restore nearest model depth after X-ray colour passes for overlay occlusion.
+    XrayDepth,
+    /// Restore cap depth without painting an opaque cap.
+    XrayDepthCut,
 }
 
 /// Builds and draws the scene: the shaded solids, their edges, the overlays
@@ -1196,7 +1218,7 @@ impl MeshRenderer {
                 && b.opacity < 1.0
                 && cache.of(b).is_some_and(|c| !draws_as_lines(b, c))
         };
-        let edges_now = |b: &BodySubmission| !b.on_top && !edges_later(b);
+        let edges_now = |b: &BodySubmission| !b.on_top && !xray(b) && !edges_later(b);
         if bodies.iter().enumerate().any(|(i, b)| {
             edges_eligible[i] && edges_now(b) && cache.of(b).is_some_and(|c| draws_edges(b, c))
         }) {
@@ -1443,7 +1465,7 @@ fn mesh_pipeline(
     polygon_line: bool,
 ) -> wgpu::RenderPipeline {
     use MeshPipelineMode as M;
-    let edges = matches!(mode, M::Edges | M::EdgesOnTop);
+    let edges = matches!(mode, M::Edges | M::EdgesOnTop | M::XrayEdges);
     let wireframe = matches!(mode, M::WireframeTriangles | M::WireframeTrianglesOnTop);
     let vertex_layout = if edges {
         wgpu::VertexBufferLayout {
@@ -1467,7 +1489,7 @@ fn mesh_pipeline(
             slope_scale: 1.0,
             clamp: 0.0,
         },
-        M::Edges | M::EdgesOnTop => wgpu::DepthBiasState {
+        M::Edges | M::EdgesOnTop | M::XrayEdges => wgpu::DepthBiasState {
             constant: -1,
             slope_scale: 0.0,
             clamp: 0.0,
@@ -1483,7 +1505,7 @@ fn mesh_pipeline(
         M::WireframeTriangles | M::WireframeTrianglesOnTop | M::TranslucentFront => {
             Some(wgpu::Face::Back)
         }
-        M::SolidCut => Some(wgpu::Face::Front),
+        M::SolidCut | M::XrayDepthCut => Some(wgpu::Face::Front),
         _ => None,
     };
     let polygon_mode = if wireframe && polygon_line {
@@ -1492,12 +1514,12 @@ fn mesh_pipeline(
         wgpu::PolygonMode::Fill
     };
     let (depth_write, depth_compare) = match mode {
-        M::Solid => (true, wgpu::CompareFunction::Less),
-        M::SolidCut => (true, wgpu::CompareFunction::Always),
+        M::Solid | M::XrayDepth => (true, wgpu::CompareFunction::Less),
+        M::SolidCut | M::XrayDepthCut => (true, wgpu::CompareFunction::Always),
         M::OnTop | M::EdgesOnTop | M::WireframeTrianglesOnTop => {
             (false, wgpu::CompareFunction::Always)
         }
-        M::Translucent | M::TranslucentFront | M::WireframeTriangles | M::Edges => {
+        M::Translucent | M::TranslucentFront | M::WireframeTriangles | M::Edges | M::XrayEdges => {
             (false, wgpu::CompareFunction::LessEqual)
         }
     };
@@ -1691,11 +1713,12 @@ mod tests {
         // `Frame` in scene.wgsl: a mat4, six vec4s and three lights of two.
         assert_eq!(size_of::<FrameUniform>(), 64 + 16 * 6 + 32 * 3);
         assert_eq!(size_of::<FrameUniform>() % 16, 0);
-        // `Draw`: a mat4, eight float vec4s and one uint vec4.
-        assert_eq!(size_of::<DrawUniform>(), 64 + 16 * 9);
+        // `Draw`: a mat4, nine float vec4s and one uint vec4.
+        assert_eq!(size_of::<DrawUniform>(), 64 + 16 * 10);
         assert_eq!(std::mem::offset_of!(DrawUniform, scalar), 112);
         assert_eq!(std::mem::offset_of!(DrawUniform, none), 160);
         assert_eq!(std::mem::offset_of!(DrawUniform, paint), 192);
+        assert_eq!(std::mem::offset_of!(DrawUniform, styles), 208);
         assert_eq!(size_of::<MeshVertex>(), 36);
         assert_eq!(size_of::<EdgeSegment>(), 24);
     }
