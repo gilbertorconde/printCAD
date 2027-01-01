@@ -202,6 +202,12 @@ impl PrintCadApp {
             || self.any_tab_busy()
             || self.files.dialog_rx.is_some()
             || self.files.export_rx.is_some()
+            || self
+                .session
+                .file
+                .export_review
+                .as_ref()
+                .is_some_and(|r| r.pending())
             || !self.files.animations.is_empty()
             || !self.nav_device.motion().is_idle()
             || self.scripting.thread.busy()
@@ -688,6 +694,7 @@ impl PrintCadApp {
                         nav_buttons: self.nav_device.button_count(),
                         step_import_pending: self.session.file.step_import_pending.as_mut(),
                         export_pending: self.session.file.export_pending.as_mut(),
+                        export_review: self.session.file.export_review.as_ref().map(|r| &r.view),
                         scripts: &self.scripting.library,
                         packages: &self.packages.installed,
                         release: &self.packages.release_check,

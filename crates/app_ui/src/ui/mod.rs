@@ -13,6 +13,7 @@ mod context_menu;
 mod details_modal;
 mod edge_limits;
 mod export_modal;
+mod export_review;
 mod feature_tree;
 mod floating_card;
 mod frame;
@@ -104,6 +105,7 @@ pub struct UiLayer {
     start_view: start_page::StartView,
     /// A message opened from a tree row's "!": the row and the text.
     details: Option<(String, String)>,
+    export_review: export_review::State,
     /// The workbench keys last sent to the workbenches.
     workbench_keys: Option<std::collections::HashMap<String, Vec<core_document::Chord>>>,
     /// The keys in effect as of the last frame.
@@ -257,6 +259,7 @@ impl UiLayer {
             recent_search: String::new(),
             start_view: Default::default(),
             details: None,
+            export_review: Default::default(),
             workbench_keys: None,
             keymap: keymap::Keymap::default(),
             recent_thumbnails: Default::default(),

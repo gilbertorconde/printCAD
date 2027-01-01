@@ -171,8 +171,9 @@ pub(crate) struct FileState {
     /// import dialog or the units question is open for the one before.
     pub imports_waiting: std::collections::VecDeque<PathBuf>,
     /// An export or a send to the slicer asked for while the tab's solids
-    /// were rebuilding, written once they settle.
+    /// were rebuilding, prepared for review once they settle.
     pub export_waiting: Option<crate::app::export::WaitingExport>,
+    pub export_review: Option<Box<crate::app::export::review::Review>>,
     /// Batches of unsaved edits the document's log holds from a session
     /// that ended without saving them, offered back in a card until the
     /// user answers.
@@ -754,6 +755,7 @@ impl FileState {
             && !self.asking()
             && self.imports_waiting.is_empty()
             && self.export_waiting.is_none()
+            && self.export_review.is_none()
     }
 
     /// The import dialog or the units question is open.

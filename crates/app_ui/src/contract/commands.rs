@@ -350,6 +350,7 @@ pub enum UiCommand {
     ConfirmStepImport,
     CancelStepImport,
     ConfirmExport,
+    AcceptExport,
     CancelExport,
     SwitchWorkbench {
         from: ActiveWorkbench,

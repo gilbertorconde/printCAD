@@ -9,6 +9,8 @@
 
 mod actions;
 mod commands;
+mod export_review;
+pub use export_review::{ExportReview, OutputFile};
 mod inputs;
 mod measure;
 mod similar;
