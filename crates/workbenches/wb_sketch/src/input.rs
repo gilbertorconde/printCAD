@@ -1463,6 +1463,12 @@ impl SketchWorkbench {
         ctx: &mut WorkbenchRuntimeContext,
         tool: Option<&str>,
     ) -> InputResult {
+        if self.tab.suggestion.take().is_some() {
+            return InputResult::consumed();
+        }
+        if self.tab.health.take().is_some() {
+            return InputResult::consumed();
+        }
         // Escape is an open dimension card's Cancel.
         if self.tab.dim_edit.is_some() {
             self.cancel_dim_edit(ctx);
@@ -1835,7 +1841,7 @@ impl SketchWorkbench {
                     return InputResult::consumed();
                 }
                 "sketch.validate" => return self.validate(ctx),
-                "sketch.repair" => return self.repair(ctx),
+                "sketch.repair" => return self.inspect_health(ctx),
                 "sketch.fit_scan" => return self.fit_scan(ctx),
                 "sketch.design_values" => return self.design_values(ctx),
                 "sketch.save_dxf" | "sketch.save_svg" | "sketch.save_csv" => {
@@ -2006,6 +2012,7 @@ impl SketchWorkbench {
         }
         if active_tool.map(str::to_string) != self.tab.activated_tool {
             self.tab.activated_tool = active_tool.map(str::to_string);
+            self.tab.suggestion = None;
             self.tab.wall_check = None;
             if !self.tab.tool_state.is_idle() {
                 self.tab.tool_state = ToolState::Idle;

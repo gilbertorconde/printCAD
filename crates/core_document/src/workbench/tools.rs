@@ -112,6 +112,24 @@ pub trait BenchTools {
         false
     }
 
+    /// Whether the task owns a selection whose actions need a preview.
+    fn offers_task_suggestions(&self) -> bool {
+        false
+    }
+
+    /// A task can rank suggestions separately from ordinary tool activation.
+    fn task_suggestion(&self, _tool: &str, _ctx: &WorkbenchRuntimeContext) -> u8 {
+        0
+    }
+
+    /// A suggestion is a request for a trial, not activation of the tool.
+    fn preview_suggestion(
+        &mut self,
+        _tool: &super::ToolDescriptor,
+        _ctx: &WorkbenchRuntimeContext,
+    ) {
+    }
+
     /// Shared by toolbars, menus, shortcuts and search, including when
     /// this workbench is not the one on screen.
     fn tool_state(&self, _tool_id: &str, _ctx: &WorkbenchRuntimeContext) -> ToolState<'_> {

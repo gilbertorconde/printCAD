@@ -20,7 +20,8 @@ pub fn draw_tab_bar(
     actions: Option<&super::actions::Actions<'_>>,
     active: &mut super::ActiveTool,
     trail: &mut super::breadcrumb::Trail<'_>,
-) {
+) -> Option<usize> {
+    let mut requested = None;
     egui::Panel::top("tab_bar")
         .exact_size(TAB_BAR)
         .frame(
@@ -94,10 +95,11 @@ pub fn draw_tab_bar(
                 }
                 if let Some(actions) = actions {
                     ui.add_space((ui.available_width() - reserved).max(0.0));
-                    actions.show(ui, active, reserved);
+                    requested = actions.show(ui, active, reserved);
                 }
             });
         });
+    requested
 }
 
 /// A tab's right-click menu.
