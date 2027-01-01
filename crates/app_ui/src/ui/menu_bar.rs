@@ -17,6 +17,7 @@ pub struct MenuBarInputs<'a> {
     pub journal: &'a core_document::history::OpJournal,
     /// The keys each command answers to, shown beside its row.
     pub keymap: &'a super::keymap::Keymap,
+    pub workspace_settings: &'a settings::UserSettings,
     pub registry: &'a DocumentService,
     pub ctx: &'a core_document::WorkbenchRuntimeContext<'a>,
     pub document_name: &'a str,
@@ -72,6 +73,7 @@ pub(super) const GUIDES: &str = "https://gilbertorconde.github.io/printCAD/docs/
 /// Menu-driven requests that are UI-local state rather than app commands.
 #[derive(Default)]
 pub struct MenuBarResult {
+    pub workspace: Option<super::workspaces::Request>,
     pub show_preferences: bool,
     pub show_about: bool,
     pub show_library: bool,
@@ -393,22 +395,24 @@ pub fn draw_menu_bar(
             );
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 7.0;
-                    ui_kit::icon::draw(ui, "workbench-print", 16.0, ACCENT);
-                    ui.label(
-                        RichText::new("printCAD")
-                            .font(sans_semibold(FONT_SM))
-                            .color(TEXT1),
-                    );
-                });
-                ui.add_space(6.0);
-                ui_kit::widgets::vseparator(ui, MENU_BAR);
-                ui.add_space(4.0);
-                quick_buttons(ui, &inputs, have_document, commands);
-                ui.add_space(4.0);
-                ui_kit::widgets::vseparator(ui, MENU_BAR);
-                ui.add_space(4.0);
+                if ui.available_width() >= 740. {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 7.0;
+                        ui_kit::icon::draw(ui, "workbench-print", 16.0, ACCENT);
+                        ui.label(
+                            RichText::new("printCAD")
+                                .font(sans_semibold(FONT_SM))
+                                .color(TEXT1),
+                        );
+                    });
+                    ui.add_space(6.0);
+                    ui_kit::widgets::vseparator(ui, MENU_BAR);
+                    ui.add_space(4.0);
+                    quick_buttons(ui, &inputs, have_document, commands);
+                    ui.add_space(4.0);
+                    ui_kit::widgets::vseparator(ui, MENU_BAR);
+                    ui.add_space(4.0);
+                }
 
                 // The menu bar stretches to the row's end, so the room left
                 // for the right side is measured from its last menu.
@@ -417,6 +421,10 @@ pub fn draw_menu_bar(
                 egui::MenuBar::new().ui(ui, |ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_2;
                     ui.spacing_mut().button_padding = egui::vec2(SPACE_2, 4.0);
+                    if row.width() < 600. {
+                        ui.spacing_mut().item_spacing.x = 3.;
+                        ui.spacing_mut().button_padding.x = 4.;
+                    }
                     ui.menu_button(menu_title("File"), |ui| {
                         fitted_menu(ui, |ui| {
                             if item(ui, "New", key("file.new")) {
@@ -951,6 +959,66 @@ pub fn draw_menu_bar(
 
                     ui.menu_button(menu_title("Windows"), |ui| {
                         fitted_menu(ui, |ui| {
+                            ui.menu_button(RichText::new("Workspaces").font(sans(FONT_SM)), |ui| {
+                                fitted_menu(ui, |ui| {
+                                    let s = inputs.workspace_settings;
+                                    use super::workspaces::{PRESETS, Request};
+                                    if s.previous_workspace.is_some()
+                                        && item(ui, "Previous layout", None)
+                                    {
+                                        result.workspace = Some(Request::Previous);
+                                    }
+                                    for preset in PRESETS {
+                                        if item(ui, preset.name, None) {
+                                            result.workspace =
+                                                Some(Request::Load(preset.name.into()));
+                                        }
+                                    }
+                                    let mut custom = s
+                                        .workspaces
+                                        .keys()
+                                        .filter(|name| !PRESETS.iter().any(|p| p.name == *name))
+                                        .peekable();
+                                    if custom.peek().is_some() {
+                                        ui.separator();
+                                    }
+                                    for name in custom {
+                                        if item(ui, name, None) {
+                                            result.workspace = Some(Request::Load(name.clone()));
+                                        }
+                                    }
+                                    ui.separator();
+                                    if item(ui, "Save layout as…", None) {
+                                        result.workspace = Some(Request::Save);
+                                    }
+                                    if !s.workspaces.is_empty() {
+                                        ui.menu_button(
+                                            RichText::new("Reset or delete").font(sans(FONT_SM)),
+                                            |ui| {
+                                                fitted_menu(ui, |ui| {
+                                                    for name in s.workspaces.keys() {
+                                                        if item(ui, name, None) {
+                                                            result.workspace =
+                                                                Some(Request::Forget(name.clone()));
+                                                        }
+                                                    }
+                                                });
+                                            },
+                                        );
+                                    }
+                                });
+                            });
+                            if choice(
+                                ui,
+                                !inputs.workspace_settings.hide_toolbars,
+                                "Toolbars",
+                                None,
+                            ) {
+                                commands.push(UiCommand::EditSettings(super::SettingsEdit::set(
+                                    |s| &mut s.hide_toolbars,
+                                    !inputs.workspace_settings.hide_toolbars,
+                                )));
+                            }
                             if choice(ui, inputs.show_log_panel, "Log panel", key("app.log")) {
                                 commands.push(UiCommand::ToggleLogPanel);
                             }
@@ -988,6 +1056,9 @@ pub fn draw_menu_bar(
                     super::widget_map::note(ui.ctx(), || "help-menu".into(), help.response.rect);
                     menus_end = help.response.rect.right();
                 });
+                if menus_end + SPACE_3 >= row.right() {
+                    return;
+                }
 
                 let right = egui::Rect::from_min_max(
                     egui::pos2(menus_end + SPACE_3, row.top()),

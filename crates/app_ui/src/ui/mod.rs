@@ -10,6 +10,7 @@ mod combo_view;
 mod command_palette;
 mod console_view;
 mod context_menu;
+mod density;
 mod details_modal;
 mod edge_limits;
 mod export_modal;
@@ -19,6 +20,7 @@ mod frame;
 mod host_ctx;
 mod hud;
 mod variables_view;
+mod workspaces;
 pub(crate) use hud::VIEW_LAYER;
 mod checkpoints;
 mod legend;
@@ -75,6 +77,8 @@ const RESIZABLE_PANELS: [(&str, bool); 5] = [
 pub struct UiLayer {
     ctx: Context,
     state: State,
+    display: density::Display,
+    narrow_tree_open: bool,
     preferences: preferences::PreferencesState,
     library: reference_library::Library,
     /// `PRINTCAD_BENCH_PREFS=<page>` (or `<page>/<tab>`) opened Preferences
@@ -95,6 +99,7 @@ pub struct UiLayer {
     /// Substring filter over the model tree; UI-local.
     tree_filter: String,
     property_tab: PropertyTab,
+    workspace_save: Option<workspaces::Save>,
     rename_buffer: Option<(TreeItemId, String)>,
     /// What the Physical group takes the inertia about, by name; the
     /// centre of mass when unset or no longer offered.
@@ -245,6 +250,8 @@ impl UiLayer {
         Self {
             ctx,
             state,
+            display: density::Display::default(),
+            narrow_tree_open: false,
             preferences: preferences::PreferencesState::default(),
             library: Default::default(),
             bench_prefs_opened: false,
@@ -258,6 +265,7 @@ impl UiLayer {
             orientation_cube_config: OrientationCubeConfig::default(),
             tree_filter: String::new(),
             property_tab: PropertyTab::default(),
+            workspace_save: None,
             rename_buffer: None,
             inertia_about: None,
             recent_search: String::new(),
