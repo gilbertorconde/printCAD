@@ -8,6 +8,7 @@
 //! here names the UI (`scripts/check-ui-boundary.mjs`).
 
 mod actions;
+mod checkpoints;
 mod commands;
 mod inputs;
 mod measure;
@@ -16,6 +17,7 @@ mod similar;
 mod view;
 
 pub use actions::context_tools;
+pub use checkpoints::{CheckpointAction, Checkpoints};
 pub use commands::{
     BodyEdit, ConfigEdit, EditCommand, FileCommand, PrintOn, SavedSectionAction, SettingsEdit,
     StartKind, UiCommand,
@@ -29,7 +31,8 @@ pub use similar::{SimilarAction, SimilarKind, SimilarRow, SimilarSeed, SimilarVi
 pub use view::{
     BenchMenu, Example, HostCtxParams, InertiaReference, MarkArm, MarkEdit, MarkTool, MenuLocal,
     NoteCardView, OpenTask, PickFilter, PropertyTab, RadialView, SelectionLevel, ServerBadge,
-    TabInfo, TreeFeatureCommand, TreeItemId, UiHooks, ViewportMenu,
+    TabInfo, TreeFeatureCommand, TreeItemId, UiHooks, ViewportFaceAction, ViewportFaceTarget,
+    ViewportMenu,
 };
 
 use core_document::{ToolBehavior, ToolDescriptor, WorkbenchId};
