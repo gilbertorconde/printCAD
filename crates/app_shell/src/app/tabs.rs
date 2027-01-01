@@ -90,6 +90,7 @@ impl PrintCadApp {
 
     /// Put `session` on screen as a new tab after the active one.
     pub(crate) fn open_tab(&mut self, session: DocumentSession) {
+        self.end_peek(None);
         self.end_gestures(GestureEnd::Lost);
         self.session.bench_states = self.registry.suspend_sessions();
         let outgoing = std::mem::replace(&mut self.session, session);
@@ -117,6 +118,7 @@ impl PrintCadApp {
         let Some(incoming) = self.tabs[index].parked.take() else {
             return;
         };
+        self.end_peek(None);
         self.end_gestures(GestureEnd::Lost);
         self.session.bench_states = self.registry.suspend_sessions();
         let outgoing = std::mem::replace(&mut self.session, incoming);
@@ -191,6 +193,7 @@ impl PrintCadApp {
     /// Drop the tab on screen and bring a neighbour on, or a blank tab
     /// when it was the last.
     fn close_active_tab(&mut self) {
+        self.end_peek(None);
         self.end_gestures(GestureEnd::Lost);
         self.settle_waiting_export("its tab closed");
         let index = self.active_tab;

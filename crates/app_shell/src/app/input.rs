@@ -1,5 +1,6 @@
 //! Window-event handling and workbench input dispatch.
 
+mod peek;
 mod through;
 pub(crate) use through::PickStack;
 
@@ -130,6 +131,7 @@ impl PrintCadApp {
             // A release outside the window never arrives.
             WindowEvent::Focused(false) => {
                 self.input.window_focused = false;
+                self.redraw_needed |= self.end_peek(None);
                 if let Some(compare) = &mut self.session.tools.comparison {
                     compare.release();
                 }
@@ -139,6 +141,16 @@ impl PrintCadApp {
                 self.end_gestures(crate::app::gesture::GestureEnd::Lost);
             }
             _ => {}
+        }
+        // A captured physical key keeps its repeats and release, even when
+        // modifiers, widget focus or the pointer have changed.
+        if let WindowEvent::KeyboardInput { event: key, .. } = &event
+            && self.peek_key() == Some(key.physical_key)
+        {
+            if !key.state.is_pressed() {
+                self.redraw_needed |= self.end_peek(Some(key.physical_key));
+            }
+            return;
         }
         if self.input.cursor_in_viewport.is_some()
             && matches!(
@@ -279,10 +291,13 @@ impl PrintCadApp {
         let radial_target = self
             .radial_key_focus(&event)
             .map(|numeric| (&self.session.active_workbench.0, numeric));
+        let peek_target = self
+            .peek_key_focus(&event)
+            .map(|numeric| (&self.session.active_workbench.0, numeric));
         if let Some(gfx) = self.gfx.as_mut() {
-            let (response, radial_press) =
+            let (response, hold_press) =
                 gfx.ui_layer
-                    .on_window_event(&gfx.window, &event, radial_target);
+                    .on_window_event(&gfx.window, &event, radial_target, peek_target);
             // egui answers `repaint: true` to RedrawRequested itself;
             // re-requesting there would chain compositor frame callbacks into
             // a display-rate loop that never idles. That event is satisfied
@@ -294,11 +309,20 @@ impl PrintCadApp {
             if radial_took {
                 return;
             }
-            if radial_press
+            if let Some(hold) = hold_press
                 && let WindowEvent::KeyboardInput { event: key, .. } = &event
-                && let Some(centre) = vp_cursor
             {
-                self.radial_key_pressed(key.physical_key, centre);
+                match hold {
+                    crate::keymap::HostAction::Peek if !key.repeat => {
+                        self.redraw_needed |= self.begin_peek(key.physical_key);
+                    }
+                    crate::keymap::HostAction::Radial => {
+                        if let Some(centre) = vp_cursor {
+                            self.radial_key_pressed(key.physical_key, centre);
+                        }
+                    }
+                    _ => {}
+                }
                 return;
             }
             // Escape belongs to the fixed More popup too.
@@ -469,15 +493,21 @@ impl PrintCadApp {
             wb.redraw |= typed.redraw;
         }
         let mut redraw = wb.redraw;
-        // Escape the bench left alone leaves the isolated view.
+        // Escape the bench left alone restores the temporary view first.
         if !wb.consumed
             && let WindowEvent::KeyboardInput { event: ke, .. } = &event
             && matches!(ke.state, ElementState::Pressed)
             && ke.logical_key == Key::Named(winit::keyboard::NamedKey::Escape)
-            && self.session.document.isolation().is_some()
         {
-            self.session.document.set_isolation(None);
-            redraw = true;
+            let restored = self.leave_temporary_view();
+            let isolated = !restored && self.session.document.isolation().is_some();
+            if isolated {
+                self.session.document.set_isolation(None);
+            }
+            if restored || isolated {
+                redraw = true;
+                wb.consumed = true;
+            }
         }
         // A key the workbench consumed must not also reach egui's widgets
         // (Tab would move focus, Enter would accept the open task).

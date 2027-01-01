@@ -413,7 +413,13 @@ impl PrintCadApp {
             clip: self.scene_clip(),
         };
         let whole = |body: Uuid| self.clip_of(core_document::BodyId(body)).is_none();
-        let caught = caught_in(&self.session.document, &probe, target, &whole);
+        let mut caught = caught_in(&self.session.document, &probe, target, &whole);
+        caught.retain(|(id, _)| {
+            self.session
+                .tools
+                .temporary
+                .shows(core_document::BodyId(*id))
+        });
         let ctrl = self.input.modifiers.control_key();
         if caught.is_empty() {
             if !ctrl {

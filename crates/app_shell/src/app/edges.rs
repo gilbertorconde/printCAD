@@ -126,6 +126,7 @@ impl PrintCadApp {
         let mut best: Option<(SegmentHit, Uuid, &TriMesh)> = None;
         for (body_id, geometry) in document.derived().imported_geometries() {
             if !document.imported_body_effective_visible(*body_id)
+                || !self.session.tools.temporary.shows(*body_id)
                 || !document.body_selectable(*body_id)
             {
                 continue;

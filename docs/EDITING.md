@@ -879,6 +879,15 @@ pipe's path.
   back what was shown. Export and the slicer take what the view shows
   while it lasts. **Hide the others** (a body's tree menu) hides every
   other body for good, as one undo step.
+- **View › Isolate connected parts** follows active joints, rigid groups and
+  rigid components from the selection. **Isolate touching parts** keeps the
+  selection and visible bodies in direct contact or overlap. The check runs
+  in the background. **Restore** or Escape returns to the previous view,
+  including an existing isolation. Neither changes the export scope.
+- Hold **Alt+H** over a body to peek behind it. The body stays hidden while
+  the pointer moves. Release the key to restore it. Change the binding in
+  Preferences › Keyboard under View. Peeking does not change saved eyes,
+  selection, exports or slicer output.
 - In **Model**, choose a scope beside **Organize** to show favorites,
   failed, hidden, suppressed, frozen or externally referenced objects.
   Type in **Filter** to search all assembly branches, including collapsed
