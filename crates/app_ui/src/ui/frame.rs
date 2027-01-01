@@ -220,9 +220,9 @@ impl UiLayer {
             mesh_units_modal::draw(ui.ctx(), name, *offered, &mut out.commands);
         }
         if f.inputs.unsaved_question.is_some()
+            || naming
             || file.save_over.is_some()
             || file.mesh_units.is_some()
-            || naming
         {
             ui.input_mut(|i| {
                 i.events.retain(|event| {
