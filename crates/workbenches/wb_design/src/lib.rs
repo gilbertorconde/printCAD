@@ -40,6 +40,7 @@ mod recognize;
 mod references;
 mod region_pick;
 mod registration;
+mod repair;
 pub mod scan_deviation;
 mod section;
 mod separate;
@@ -649,6 +650,24 @@ impl BenchBuild for DesignWorkbench {
 }
 
 impl BenchParameters for DesignWorkbench {
+    fn repair_targets(
+        &self,
+        doc: &core_document::Document,
+        id: core_document::FeatureId,
+    ) -> Vec<core_document::repair::Target> {
+        crate::repair::targets(doc, id)
+    }
+
+    fn reconnect(
+        &self,
+        ctx: &mut core_document::WorkbenchRuntimeContext,
+        id: core_document::FeatureId,
+        key: &str,
+        pick: core_document::repair::Pick,
+    ) -> Result<core_document::repair::Candidate, String> {
+        crate::repair::reconnect(ctx, id, key, pick)
+    }
+
     fn references(
         &self,
         document: &Document,
