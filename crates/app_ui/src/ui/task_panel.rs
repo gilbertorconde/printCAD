@@ -217,6 +217,7 @@ pub(super) fn draw_repair(
         title: "Repair reference".into(),
         subtitle: view.name.clone(),
         status: None,
+        action: None,
         confirmable: true,
     };
     panel(ui, &header, keyboard_request(ui), |ui, request| {
