@@ -340,6 +340,7 @@ pub(crate) struct HostTools {
     /// The note tool is armed: a click on a part puts a note there.
     pub note_tool: bool,
     pub(super) comparison: Option<Box<super::comparison::Comparison>>,
+    pub(super) agent_points: super::agent_checkpoint::Points,
     /// The note card, open on a new note or one in the document.
     pub note_card: Option<crate::app::note_tool::NoteCard>,
     /// The marked surface of a scan, and the marking tool in hand.
