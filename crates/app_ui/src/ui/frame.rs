@@ -892,6 +892,7 @@ impl UiLayer {
                 task_open: task,
                 chats: inputs.chats,
                 approvals: inputs.approvals,
+                agent_checkpoints: &inputs.agent_checkpoints,
                 agents: inputs
                     .settings
                     .ai

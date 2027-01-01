@@ -585,6 +585,10 @@ pub enum UiCommand {
         id: uuid::Uuid,
         allow: bool,
     },
+    AgentCheckpoint {
+        id: uuid::Uuid,
+        compare: bool,
+    },
     /// Make a new script in the scripts folder and open it for editing.
     NewScript,
     /// Write what the console ran as a new script in the scripts folder.

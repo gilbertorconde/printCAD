@@ -343,6 +343,7 @@ pub(crate) struct HostTools {
     pub note_tool: bool,
     pub(super) fit: Option<Box<super::fit::Assistant>>,
     pub(super) comparison: Option<Box<super::comparison::Comparison>>,
+    pub(super) agent_points: super::agent_checkpoint::Points,
     pub(super) print_report: Option<Box<super::print_check::Report>>,
     /// The note card, open on a new note or one in the document.
     pub note_card: Option<crate::app::note_tool::NoteCard>,

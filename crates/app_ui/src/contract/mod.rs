@@ -7,6 +7,12 @@
 //! applies the commands, seeing nothing of the UI but `UiLayer`. Nothing
 //! here names the UI (`scripts/check-ui-boundary.mjs`).
 
+pub struct AssistantCheckpoint {
+    pub id: uuid::Uuid,
+    pub summary: Vec<String>,
+    pub conflict: Option<String>,
+}
+
 pub struct ReferenceView {
     pub chat: String,
     pub mentions: Vec<assistant::mentions::Mention>,

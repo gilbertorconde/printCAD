@@ -271,6 +271,15 @@ Each call an agent makes is one undo step, labelled with the agent. A
 call or script that fails takes back what it changed and leaves no step,
 and its error says so.
 
+**Assistant checkpoints** keeps the five most recent changes in this tab,
+newest first. Expand it to see the affected features and bodies.
+**Revert changes** takes just that change back as another undoable edit,
+keeping later independent work. If history is unavailable, another client
+edited the model, or later work depends on the change, use **Compare previous**.
+It compares the current model to a separate copy from before the change.
+Hold **Original** to see that copy alone. The live document stays unchanged.
+Checkpoints last only while the tab stays open.
+
 ## The MCP server
 
 While the application runs it listens on a local socket,
