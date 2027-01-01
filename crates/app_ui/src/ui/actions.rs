@@ -14,6 +14,7 @@ pub(super) struct Actions<'a> {
     tools: &'a [ToolDescriptor],
     ranked: Vec<usize>,
     full_menu: Option<egui::Id>,
+    trial: bool,
 }
 
 impl<'a> Actions<'a> {
@@ -23,10 +24,24 @@ impl<'a> Actions<'a> {
         settings: &settings::UserSettings,
         ctx: &WorkbenchRuntimeContext,
         selected: bool,
+        trial: bool,
     ) -> Self {
         let tools = registry.tools_for(bench).unwrap_or_default();
-        let ranked = if selected && let Ok(owner) = registry.workbench(bench) {
-            let states: Vec<_> = tools.iter().map(|t| owner.tool_state(&t.id, ctx)).collect();
+        let ranked = if (selected || trial)
+            && let Ok(owner) = registry.workbench(bench)
+        {
+            let states: Vec<_> = tools
+                .iter()
+                .map(|t| {
+                    if trial {
+                        core_document::workbench::ToolState::ready(
+                            owner.task_suggestion(&t.id, ctx),
+                        )
+                    } else {
+                        owner.tool_state(&t.id, ctx)
+                    }
+                })
+                .collect();
             context_tools(tools, &states, settings)
         } else {
             Vec::new()
@@ -35,6 +50,7 @@ impl<'a> Actions<'a> {
             tools,
             ranked,
             full_menu: None,
+            trial,
         }
     }
 
@@ -47,7 +63,8 @@ impl<'a> Actions<'a> {
         ctx: &WorkbenchRuntimeContext,
     ) {
         self.full_menu = Some(popup);
-        if self.ranked.is_empty()
+        if !self.trial
+            && self.ranked.is_empty()
             && let Ok(owner) = registry.workbench(bench)
         {
             let declared = registry
@@ -75,9 +92,18 @@ impl<'a> Actions<'a> {
         }
     }
 
-    pub fn show(&self, ui: &mut Ui, active: &mut ActiveTool, width: f32) {
+    pub fn show(&self, ui: &mut Ui, active: &mut ActiveTool, width: f32) -> Option<usize> {
+        let mut requested = None;
+        let mut choose = |i: usize| {
+            if self.trial {
+                requested = Some(i);
+            } else {
+                let tool = &self.tools[i];
+                active.activate(self.tools, tool, &tool.id);
+            }
+        };
         if self.ranked.is_empty() {
-            return;
+            return None;
         }
         let direct = if width >= FULL && self.full_menu.is_none() {
             self.ranked.len().min(4)
@@ -92,10 +118,15 @@ impl<'a> Actions<'a> {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 for &i in icons {
                     let tool = &self.tools[i];
+                    let label = if self.trial {
+                        std::borrow::Cow::Owned(format!("Preview {}", tool.label))
+                    } else {
+                        std::borrow::Cow::Borrowed(tool.label.as_str())
+                    };
                     let button = tool_button(
                         ui,
                         tool.icon.unwrap_or("more"),
-                        &tool.label,
+                        &label,
                         TAB_BAR - 6.0,
                         ToolButtonState {
                             enabled: true,
@@ -110,7 +141,7 @@ impl<'a> Actions<'a> {
                         button.rect,
                     );
                     if button.clicked() {
-                        active.activate(self.tools, tool, &tool.id);
+                        choose(i);
                     }
                 }
                 if !rest.is_empty() {
@@ -124,8 +155,18 @@ impl<'a> Actions<'a> {
                         fitted_menu(ui, |ui| {
                             for &i in rest {
                                 let tool = &self.tools[i];
-                                if ui.button(&tool.label).clicked() {
-                                    active.activate(self.tools, tool, &tool.id);
+                                let button = if self.trial {
+                                    ui.button(format!("Preview {}", tool.label))
+                                } else {
+                                    ui.button(&tool.label)
+                                };
+                                super::widget_map::note(
+                                    ui.ctx(),
+                                    || format!("action:{}", tool.id),
+                                    button.rect,
+                                );
+                                if button.clicked() {
+                                    choose(i);
                                     ui.close();
                                 }
                             }
@@ -134,6 +175,7 @@ impl<'a> Actions<'a> {
                 }
             },
         );
+        requested
     }
 }
 
@@ -186,6 +228,7 @@ mod tests {
                                 tools: &tools,
                                 ranked: ranked.clone(),
                                 full_menu: None,
+                                trial: false,
                             }),
                             &mut ActiveTool::default(),
                             &mut crate::ui::breadcrumb::Trail {
