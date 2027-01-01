@@ -224,6 +224,21 @@ pub(super) fn display_page(
             );
             gpu_rows.push(
                 PrefRow::qty(
+                    "Silhouette width",
+                    QtyField::new(&mut draft.rendering.silhouette_px)
+                        .unit("px")
+                        .range(0.0..=4.0)
+                        .speed(0.1)
+                        .decimals(1),
+                )
+                .hint("Emphasize visible contours. Zero turns this off."),
+            );
+            gpu_rows.push(
+                PrefRow::toggle("Ambient occlusion", &mut draft.rendering.ambient_occlusion)
+                    .hint("Subtle contact shading. Turn off for large scenes."),
+            );
+            gpu_rows.push(
+                PrefRow::qty(
                     "Curve smoothness",
                     QtyField::new(&mut draft.rendering.curve_step_deg)
                         .unit("°")
