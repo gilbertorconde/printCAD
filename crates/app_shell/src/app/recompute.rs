@@ -174,6 +174,17 @@ impl<B> BuildsOut<B> {
         self.out.contains_key(&body)
     }
 
+    pub(super) fn waiting_count(&self) -> usize {
+        self.out
+            .values()
+            .filter(|slot| slot.waiting.is_some())
+            .count()
+    }
+
+    pub(super) fn preview(&self, body: uuid::Uuid) -> Option<uuid::Uuid> {
+        self.out.get(&body)?.preview
+    }
+
     /// A build of `body` went out, previewing `preview`.
     pub fn sent(&mut self, body: uuid::Uuid, preview: Option<uuid::Uuid>) {
         self.out.insert(
@@ -1177,6 +1188,22 @@ fn with_whole_solids<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn queued_edits_count_only_the_latest_waiting_plan_per_body() {
+        let mut builds = BuildsOut::default();
+        let [a, b] = [1, 2].map(uuid::Uuid::from_u128);
+        builds.sent(a, None);
+        builds.sent(b, None);
+        for (body, plan) in [(a, 10), (a, 11), (b, 20)] {
+            assert!(builds.plan(body, plan).is_none());
+        }
+        assert_eq!(builds.waiting_count(), 2);
+        assert_eq!(builds.landed(a).1, Some(11));
+        assert_eq!(builds.waiting_count(), 1);
+        builds.forget_waiting(b);
+        assert_eq!(builds.waiting_count(), 0);
+    }
 
     /// While a task previews a feature, the body without it stands in the
     /// document; what is saved or exported is the whole solid.

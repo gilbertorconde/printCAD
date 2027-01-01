@@ -10,6 +10,18 @@ use settings::recent::RecentEntry;
 use super::{ActiveTool, ActiveWorkbench, HostCtxParams, Screen, TreeItemId};
 use orientation_cube::OrientationCubeInput;
 
+/// One coherent worker reading, including the identity of its Cancel action.
+#[derive(Debug, Clone)]
+pub struct OperationStatus {
+    pub token: Option<u64>,
+    pub title: String,
+    pub stage: Option<String>,
+    pub progress: Option<(u64, u64)>,
+    pub elapsed: std::time::Duration,
+    pub queued_edits: usize,
+    pub geometry: Option<&'static str>,
+}
+
 /// The body under the cursor and the point hit on it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HoverCard {
@@ -120,12 +132,7 @@ pub struct UiFrameInputs<'a> {
     pub screen_space_labels: &'a [core_document::ScreenSpaceLabel],
     pub pending_imports: u32,
     pub pending_document_open: u32,
-    /// What the kernel worker is doing right now, for the status bar.
-    pub kernel_status: Option<String>,
-    /// Whether the running kernel job can be stopped.
-    pub kernel_cancellable: bool,
-    /// `(done, total)` of the current kernel stage, when counts are known.
-    pub kernel_progress: Option<(u64, u64)>,
+    pub operation: Option<OperationStatus>,
     /// A document write is in flight.
     pub document_saving: bool,
     /// An export waits for the tab's solids to rebuild.

@@ -279,8 +279,8 @@ pub enum UiCommand {
     /// A left drag on the orientation cube, orbiting the view.
     CubeDrag(CubeDrag),
     CameraRotate(RotateDelta),
-    /// Stop the kernel job that is running now.
-    CancelKernelJob,
+    /// Stop only the operation whose Cancel button was pressed.
+    CancelKernelJob(u64),
     /// The Preferences dialog applied its draft.
     CommitSettings {
         settings: Box<settings::UserSettings>,

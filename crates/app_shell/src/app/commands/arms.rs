@@ -30,9 +30,10 @@ impl PrintCadApp {
         }
     }
 
-    pub(super) fn cancel_kernel_job(&mut self) {
-        self.kernel_worker.cancel_current();
-        app_log::info("Cancelling the running kernel job…");
+    pub(super) fn cancel_kernel_job(&mut self, token: u64) {
+        if self.kernel_worker.cancel_operation(token) {
+            app_log::info("Cancelling the displayed operation…");
+        }
     }
 
     pub(super) fn toggle_note_tool(&mut self) {
