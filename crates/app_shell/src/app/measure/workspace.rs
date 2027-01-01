@@ -252,8 +252,12 @@ impl PrintCadApp {
         } else {
             book.notice =
                 "Matching geometry and snap. Check the result before reconnecting.".into();
-            r.trial
-                .request(book.mode, &mut self.kernel_worker, &mut tools.gap_token);
+            r.trial.request(
+                book.mode,
+                &mut self.kernel_worker,
+                &mut tools.gap_token,
+                self.session.tab,
+            );
             book.hover.chain = Some(std::mem::take(&mut r.trial));
         }
         self.redraw_needed = true;
@@ -262,7 +266,7 @@ impl PrintCadApp {
 }
 
 impl MeasureChain {
-    fn request(&mut self, mode: Mode, worker: &mut KernelWorker, token: &mut u64) {
+    fn request(&mut self, mode: Mode, worker: &mut KernelWorker, token: &mut u64, tab: uuid::Uuid) {
         self.gap = None;
         self.report = None;
         if !matches!(mode, Mode::Auto | Mode::Distance) {
@@ -271,7 +275,9 @@ impl MeasureChain {
         let Some([a, b]) = self.pair else { return };
         let (first, second) = (&self.picks[a], &self.picks[b]);
         if let (Some(body), Some(left), Some(right)) = (first.body(), &first.part, &second.part) {
-            self.gap = Some(PrintCadApp::submit_gap(worker, token, body, left, right));
+            self.gap = Some(PrintCadApp::submit_gap(
+                worker, token, tab, body, left, right,
+            ));
         }
     }
 
@@ -417,7 +423,12 @@ impl PrintCadApp {
         book.reset_active();
         book.hover.cursor = cursor;
         if let Some(chain) = &mut tools.measure {
-            chain.request(book.mode, &mut self.kernel_worker, &mut tools.gap_token);
+            chain.request(
+                book.mode,
+                &mut self.kernel_worker,
+                &mut tools.gap_token,
+                self.session.tab,
+            );
             book.remember(chain);
         }
     }
@@ -460,7 +471,12 @@ impl PrintCadApp {
                         i + 1
                     );
                 } else {
-                    trial.request(mode, &mut self.kernel_worker, &mut tools.gap_token);
+                    trial.request(
+                        mode,
+                        &mut self.kernel_worker,
+                        &mut tools.gap_token,
+                        self.session.tab,
+                    );
                     book.hover.chain = Some(std::mem::take(&mut trial));
                 }
                 book.repair = Some(PinRepair { id, trial, missing });
@@ -630,9 +646,12 @@ impl PrintCadApp {
                 .collect::<Option<Vec<_>>>()
             {
                 saved.chain.picks = picks;
-                saved
-                    .chain
-                    .request(saved.mode, &mut self.kernel_worker, &mut tools.gap_token);
+                saved.chain.request(
+                    saved.mode,
+                    &mut self.kernel_worker,
+                    &mut tools.gap_token,
+                    self.session.tab,
+                );
             } else {
                 saved.stale = true;
             }
@@ -793,6 +812,7 @@ impl PrintCadApp {
                     book.mode,
                     &mut self.kernel_worker,
                     &mut self.session.tools.gap_token,
+                    self.session.tab,
                 );
                 hover.chain = Some(preview);
             }
