@@ -11,18 +11,20 @@ How documents, bodies, sketches and features behave in the app.
   card then opens an XY sketch in it, and the example cards load a ready-made
   model.
 
-## Reading tool icons
+## Workspaces
 
-Pad and Revolution carry a **+** for added material; Pocket and Groove
-carry a **−** for a cut. An open, wavy sheet with a lift arrow is a surface
-extrusion. Four arrows move geometry; a diagonal arrow between contours
-indicates an offset. Sketch lines have round endpoints, while horizontal
-and vertical constraints use straight stops.
+Open **Windows › Workspaces** to switch between Modeling, Sketching,
+Assembly, Inspection, Printing and Focus. This changes the layout, not
+the workbench, camera or document. An open task stays open. Focus folds
+the tree and hides the toolbars; **Windows › Toolbars** brings them back.
+**Previous layout** swaps back to the arrangement you just left.
 
-For imported geometry, the wrench repairs a shape, a smooth curve under
-facets refines it, and a triangle pointing to a box converts a mesh to a
-solid. In Mesh, **Reduce** points to a simpler triangle and **Subdivide**
-splits one into four. Hover a button for its name and available variants.
+Resize panels, move the divider between the tree and properties, choose a
+property page and arrange the tool groups. **Save layout as…** remembers
+these choices, the console, assistant and log, toolbar rows, tabs and
+pinned tools. Enter a new name or replace a saved layout, including one
+of the six presets. **Reset or delete** removes a saved arrangement; a
+built-in name then uses its original layout.
 
 ## Files and session
 
