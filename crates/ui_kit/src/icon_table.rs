@@ -63,6 +63,10 @@ pub const ICONS: &[(&str, &str)] = &[
     ("body", include_str!("../icons/body.svg")),
     ("boolean", include_str!("../icons/boolean.svg")),
     ("bspline", include_str!("../icons/bspline.svg")),
+    (
+        "bspline-closed-fit",
+        include_str!("../icons/bspline-closed-fit.svg"),
+    ),
     ("bspline-comb", include_str!("../icons/bspline-comb.svg")),
     (
         "bspline-control-polygon",
@@ -134,12 +138,28 @@ pub const ICONS: &[(&str, &str)] = &[
         include_str!("../icons/constraint-angle.svg"),
     ),
     (
+        "constraint-angle-x",
+        include_str!("../icons/constraint-angle-x.svg"),
+    ),
+    (
+        "constraint-angle-y",
+        include_str!("../icons/constraint-angle-y.svg"),
+    ),
+    (
+        "constraint-arc-angle",
+        include_str!("../icons/constraint-arc-angle.svg"),
+    ),
+    (
         "constraint-arc-length",
         include_str!("../icons/constraint-arc-length.svg"),
     ),
     (
         "constraint-auto",
         include_str!("../icons/constraint-auto.svg"),
+    ),
+    (
+        "constraint-axis",
+        include_str!("../icons/constraint-axis.svg"),
     ),
     (
         "constraint-block",
@@ -152,6 +172,10 @@ pub const ICONS: &[(&str, &str)] = &[
     (
         "constraint-collinear",
         include_str!("../icons/constraint-collinear.svg"),
+    ),
+    (
+        "constraint-crossing",
+        include_str!("../icons/constraint-crossing.svg"),
     ),
     (
         "constraint-diameter",
@@ -174,12 +198,24 @@ pub const ICONS: &[(&str, &str)] = &[
         include_str!("../icons/constraint-equal.svg"),
     ),
     (
+        "constraint-gap",
+        include_str!("../icons/constraint-gap.svg"),
+    ),
+    (
         "constraint-horizontal",
         include_str!("../icons/constraint-horizontal.svg"),
     ),
     (
         "constraint-lock",
         include_str!("../icons/constraint-lock.svg"),
+    ),
+    (
+        "constraint-midpoint",
+        include_str!("../icons/constraint-midpoint.svg"),
+    ),
+    (
+        "constraint-minor",
+        include_str!("../icons/constraint-minor.svg"),
     ),
     (
         "constraint-parallel",
@@ -208,6 +244,10 @@ pub const ICONS: &[(&str, &str)] = &[
     (
         "constraint-tangent",
         include_str!("../icons/constraint-tangent.svg"),
+    ),
+    (
+        "constraint-three-point",
+        include_str!("../icons/constraint-three-point.svg"),
     ),
     (
         "constraint-vertical",
@@ -298,6 +338,16 @@ pub const ICONS: &[(&str, &str)] = &[
     ("log", include_str!("../icons/log.svg")),
     ("material", include_str!("../icons/material.svg")),
     ("measure", include_str!("../icons/measure.svg")),
+    ("mesh-fill", include_str!("../icons/mesh-fill.svg")),
+    ("mesh-islands", include_str!("../icons/mesh-islands.svg")),
+    ("mesh-offset", include_str!("../icons/mesh-offset.svg")),
+    ("mesh-reduce", include_str!("../icons/mesh-reduce.svg")),
+    ("mesh-remesh", include_str!("../icons/mesh-remesh.svg")),
+    ("mesh-smooth", include_str!("../icons/mesh-smooth.svg")),
+    (
+        "mesh-subdivide",
+        include_str!("../icons/mesh-subdivide.svg"),
+    ),
     ("minus", include_str!("../icons/minus.svg")),
     ("mirrored", include_str!("../icons/mirrored.svg")),
     ("more", include_str!("../icons/more.svg")),
@@ -363,8 +413,20 @@ pub const ICONS: &[(&str, &str)] = &[
     ("print-bed", include_str!("../icons/print-bed.svg")),
     ("rectangle", include_str!("../icons/rectangle.svg")),
     (
+        "rectangle-center-three",
+        include_str!("../icons/rectangle-center-three.svg"),
+    ),
+    (
         "rectangle-centered",
         include_str!("../icons/rectangle-centered.svg"),
+    ),
+    (
+        "rectangle-frame",
+        include_str!("../icons/rectangle-frame.svg"),
+    ),
+    (
+        "rectangle-three",
+        include_str!("../icons/rectangle-three.svg"),
     ),
     (
         "rectangular-array",
@@ -445,6 +507,9 @@ pub const ICONS: &[(&str, &str)] = &[
         include_str!("../icons/separate-pieces.svg"),
     ),
     ("settings", include_str!("../icons/settings.svg")),
+    ("shape-convert", include_str!("../icons/shape-convert.svg")),
+    ("shape-refine", include_str!("../icons/shape-refine.svg")),
+    ("shape-repair", include_str!("../icons/shape-repair.svg")),
     (
         "show-hide-constraints",
         include_str!("../icons/show-hide-constraints.svg"),
@@ -465,6 +530,10 @@ pub const ICONS: &[(&str, &str)] = &[
     ("sketch-merge", include_str!("../icons/sketch-merge.svg")),
     ("sketch-mirror", include_str!("../icons/sketch-mirror.svg")),
     ("sketch-new", include_str!("../icons/sketch-new.svg")),
+    (
+        "sketch-quarter-turn",
+        include_str!("../icons/sketch-quarter-turn.svg"),
+    ),
     (
         "sketch-reorient",
         include_str!("../icons/sketch-reorient.svg"),

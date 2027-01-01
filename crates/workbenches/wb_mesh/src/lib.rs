@@ -384,7 +384,7 @@ impl core_document::Workbench for MeshWorkbench {
             _ => "clean",
         };
         for (id, label, icon) in [
-            (ISLANDS, "Remove islands", "triangle"),
+            (ISLANDS, "Remove islands", "mesh-islands"),
             (DELETE, "Delete marked", "delete"),
             (FLIP, "Flip normals", "sketch-reorient"),
             (CUT, "Cut by plane", "cut"),

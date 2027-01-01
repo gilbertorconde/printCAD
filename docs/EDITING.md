@@ -403,6 +403,19 @@ it. The offset, turn, tilt and flip in the panel move the datum from where
 its mode places it. `pc.design.datum` makes the same datums from a script
 ([Scripting](SCRIPTING.md)).
 
+## Reading tool icons
+
+Pad and Revolution carry a **+** for added material; Pocket and Groove
+carry a **−** for a cut. An open, wavy sheet with a lift arrow is a surface
+extrusion. Four arrows move geometry; a diagonal arrow between contours
+indicates an offset. Sketch lines have round endpoints, while horizontal
+and vertical constraints use straight stops.
+
+For imported geometry, the wrench repairs a shape, a smooth curve under
+facets refines it, and a triangle pointing to a box converts a mesh to a
+solid. In Mesh, **Reduce** points to a simpler triangle and **Subdivide**
+splits one into four. Hover a button for its name and available variants.
+
 ## Design features
 
 1. A tool such as Pad adds the feature, hides the sketch it uses, and opens
