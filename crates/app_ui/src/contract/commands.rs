@@ -390,6 +390,7 @@ pub enum UiCommand {
     /// Zero-based indices into the current measurement chain.
     CompareMeasure([usize; 2]),
     Measure(super::MeasureAction),
+    Orientations(super::OrientationAction),
     /// Mark every part feature dirty so the next frame rebuilds them all.
     RecomputeAll,
     /// Run a line typed in the script console.
@@ -706,6 +707,8 @@ pub enum PrintOn {
     AsModelled,
     /// This flat face, by its index in the body's mesh, turned down.
     Face(u32),
+    /// An outward local direction turned down, normalized in millionths.
+    Direction([i32; 3]),
 }
 
 /// What the clip pill's Sections menu does with a saved section, by name.

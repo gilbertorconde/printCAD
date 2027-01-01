@@ -639,8 +639,10 @@ fn print_rests(
             (None, "Best face"),
             (Some(PrintRest::AsModelled), "As modelled"),
         ];
-        if matches!(now, Some(PrintRest::Face(_))) {
-            options.push((now, "Chosen face"));
+        match now {
+            Some(PrintRest::Face(_)) => options.push((now, "Chosen face")),
+            Some(PrintRest::Direction(_)) => options.push((now, "Chosen orientation")),
+            _ => {}
         }
         let mut value = now;
         let shape = select("rest", name, options.iter().map(|(_, l)| *l), 0, 160.0);
@@ -650,6 +652,7 @@ fn print_rests(
                 None => PrintOn::Auto,
                 Some(PrintRest::AsModelled) => PrintOn::AsModelled,
                 Some(PrintRest::Face(face)) => PrintOn::Face(face.index),
+                Some(PrintRest::Direction(down)) => PrintOn::Direction(down),
             };
             commands.push(UiCommand::BodyEdit {
                 body: *body,
@@ -2159,6 +2162,7 @@ mod tests {
             parts: vec![(post, "Post".into())],
             ..Default::default()
         };
+        doc.set_body_print_rest(post, core_document::PrintRest::direction([0.0, -3.0, 4.0]));
         let picked = [(post, 1), (other, 2)];
         let widgets = print_layout_widgets(
             Some(&layout),
@@ -2167,6 +2171,11 @@ mod tests {
             &settings::PrintingSettings::default(),
         );
         assert!(has(&widgets, "face_down"));
+        assert!(
+            serde_json::to_string(&widgets)
+                .unwrap()
+                .contains("Chosen orientation")
+        );
         let mut commands = Vec::new();
         for event in [choice("rest", 1), button("face_down")] {
             print_layout_event(&event, Some(&layout), &doc, &picked, &mut commands);
