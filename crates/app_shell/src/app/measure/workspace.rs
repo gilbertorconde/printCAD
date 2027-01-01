@@ -740,7 +740,9 @@ impl PrintCadApp {
     }
 
     fn drive_candidate(&mut self) {
-        if self.session.tools.measure.is_none() || self.session.tools.measurements.repair.is_some()
+        if self.session.tools.measure.is_none()
+            || self.session.tools.measurements.repair.is_some()
+            || self.display_placements_active()
         {
             return;
         }
