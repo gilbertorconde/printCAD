@@ -124,6 +124,7 @@ impl PrintCadApp {
             && self.session.bench_menu.is_none()
             && self.questions.unsaved.is_none()
             && self.questions.save_over.is_none()
+            && !self.autosave.recovery.view.open
             && self.session.file.mesh_units_pending.is_none()
             && self
                 .gfx

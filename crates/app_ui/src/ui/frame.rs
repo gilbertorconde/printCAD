@@ -219,10 +219,23 @@ impl UiLayer {
         if let Some((name, offered)) = &file.mesh_units {
             mesh_units_modal::draw(ui.ctx(), name, *offered, &mut out.commands);
         }
+        let checkpoints = f.inputs.checkpoints.open
+            && f.inputs.unsaved_question.is_none()
+            && file.save_over.is_none()
+            && file.mesh_units.is_none();
+        if checkpoints {
+            checkpoints::draw(
+                ui.ctx(),
+                f.inputs.checkpoints,
+                f.inputs.has_saved_file,
+                &mut out.commands,
+            );
+        }
         if f.inputs.unsaved_question.is_some()
             || naming
             || file.save_over.is_some()
             || file.mesh_units.is_some()
+            || checkpoints
         {
             ui.input_mut(|i| {
                 i.events.retain(|event| {
@@ -262,6 +275,7 @@ impl UiLayer {
         let active_tab = inputs.tabs.iter().find(|t| t.active).map(|t| t.tab);
         for hit in keymap::take_pressed(ui.ctx(), &f.keymap, &active_workbench.0, focus) {
             match hit.target {
+                keymap::Target::Task(_) => unreachable!("task keys are routed at the window"),
                 keymap::Target::Host(action) => {
                     let state = keymap::HostState {
                         active_tab,
@@ -845,10 +859,28 @@ impl UiLayer {
 
     /// The task panel: a bench's task or the application's own.
     fn draw_task(&mut self, ui: &mut Ui, f: &mut FrameIn<'_>, out: &mut FrameOut) {
+        let confirm = std::mem::take(&mut self.task_confirm);
+        let step = if f.inputs.measure_bar.is_some() {
+            core_document::workbench::TaskStep::Waiting("Measuring")
+        } else if f.inputs.task.is_some() {
+            f.inputs
+                .registry
+                .workbench(&out.active_workbench.0)
+                .map(|wb| wb.task_step(f.inputs.document))
+                .unwrap_or_default()
+        } else {
+            Default::default()
+        };
+        let controls = task_panel::Controls {
+            map: &f.keymap,
+            active: &out.active_workbench.0,
+            confirm,
+            step,
+        };
         let inputs = &mut f.inputs;
         if let Some(view) = inputs.repair {
             if inputs.task.is_none() && self.host_task.is_none() && inputs.similar.is_none() {
-                task_panel::draw_repair(ui, view, &mut out.commands);
+                task_panel::draw_repair(ui, view, controls, &mut out.commands);
                 return;
             }
             out.commands
@@ -856,7 +888,7 @@ impl UiLayer {
         }
         if let Some(view) = inputs.similar {
             if inputs.task.is_none() && self.host_task.is_none() {
-                task_panel::draw_similar(ui, view, &mut out.commands);
+                task_panel::draw_similar(ui, view, controls, &mut out.commands);
                 return;
             }
             out.commands.push(UiCommand::Similar(SimilarAction::Cancel));
@@ -864,6 +896,7 @@ impl UiLayer {
         let task_result = task_panel::draw_task_panel(
             ui,
             task_panel::TaskPanelInputs {
+                controls,
                 active_workbench: out.active_workbench.clone(),
                 document: inputs.document,
                 registry: inputs.registry,
@@ -1011,15 +1044,7 @@ impl UiLayer {
         }
         if let Some(menu) = &inputs.viewport_menu {
             let mut local = None;
-            context_menu::draw(
-                ctx,
-                menu,
-                inputs.document,
-                inputs.registry,
-                &f.keymap,
-                &mut out.commands,
-                &mut local,
-            );
+            context_menu::draw(ctx, menu, inputs, &f.keymap, &mut out.commands, &mut local);
             if let Some(local) = local {
                 out.locals.push(local);
             }
