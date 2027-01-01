@@ -168,6 +168,10 @@ pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboV
                     egui::Stroke::new(1.0, BORDER),
                 );
 
+                let panel_id = ui.id().with(("problems", document.id()));
+                let mut problems_panel = ui
+                    .data(|d| d.get_temp::<feature_tree::problems::Panel>(panel_id))
+                    .unwrap_or_default();
                 let tree_model = feature_tree::DocumentTree::build(document, registry);
                 let selected_id = active_tree_selection
                     .or_else(|| active_document_object.map(TreeItemId::from))
@@ -188,6 +192,14 @@ pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboV
                     header.bottom() - 0.5,
                     egui::Stroke::new(1.0, BORDER),
                 );
+                let problem_jump = problems_panel.jump.take();
+                if let Some(row) = problem_jump {
+                    jump_to = Some(row);
+                    filter.clear();
+                    result.commands.push(super::UiCommand::SelectLevel(
+                        crate::contract::SelectionLevel::Row(row),
+                    ));
+                }
                 let mut h = ui.new_child(
                     egui::UiBuilder::new()
                         .max_rect(header.shrink2(egui::Vec2::new(10.0, 0.0)))
@@ -239,16 +251,12 @@ pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboV
                         };
                         let text =
                             format!("{problems} problem{}", if problems == 1 { "" } else { "s" });
-                        let pill = ui_kit::widgets::status_pill(
-                            ui,
-                            note,
-                            &text,
-                            "Click to go to the next one",
-                        )
-                        .interact(egui::Sense::click())
-                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                        let pill = ui_kit::widgets::status_pill(ui, note, &text, "Open Problems")
+                            .interact(egui::Sense::click())
+                            .on_hover_cursor(egui::CursorIcon::PointingHand);
+                        super::widget_map::note(ui.ctx(), || "problems-open".into(), pill.rect);
                         if pill.clicked() {
-                            jump_to = tree_model.next_problem(Some(selected_id));
+                            problems_panel.open = !problems_panel.open;
                         }
                     }
                 });
@@ -383,6 +391,13 @@ pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboV
                         }
                         result.tree_activation = tree_ui.activation;
                         result.tree_hovered = tree_ui.hovered;
+                        if problem_jump.is_some() {
+                            result.tree_selection = None;
+                        }
+                        if let Some(row) = tree_ui.problem {
+                            problems_panel.open = true;
+                            problems_panel.focus = Some(row);
+                        }
                         result.imported_visibility_change = tree_ui.imported_visibility_change;
                         result.body_visibility_change = tree_ui.body_visibility_change;
                         result.tree_feature_command = tree_ui.feature_command;
@@ -414,6 +429,13 @@ pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboV
                     });
 
                 divider(ui, total, tree_share);
+                if problems_panel.open {
+                    problems_panel.draw(ui, &tree_model, document, &mut result.tree_activation);
+                }
+                ui.data_mut(|d| d.insert_temp(panel_id, problems_panel));
+                if problems_panel.open {
+                    return;
+                }
                 let props = property_panel::draw_property_panel(
                     ui,
                     document,
