@@ -37,7 +37,7 @@ pub(crate) mod mentions;
 pub(crate) mod mesh_histories;
 pub(crate) mod note_tool;
 pub(crate) mod notify;
-mod operation;
+mod orientations;
 pub(crate) mod packages;
 mod print_check;
 pub(crate) mod print_layout;

@@ -347,6 +347,7 @@ pub(crate) struct HostTools {
     /// The marked surface of a scan, and the marking tool in hand.
     pub marking: Option<crate::app::marking::Marking>,
     pub mark_arm: Option<crate::contract::MarkArm>,
+    pub(super) orientations: Option<Box<super::orientations::Comparison>>,
     pub print_layout_shown: bool,
     /// The print layout shown while its task is open.
     pub print_layout: Option<crate::app::print_layout::ShownLayout>,

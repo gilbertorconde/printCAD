@@ -23,6 +23,8 @@ fn body_properties_are_ops_that_replay() {
     doc.set_body_shading(body, smooth);
     let down = core_document::PrintRest::Face(FaceKey { name: 77, index: 2 });
     doc.set_body_print_rest(body, Some(down));
+    let down = core_document::PrintRest::direction([0.0, -3.0, 4.0]).unwrap();
+    doc.set_body_print_rest(body, Some(down));
     assert!(doc.body_frozen(body));
     assert!(!doc.body_selectable(body));
     let entry = doc.body(body).unwrap();
@@ -52,15 +54,47 @@ fn a_chosen_print_rest_undoes() {
     let body = doc.create_body(None);
     let mut journal = OpJournal::new(16);
     journal.note(&mut doc);
-    doc.set_body_print_rest(body, Some(PrintRest::AsModelled));
-    journal.note(&mut doc);
-    doc.set_body_print_rest(body, Some(PrintRest::AsModelled));
-    journal.note(&mut doc);
-    assert_eq!(doc.body_print_rest(body), Some(PrintRest::AsModelled));
-    assert!(journal.undo(&mut doc).is_some());
-    assert_eq!(doc.body_print_rest(body), None);
-    assert!(journal.redo(&mut doc).is_some());
-    assert_eq!(doc.body_print_rest(body), Some(PrintRest::AsModelled));
+    for rest in [
+        PrintRest::AsModelled,
+        PrintRest::Face(FaceKey { name: 77, index: 2 }),
+        PrintRest::direction([1.0, -2.0, 3.0]).unwrap(),
+    ] {
+        doc.set_body_print_rest(body, Some(rest));
+        journal.note(&mut doc);
+        doc.set_body_print_rest(body, Some(rest));
+        journal.note(&mut doc);
+        assert_eq!(doc.body_print_rest(body), Some(rest));
+        let loaded = crate::support::reloaded(&mut doc);
+        assert_eq!(loaded.body_print_rest(body), Some(rest));
+        assert_eq!(loaded.body_placement(body), doc.body_placement(body));
+        assert!(journal.undo(&mut doc).is_some());
+        assert_eq!(doc.body_print_rest(body), None);
+        assert!(journal.redo(&mut doc).is_some());
+        assert_eq!(doc.body_print_rest(body), Some(rest));
+        doc.set_body_print_rest(body, None);
+        journal.note(&mut doc);
+    }
+}
+
+#[test]
+fn print_directions_are_finite_unit_vectors_quantized_to_millionths() {
+    use core_document::PrintRest;
+    for down in [[0.0; 3], [f64::NAN, 0.0, 1.0], [0.0, f64::INFINITY, 0.0]] {
+        assert_eq!(PrintRest::direction(down), None);
+    }
+    for scale in [1.0, 1e-300, 1e300] {
+        let rest = PrintRest::direction([0.0, -3.0 * scale, 4.0 * scale]).unwrap();
+        assert_eq!(rest, PrintRest::Direction([0, -600_000, 800_000]));
+        assert_eq!(rest.down(), Some([0.0, -0.6, 0.8]));
+    }
+    let oblique = PrintRest::direction([899_996.51, 308_225.795, 308_225.795]).unwrap();
+    assert_eq!(oblique, PrintRest::Direction([899_996, 308_226, 308_226]));
+    assert_eq!(PrintRest::direction(oblique.down().unwrap()), Some(oblique));
+    assert_eq!(PrintRest::Direction([0; 3]).down(), None);
+    assert_eq!(PrintRest::AsModelled.down(), None);
+    assert_eq!(PrintRest::Face(FaceKey { name: 77, index: 2 }).down(), None);
+    let down = PrintRest::Direction([1, -1, 1]).down().unwrap();
+    assert!((down.iter().map(|v| v * v).sum::<f64>() - 1.0).abs() < 1e-14);
 }
 
 /// A colour written as `{name, index, color}` in a file, and a

@@ -193,6 +193,12 @@ impl PrintCadApp {
                 .similar
                 .as_ref()
                 .is_some_and(|p| p.view.busy)
+            || self
+                .session
+                .tools
+                .orientations
+                .as_ref()
+                .is_some_and(|c| c.view.pending)
             || self.session.tools.measurements.busy()
             || self
                 .session
@@ -448,6 +454,7 @@ impl PrintCadApp {
         // Update camera animation and assemble this frame's scene submission
         // before the UI/render block takes its borrows on `gfx`.
         self.call_workbench_on_frame(dt_secs);
+        self.drive_orientations();
         self.drive_measurements();
         self.drive_impact();
         let viewport_data = self.build_scene_submission(dt_secs);
@@ -734,6 +741,7 @@ impl PrintCadApp {
                         assistant_attention: std::mem::take(&mut self.agents.assistant_attention),
                         paste_pressed: std::mem::take(&mut self.input.paste_pressed),
                         print_layout: self.session.tools.print_layout.as_ref().map(|s| &s.layout),
+                        orientations: self.session.tools.orientations.as_ref().map(|c| &c.view),
                         marking,
                         file: crate::contract::FileMarks {
                             read_only: read_only_file,
