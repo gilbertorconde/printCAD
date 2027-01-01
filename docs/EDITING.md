@@ -389,6 +389,14 @@ by one, taken with their faces or all taken.
 Number fields in task panels step with the mouse wheel over them: a whole
 unit a notch, a tenth with Shift.
 
+**Edit impact.** While editing a solid feature, the task panel lists
+its affected features and bodies. It compares changed parameters and
+body bounds with the start of the edit and lists new build problems.
+**Pending** means the full history or its volume measurement is still
+running. Volumes come from the solid, not the coloured preview. An
+approximate volume is labelled, and a failed build or missing solid
+leaves the change unavailable. Use **Copy report** before closing the task.
+
 **Regions.** A sketch's curves may cross, meet three or more at a point,
 or leave a spur: every closed area between them is a region (two
 overlapping circles make three, the lens and two crescents). By default a
