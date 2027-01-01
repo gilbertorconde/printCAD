@@ -1047,9 +1047,12 @@ is in [AI agents](AI.md).
   lost, or a feature that adds or removes material and left the solid as
   it was: a pocket pointing away from the material, a pad buried inside
   it, a copy landing past it), **Broken shape** or **Stale link**. Hover the chip for
-  the whole reason; a click opens it in a window you can copy from. The
-  tree's header counts the problems, and a click on the count selects the
-  next one, opening the branches above it and scrolling to it.
+  the whole reason. Click it to open **Problems** at the cause, or click
+  the count in the Model header to see all problems. Steps blocked by a
+  failure appear under it. Click a name to reveal its row, or **Edit**
+  to change the failing feature's inputs. **Copy diagnostics** includes
+  the blocked steps. The list updates as the model rebuilds. **Close**
+  returns to the properties below the tree.
 - Recompute (Edit › Recompute, or its button on the status bar) rebuilds
   every body.
 
