@@ -8,6 +8,7 @@
 //! here names the UI (`scripts/check-ui-boundary.mjs`).
 
 mod actions;
+mod checkpoints;
 mod commands;
 mod fit;
 pub use fit::{FitAction, FitView};
@@ -18,6 +19,7 @@ mod similar;
 mod view;
 
 pub use actions::context_tools;
+pub use checkpoints::{CheckpointAction, Checkpoints};
 pub use commands::{
     BodyEdit, ConfigEdit, EditCommand, FileCommand, PrintOn, SavedSectionAction, SettingsEdit,
     StartKind, UiCommand,
