@@ -1,8 +1,6 @@
-//! A script's arguments for an export, read into the dialog's options and
-//! written back from them.
+//! A script's export arguments, read into the dialog's options.
 
-use core_document::{Args, CommandArgs, CommandError};
-use serde_json::json;
+use core_document::{Args, CommandError};
 
 /// The format an export names, else the one its path's extension says.
 pub fn export_format(
@@ -32,19 +30,6 @@ pub fn export_format(
     }
 }
 
-/// The name `export_format` reads for `format`.
-pub fn format_name(format: kernel_ogeom::export::ExportFormat) -> &'static str {
-    use kernel_ogeom::export::ExportFormat;
-    match format {
-        ExportFormat::Step => "step",
-        ExportFormat::StepNurbs => "step_nurbs",
-        ExportFormat::Iges => "iges",
-        ExportFormat::IgesFaces => "iges_faces",
-        ExportFormat::Stl => "stl",
-        ExportFormat::ThreeMf => "3mf",
-    }
-}
-
 /// The export a script's arguments ask for, as the File › Export dialog's
 /// options: each one left out as the dialog first opens on it.
 pub fn export_draft(a: &Args, path: &std::path::Path) -> Result<crate::ExportDraft, CommandError> {
@@ -70,24 +55,4 @@ pub fn export_draft(a: &Args, path: &std::path::Path) -> Result<crate::ExportDra
     draft.layout = a.opt_bool("layout")? == Some(true);
     draft.per_body = a.opt_bool("per_body")? == Some(true);
     Ok(draft)
-}
-
-/// The arguments that ask `export_draft` for what `draft` writes.
-pub fn export_args(draft: &crate::ExportDraft) -> CommandArgs {
-    let mut args = CommandArgs::new();
-    args.insert("format".into(), json!(format_name(draft.format)));
-    args.insert("tolerance".into(), json!(draft.detail.chord_tolerance));
-    args.insert("angle".into(), json!(draft.detail.angular_tolerance_deg));
-    if let Some(min) = draft.detail.min_edge {
-        args.insert("min_edge".into(), json!(min));
-    }
-    if let Some(max) = draft.detail.max_edge {
-        args.insert("max_edge".into(), json!(max));
-    }
-    args.insert("textures".into(), json!(draft.textures));
-    args.insert("layout".into(), json!(draft.layout));
-    if draft.per_body {
-        args.insert("per_body".into(), json!(true));
-    }
-    args
 }

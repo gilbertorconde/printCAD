@@ -1263,6 +1263,11 @@ impl UiLayer {
                 .map_or(0, |(_, t)| t.rows.len());
             out.export_dialog = export_modal::draw_export_modal(ui.ctx(), draft, configurations);
         }
+        if let Some(view) = inputs.export_review {
+            self.export_review.draw(ui.ctx(), view, &mut out.commands);
+        } else {
+            self.export_review = Default::default();
+        }
         if let Some((title, text)) = &self.details
             && !details_modal::draw_details_modal(ui.ctx(), title, text)
         {
