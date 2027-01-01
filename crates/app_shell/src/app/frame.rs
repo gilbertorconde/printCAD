@@ -1488,6 +1488,16 @@ impl PrintCadApp {
         // grid's place while it hands one.
         let guides = GuideView::of(&self.session.view.camera);
         let rendering = &self.user_settings.rendering;
+        let presentation = draw_style == settings::DrawStyle::Presentation
+            && self.session.tools.print_layout.is_none()
+            && data.scalar_maps.is_empty();
+        let ground = if presentation {
+            super::view_fit::document_imported_aabb(&self.session.document).and_then(|bounds| {
+                presentation_floor(bounds, self.session.view.camera.axis_system().up_vec())
+            })
+        } else {
+            None
+        };
         self.frame_submission.grids.clear();
         if let Some(grid) = &data.view_grid {
             self.frame_submission
@@ -1495,7 +1505,10 @@ impl PrintCadApp {
                 .push(scene_guides::bench_grid(&guides, grid));
         }
         if !editing {
-            if (rendering.show_grid || rendering.show_origin_lines) && data.view_grid.is_none() {
+            if !presentation
+                && (rendering.show_grid || rendering.show_origin_lines)
+                && data.view_grid.is_none()
+            {
                 self.frame_submission
                     .grids
                     .push(self.session.view.grid_plane.grid(
@@ -1506,7 +1519,7 @@ impl PrintCadApp {
                     ));
             }
             // Shown too while a bench asks for one of them to be picked.
-            if rendering.show_origin_planes || self.bench_shows_origin_planes() {
+            if (!presentation && rendering.show_origin_planes) || self.bench_shows_origin_planes() {
                 all_meshes.extend(self.scene_meshes.origin_planes.bodies(
                     scene_guides::origin_plane_half(&guides),
                     self.session.hover.base_plane,
@@ -1515,7 +1528,24 @@ impl PrintCadApp {
         }
 
         self.frame_submission.bodies = all_meshes;
-        self.frame_submission.draw_edges = draw_style == settings::DrawStyle::ShadedEdges;
+        use settings::DrawStyle;
+        self.frame_submission.draw_edges = matches!(
+            draw_style,
+            DrawStyle::ShadedEdges | DrawStyle::Technical | DrawStyle::Xray
+        );
+        let depth_effects =
+            !wireframe && draw_style != DrawStyle::Xray && data.scalar_maps.is_empty();
+        self.frame_submission.effects = render_wgpu::SceneEffects {
+            technical: draw_style == DrawStyle::Technical,
+            xray: draw_style == DrawStyle::Xray,
+            silhouette: if depth_effects {
+                rendering.silhouette_px.clamp(0., 4.)
+            } else {
+                0.
+            },
+            ambient_occlusion: depth_effects && rendering.ambient_occlusion,
+            ground,
+        };
         // A bench's cut stands in for the toolbar's while it asks for one.
         // A bench's own plane has no wedge.
         let section_clip = self.session.view.section.as_ref().map(|plane| plane.clip());
@@ -1831,10 +1861,34 @@ fn widen_clip(
     }
 }
 
+/// Place the support plane at the box's lowest point along the active up axis.
+fn presentation_floor((low, high): (Vec3, Vec3), up: Vec3) -> Option<render_wgpu::GroundPlane> {
+    let half = (high - low) * 0.5;
+    let radius = half.length();
+    let center = low + half - up * half.dot(up.abs());
+    (radius.is_finite() && radius > 0. && center.is_finite()).then_some(render_wgpu::GroundPlane {
+        center: center.to_array(),
+        normal: up.to_array(),
+        radius,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use core_document::{BodyPlacement, Compression};
+
+    #[test]
+    fn presentation_floor_supports_a_translated_model_for_each_signed_up_axis() {
+        let bounds = (Vec3::new(-14., 2., 11.), Vec3::new(4., 8., 15.));
+        for up in [Vec3::X, Vec3::Y, Vec3::Z, -Vec3::X, -Vec3::Y, -Vec3::Z] {
+            let floor = presentation_floor(bounds, up).unwrap();
+            let height = Vec3::from_array(floor.center).dot(up);
+            assert_eq!(height, bounds.0.dot(up).min(bounds.1.dot(up)));
+            assert_eq!(floor.normal, up.to_array());
+        }
+        assert!(presentation_floor((Vec3::ZERO, Vec3::ZERO), Vec3::Z).is_none());
+    }
 
     fn part(doc: &mut Document) -> core_document::BodyId {
         let body = doc.create_body(Some("Peg".into()));
