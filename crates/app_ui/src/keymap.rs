@@ -606,8 +606,8 @@ impl Keymap {
             .map(ToString::to_string)
     }
 
-    /// Look up the translated press before the bench or a widget sees it.
-    pub(crate) fn radial_press(
+    /// Look up a translated hold before the bench or a widget sees it.
+    pub(crate) fn hold_press(
         &self,
         event: &egui::Event,
         active: &WorkbenchId,

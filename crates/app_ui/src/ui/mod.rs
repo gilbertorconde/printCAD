@@ -578,7 +578,7 @@ impl UiLayer {
         self.task_confirm = true;
     }
 
-    /// A radial shortcut owns both the translated key and any text it typed.
+    /// A hold owns both the translated key and any text it typed.
     /// Return its press immediately, paired by the host with the physical release.
     pub fn on_window_event(
         &mut self,

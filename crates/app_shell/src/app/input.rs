@@ -291,6 +291,9 @@ impl PrintCadApp {
         let radial_target = self
             .radial_key_focus(&event)
             .map(|numeric| (&self.session.active_workbench.0, numeric));
+        let peek_target = self
+            .peek_key_focus(&event)
+            .map(|numeric| (&self.session.active_workbench.0, numeric));
         let mut task_key = false;
         if let Some(gfx) = self.gfx.as_mut() {
             let (response, hold_press) =
