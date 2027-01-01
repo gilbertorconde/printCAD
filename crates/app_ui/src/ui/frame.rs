@@ -205,6 +205,14 @@ impl UiLayer {
         if let Some((name, revert)) = &f.inputs.unsaved_question {
             unsaved_modal::draw(ui.ctx(), name, *revert, &mut out.commands);
         }
+        let naming = self.workspace_save.is_some();
+        if naming
+            && f.inputs.unsaved_question.is_none()
+            && file.save_over.is_none()
+            && file.mesh_units.is_none()
+        {
+            self.save_workspace(f.inputs.settings, &mut out.commands);
+        }
         if let Some(question) = &file.save_over {
             save_over_modal::draw(ui.ctx(), question, &mut out.commands);
         }
@@ -214,6 +222,7 @@ impl UiLayer {
         if f.inputs.unsaved_question.is_some()
             || file.save_over.is_some()
             || file.mesh_units.is_some()
+            || naming
         {
             ui.input_mut(|i| {
                 i.events.retain(|event| {
@@ -301,6 +310,7 @@ impl UiLayer {
         let menu = menu_bar::draw_menu_bar(
             ui,
             menu_bar::MenuBarInputs {
+                workspace_settings: settings,
                 keymap: &f.keymap,
                 registry: inputs.registry,
                 ctx: &ctx,
@@ -406,6 +416,9 @@ impl UiLayer {
 
         // About lands on its page; Preferences keeps the last group.
         let unit = f.unit;
+        if let Some(request) = menu.workspace {
+            self.workspace_request(request, settings, &mut out.commands);
+        }
         if menu.toggle_console {
             self.console.toggle();
         }
@@ -516,23 +529,25 @@ impl UiLayer {
         let inputs = &mut f.inputs;
         let settings = inputs.settings;
         let ctx = host_ctx::panel_ctx(inputs.document, &inputs.host, inputs.active_document_object);
-        toolbar::draw_toolbars(
-            ui,
-            toolbar::ToolbarInputs {
-                registry: inputs.registry,
-                ctx: &ctx,
-                keymap: &f.keymap,
-                layout: &settings.toolbars.rows,
-                workbench_tabs: settings.workbench_tabs,
-                workbench_order: &settings.workbench_order,
-                panels: settings.tabbed_tool_ribbon,
-                expanded_tooltips: settings.expanded_tooltips,
-                pins: &settings.tool_panel_pins,
-            },
-            &mut out.active_workbench,
-            &mut out.active_tool,
-            &mut out.commands,
-        );
+        if !settings.hide_toolbars {
+            toolbar::draw_toolbars(
+                ui,
+                toolbar::ToolbarInputs {
+                    registry: inputs.registry,
+                    ctx: &ctx,
+                    keymap: &f.keymap,
+                    layout: &settings.toolbars.rows,
+                    workbench_tabs: settings.workbench_tabs,
+                    workbench_order: &settings.workbench_order,
+                    panels: settings.tabbed_tool_ribbon,
+                    expanded_tooltips: settings.expanded_tooltips,
+                    pins: &settings.tool_panel_pins,
+                },
+                &mut out.active_workbench,
+                &mut out.active_tool,
+                &mut out.commands,
+            );
+        }
 
         if open_palette {
             self.palette.open();
