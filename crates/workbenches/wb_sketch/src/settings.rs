@@ -154,7 +154,7 @@ struct Number {
     set: fn(&mut SketchOptions, f64),
 }
 
-const NUMBERS: [Number; 8] = [
+const NUMBERS: [Number; 7] = [
     Number {
         id: "drag_constraint_delay_ms",
         label: "Drag constraint delay",
@@ -165,17 +165,6 @@ const NUMBERS: [Number; 8] = [
         range: (0.0, 5000.0),
         get: |o| f64::from(o.drag_constraint_delay_ms),
         set: |o, v| o.drag_constraint_delay_ms = v as f32,
-    },
-    Number {
-        id: "min_wall",
-        label: "Minimum wall",
-        hint: "The wall thickness check marks walls thinner than this",
-        unit: "mm",
-        decimals: 2,
-        speed: 0.01,
-        range: (0.01, 100.0),
-        get: |o| o.min_wall,
-        set: |o, v| o.min_wall = v,
     },
     Number {
         id: "scan_range",
@@ -429,10 +418,7 @@ pub(crate) fn widgets(options: &SketchOptions, snap: bool) -> Vec<Widget> {
                 ],
             ),
         ),
-        group(
-            "Printing",
-            vec![number(options, "min_wall"), number(options, "scan_range")],
-        ),
+        group("Printing", vec![number(options, "scan_range")]),
         group("Appearance", appearance),
         group(
             "Colors",

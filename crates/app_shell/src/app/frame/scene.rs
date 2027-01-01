@@ -991,6 +991,13 @@ impl PrintCadApp {
                 all_meshes.push(submission);
             }
         }
+        if let Some(fit) = &self.session.tools.fit {
+            fit.draw(
+                all_meshes,
+                &mut overlay_bodies,
+                self.user_settings.rendering.preview_color,
+            );
+        }
         self.measure_paints(all_meshes, &mut overlay_bodies);
         let filter = &self.session.tools.temporary;
         if filter.active() {

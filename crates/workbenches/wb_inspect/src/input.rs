@@ -147,13 +147,16 @@ impl InspectionWorkbench {
                 name: String::new(),
                 body,
                 sphere: false,
-                min_wall: None,
+                min_wall: ctx.min_wall_mm,
                 max: None,
             };
             match add_thickness(ctx, &self.tab.maps, t) {
                 Ok(answer) => {
                     let mut args = CommandArgs::new();
                     args.insert("body".into(), json!(body.0.to_string()));
+                    if let Some(minimum) = ctx.min_wall_mm {
+                        args.insert("min_wall".into(), json!(minimum));
+                    }
                     ctx.log_info(format!(
                         "{}: {:.3} to {:.3} mm",
                         answer["name"].as_str().unwrap_or_default(),
