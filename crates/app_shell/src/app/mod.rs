@@ -25,6 +25,7 @@ mod fit;
 pub(crate) mod frame;
 pub(crate) mod gesture;
 pub(crate) mod gfx;
+mod impact;
 pub(crate) mod import_report;
 pub(crate) mod input;
 pub(crate) mod links;
