@@ -27,7 +27,7 @@ enum Surface {
     Removed,
 }
 
-struct Layer {
+pub(super) struct Layer {
     id: Uuid,
     mesh: Arc<TriMesh>,
     surface: Surface,
@@ -43,7 +43,7 @@ impl Layer {
             opacity,
         }
     }
-    fn draw(&self, mode: settings::VisualMode) -> BodySubmission {
+    pub(super) fn draw(&self, mode: settings::VisualMode) -> BodySubmission {
         let colors = mode.colors();
         let (color, highlight) = match self.surface {
             Surface::Common => (COMMON, HighlightState::None),
