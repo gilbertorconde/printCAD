@@ -105,11 +105,8 @@ impl PrintCadApp {
                     && !state.is_pressed()
                     && let Some(drag) = self.session.gestures.take_box()
                 {
-                    let threshold = self.user_settings.camera.click_drag_threshold_px
-                        * self
-                            .gfx
-                            .as_ref()
-                            .map_or(1.0, |g| g.window.scale_factor() as f32);
+                    let threshold =
+                        self.user_settings.camera.click_drag_threshold_px * self.pixels_per_point();
                     if drag.dragged(threshold) {
                         self.finish_box_select(drag);
                         boxed = true;
@@ -1174,7 +1171,7 @@ impl PrintCadApp {
         let gfx = self.gfx.as_ref()?;
         let (cx, cy) = self.input.cursor_in_viewport?;
         let vp = self.session.view.camera.viewport_info();
-        let scale = gfx.window.scale_factor() as f32;
+        let scale = gfx.ui_layer.pixels_per_point();
         Some([(vp.0 + cx) / scale, (vp.1 + cy) / scale])
     }
 
@@ -1196,7 +1193,7 @@ impl PrintCadApp {
             return true;
         };
         let vp = self.session.view.camera.viewport_info();
-        let scale = gfx.window.scale_factor() as f32;
+        let scale = gfx.ui_layer.pixels_per_point();
         let face = self
             .session
             .hover
