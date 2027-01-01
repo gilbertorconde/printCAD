@@ -158,20 +158,17 @@ fn a_selected_joint_is_drawn_in_the_view() {
             anchor,
         ),
     );
-    let [(lines, dots, name)] = wb
-        .joint_drawings(&ctx)
-        .try_into()
-        .expect("the new joint is drawn");
-    assert_eq!(dots.len(), 2);
-    assert_eq!(
-        lines.len(),
-        11,
-        "a normal and a square at each end, and the link"
+    let view = wb.viewport(&ctx);
+    assert_eq!(view.marks.len(), 2);
+    assert!(
+        view.labels
+            .iter()
+            .any(|label| label.text.contains("Mate 1"))
     );
-    assert_eq!(name, "Mate 1");
+    assert!(view.overlays.iter().any(|l| l.dash.is_some()));
     wb.tab.task = None;
     ctx.active_document_object = None;
-    assert!(wb.joint_drawings(&ctx).is_empty());
+    assert!(wb.viewport(&ctx).labels.is_empty());
 }
 
 /// A body's menus in the tree and the view offer to select its joints
@@ -240,12 +237,10 @@ fn a_body_s_menus_select_its_joints_and_the_view_draws_them_all() {
     ctx.view_proj = Some((proj * view).to_cols_array_2d());
     ctx.active_document_object = Some(mate);
     ctx.selected_features = vec![mate, parallel];
-    let names: Vec<String> = wb
-        .joint_drawings(&ctx)
-        .into_iter()
-        .map(|(_, _, name)| name)
-        .collect();
-    assert_eq!(names, ["Mate 1", "Parallel 1"]);
+    let view = wb.viewport(&ctx);
+    for name in ["Mate 1", "Parallel 1"] {
+        assert!(view.labels.iter().any(|label| label.text.contains(name)));
+    }
 }
 
 #[test]

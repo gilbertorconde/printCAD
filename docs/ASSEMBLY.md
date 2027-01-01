@@ -139,6 +139,16 @@ messages while there are any: every joint or coupling the bodies cannot
 hold where they sit, then every redundant joint, by name; a click selects
 it. `asm.unmet` lists the first.
 
+Select a joint row or open its settings to see the joint name and its
+anchors in the model. Straight arrows show translation; curved arrows
+show rotation about the solver's axis. End bars and **At limit** mark a
+stop. The travel readout gives the joint's range in mm or degrees.
+**Locked** lists world-axis components held by all the body's constraints:
+T for translation at the solver pivot and R for rotation. A grounded body
+cannot move. A **Conflict** means the current positions do not satisfy the
+row; **Redundant** means removing it would not free another motion. Select
+several rows to compare them. Clearing the selection hides the indicators.
+
 ## Driving and limits
 
 A hinge's angle and a slider's position can be driven: tick Drive in its

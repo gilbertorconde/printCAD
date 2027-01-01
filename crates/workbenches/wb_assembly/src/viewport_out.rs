@@ -3,18 +3,11 @@
 //! lines, handles, marks and labels.
 
 use crate::{
-    Anchor, AssemblyWorkbench, Clash, Joint, JointKind, Motion, Rigid, Task, exploded, joints,
-    motion,
+    Anchor, AssemblyWorkbench, Clash, Joint, JointKind, Motion, Rigid, Task, exploded, motion,
 };
 use core_document::{BodyId, FeatureId, ToolHint, ViewportHud, WorkbenchRuntimeContext};
 
-/// A joint as the view draws it: its lines, the dots at its ends and its
-/// name.
-type JointDrawing = (
-    Vec<core_document::ScreenSpaceOverlay>,
-    Vec<[f32; 2]>,
-    String,
-);
+type JointDrawing = (Vec<core_document::ScreenSpaceOverlay>, Vec<[f32; 2]>);
 
 impl AssemblyWorkbench {
     /// The pairs nearer than the clearance shown: the line between their
@@ -35,24 +28,13 @@ impl AssemblyWorkbench {
             .collect()
     }
 
-    /// The joint open in its task, else the joints selected, drawn.
-    pub(crate) fn joint_drawings(&self, ctx: &WorkbenchRuntimeContext) -> Vec<JointDrawing> {
-        let ids: Vec<FeatureId> = match &self.tab.task {
-            Some(Task::Joint { id, .. }) => vec![*id],
-            _ if !ctx.selected_features.is_empty() => ctx.selected_features.clone(),
-            _ => Self::selected_joint(ctx).into_iter().collect(),
-        };
-        let all = joints(ctx.document);
-        ids.iter()
-            .filter_map(|id| all.iter().find(|j| j.id == *id))
-            .filter_map(|joint| Self::joint_drawing(ctx, joint))
-            .collect()
-    }
-
     /// A joint drawn: at each end a dot where it takes hold, its direction
     /// (a flat face's normal, an axis both ways), a square in a flat
     /// face's plane, and a dashed link between the ends.
-    fn joint_drawing(ctx: &WorkbenchRuntimeContext, joint: &Joint) -> Option<JointDrawing> {
+    pub(crate) fn joint_drawing(
+        ctx: &WorkbenchRuntimeContext,
+        joint: &Joint,
+    ) -> Option<JointDrawing> {
         if joint.feature.kind == JointKind::Ground {
             return None;
         }
@@ -111,7 +93,7 @@ impl AssemblyWorkbench {
                     .with_alpha(0.8),
             );
         }
-        Some((lines, dots, joint.name.clone()))
+        Some((lines, dots))
     }
 
     /// The clashes shown, each where it sits on screen.
@@ -198,18 +180,21 @@ impl AssemblyWorkbench {
         ctx: &WorkbenchRuntimeContext,
     ) -> Option<core_document::StatusItems> {
         let free = self.freedom_now(ctx);
-        if free.is_empty() {
+        if free.is_empty() && self.unmet_now(ctx).is_empty() {
             return None;
         }
         let pal = ctx.sketch_palette;
-        let open: usize = free.iter().map(|(_, m)| m.len()).sum();
+        let open: usize = free.iter().map(|d| d.motions.len()).sum();
         let extra = self.redundant_now(ctx).len();
         let extra = match extra {
             0 => String::new(),
             1 => ", 1 joint redundant".to_string(),
             n => format!(", {n} joints redundant"),
         };
-        let state = if open == 0 {
+        let conflicts = self.unmet_now(ctx).len();
+        let state = if conflicts > 0 {
+            (pal.conflict, format!("{conflicts} unmet{extra}"))
+        } else if open == 0 {
             (pal.fully_constrained, format!("Fully placed{extra}"))
         } else {
             (
@@ -221,7 +206,7 @@ impl AssemblyWorkbench {
             )
         };
         let selection = Self::body_to_move(ctx).and_then(|body| {
-            let (_, motions) = free.iter().find(|(b, _)| *b == body)?;
+            let motions = &free.iter().find(|d| d.body == body)?.motions;
             let name = ctx
                 .document
                 .body(body)
@@ -283,9 +268,6 @@ impl AssemblyWorkbench {
                 core_document::ScreenSpaceOverlay::new(a, b, ctx.sketch_palette.conflict, 2.0)
             })
             .collect();
-        for (joint, _, _) in self.joint_drawings(ctx) {
-            lines.extend(joint);
-        }
         if let Some(body) = self.handled_body(ctx) {
             lines.extend(self.tab.handles.drawing(ctx, body).overlays);
         }
@@ -344,13 +326,6 @@ impl AssemblyWorkbench {
                 )
             })
             .collect();
-        for (_, dots, _) in self.joint_drawings(ctx) {
-            marks.extend(
-                dots.into_iter().map(|p| {
-                    core_document::ScreenSpaceMark::dot(p, 4.0, ctx.sketch_palette.selected)
-                }),
-            );
-        }
         if let Some(pos) = self.centre_of_mass_on_screen(ctx) {
             marks.push(core_document::ScreenSpaceMark::crosshair(
                 pos,
@@ -413,23 +388,6 @@ impl AssemblyWorkbench {
             })
             .chain(com)
             .chain(near)
-            .chain(
-                self.joint_drawings(ctx)
-                    .into_iter()
-                    .filter_map(|(_, dots, name)| {
-                        let [a, b] = dots.as_slice().try_into().ok()?;
-                        let [a, b]: [[f32; 2]; 2] = [a, b];
-                        Some(
-                            core_document::ScreenSpaceLabel::new(
-                                [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0 - 14.0],
-                                name,
-                                ctx.sketch_palette.selected,
-                                11.0,
-                            )
-                            .pill(),
-                        )
-                    }),
-            )
             .chain(
                 self.handled_body(ctx)
                     .into_iter()
