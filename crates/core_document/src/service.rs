@@ -1023,6 +1023,57 @@ impl DocumentService {
             .collect()
     }
 
+    /// Existing seeds and every body connected to them by a bench's active
+    /// relationships, in document body order. Missing seeds are ignored;
+    /// visibility and document state are unchanged.
+    pub fn connected_bodies(&self, document: &Document, seeds: &[BodyId]) -> Vec<BodyId> {
+        if seeds.is_empty() {
+            return Vec::new();
+        }
+        let bodies = document.bodies();
+        let indices: HashMap<_, _> = bodies
+            .iter()
+            .enumerate()
+            .map(|(index, body)| (body.id, index))
+            .collect();
+        let mut edges = Vec::new();
+        for bench in self.benches() {
+            bench.body_connections(document, &mut edges);
+        }
+        let mut neighbors = vec![Vec::new(); bodies.len()];
+        for (a, b) in edges {
+            if a != b
+                && let (Some(&a), Some(&b)) = (indices.get(&a), indices.get(&b))
+            {
+                neighbors[a].push(b);
+                neighbors[b].push(a);
+            }
+        }
+        let mut connected = vec![false; bodies.len()];
+        let mut pending = Vec::new();
+        for seed in seeds {
+            if let Some(&index) = indices.get(seed)
+                && !connected[index]
+            {
+                connected[index] = true;
+                pending.push(index);
+            }
+        }
+        while let Some(index) = pending.pop() {
+            for &neighbor in &neighbors[index] {
+                if !connected[neighbor] {
+                    connected[neighbor] = true;
+                    pending.push(neighbor);
+                }
+            }
+        }
+        bodies
+            .iter()
+            .zip(connected)
+            .filter_map(|(body, connected)| connected.then_some(body.id))
+            .collect()
+    }
+
     /// Every bench's property hints, merged.
     pub fn property_hints(&self) -> PropertyHints {
         let mut hints = PropertyHints::default();

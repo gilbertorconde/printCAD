@@ -182,6 +182,7 @@ impl PrintCadApp {
         let ink = [ink[0], ink[1], ink[2]];
         for thread in document.derived().cosmetic_threads() {
             let shown = document.imported_body_effective_visible(thread.body)
+                && self.session.tools.temporary.shows(thread.body)
                 && document
                     .get_feature_meta(thread.feature)
                     .is_some_and(|node| node.visible);

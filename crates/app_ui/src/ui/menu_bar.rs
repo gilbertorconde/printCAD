@@ -644,6 +644,22 @@ pub fn draw_menu_bar(
                             }
                             if item_needing_document(
                                 ui,
+                                "Isolate connected parts",
+                                None,
+                                have_document,
+                            ) {
+                                commands.push(UiCommand::FocusConnected);
+                            }
+                            if item_needing_document(
+                                ui,
+                                "Isolate touching parts",
+                                None,
+                                have_document,
+                            ) {
+                                commands.push(UiCommand::FocusTouching);
+                            }
+                            if item_needing_document(
+                                ui,
                                 "Show all bodies",
                                 key("view.show_all"),
                                 have_document,

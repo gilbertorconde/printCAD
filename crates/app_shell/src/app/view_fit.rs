@@ -189,9 +189,11 @@ impl PrintCadApp {
             .previews
             .iter()
             .filter(|(body, _)| {
-                self.session
-                    .document
-                    .imported_body_effective_visible(**body)
+                self.session.tools.temporary.shows(**body)
+                    && self
+                        .session
+                        .document
+                        .imported_body_effective_visible(**body)
             })
             .filter_map(|(_, preview)| preview.tool.bounds())
             .map(|(lo, hi)| (Vec3::from_array(lo), Vec3::from_array(hi)));

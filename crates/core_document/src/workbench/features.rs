@@ -215,6 +215,11 @@ pub trait BenchFeatures {
         Vec::new()
     }
 
+    /// Append active, undirected relationships between existing bodies.
+    /// Called once per connected-body query, independent of the active
+    /// bench. Leave out suppressed or invalid links and the world.
+    fn body_connections(&self, _document: &Document, _edges: &mut Vec<(BodyId, BodyId)>) {}
+
     /// Remove an owned feature and settle what depended on it: features
     /// it hid come back, its body rebuilds. `false` when nothing was
     /// removed.

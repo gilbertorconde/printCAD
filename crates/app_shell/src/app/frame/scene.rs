@@ -262,9 +262,11 @@ impl PrintCadApp {
             .derived()
             .imported_geometries()
             .filter(|(body_id, _)| {
-                self.session
-                    .document
-                    .imported_body_effective_visible(**body_id)
+                self.session.tools.temporary.shows(**body_id)
+                    && self
+                        .session
+                        .document
+                        .imported_body_effective_visible(**body_id)
             })
             .map(|(body_id, geometry)| {
                 // Selection is painted by the overlay below, never by a
