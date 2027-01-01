@@ -691,8 +691,40 @@ impl SketchWorkbench {
         sketch: &Sketch,
         proj: &SketchProjector,
     ) -> Vec<glyphs::Glyph> {
-        let lit = self.lit_constraints(|| std::sync::Arc::new(relations::Relations::of(sketch)));
-        self.build_glyphs(ctx, sketch, proj, &lit, &self.bound_dimensions(ctx))
+        let relations =
+            std::cell::LazyCell::new(|| std::sync::Arc::new(relations::Relations::of(sketch)));
+        let lit = self.lit_constraints(|| relations.clone());
+        let related = self.related_dimensions(|| relations.clone());
+        self.build_glyphs(
+            ctx,
+            sketch,
+            proj,
+            &lit,
+            &self.bound_dimensions(ctx),
+            related.as_ref(),
+        )
+    }
+
+    fn related_dimensions(
+        &self,
+        relations: impl FnOnce() -> std::sync::Arc<relations::Relations>,
+    ) -> Option<HashSet<Uuid>> {
+        if !self.tab.related_dimensions {
+            return None;
+        }
+        let relations = relations();
+        let mut ids = self.tab.selected_constraints.clone();
+        let held = self
+            .tab
+            .selected_constraints
+            .iter()
+            .flat_map(|&c| relations.held_by(c));
+        for element in self.tab.selected.iter().copied().chain(held) {
+            ids.extend(relations.constraints_on(element));
+        }
+        ids.extend(self.tab.dim_edit.as_ref().map(|edit| edit.constraint));
+        ids.extend(self.tab.label_drag.as_ref().map(|drag| drag.constraint));
+        Some(ids)
     }
 
     /// The constraints whose glyphs draw lit: the selected ones, the one
@@ -719,6 +751,7 @@ impl SketchWorkbench {
         proj: &SketchProjector,
         lit: &HashSet<Uuid>,
         bound: &HashSet<Uuid>,
+        related: Option<&HashSet<Uuid>>,
     ) -> Vec<glyphs::Glyph> {
         glyphs::build(
             sketch,
@@ -729,6 +762,8 @@ impl SketchWorkbench {
             self.tab.parked_layer,
             self.options.dimension_labels,
             self.options.appearance.label_px(ctx.pixels_per_point),
+            self.tab.arrange_dimensions,
+            related,
             &mut self.frame.arrangement(),
         )
     }
@@ -925,9 +960,18 @@ impl SketchWorkbench {
             parked: self.tab.parked_layer,
             lit: self.lit_constraints(|| self.frame_relations(feature)),
             bound: self.bound_dimensions(ctx),
+            aligned: self.tab.arrange_dimensions,
+            related: self.related_dimensions(|| self.frame_relations(feature)),
         };
         self.frame.glyphs(key.clone(), || {
-            let glyphs = self.build_glyphs(ctx, &feature.sketch, proj, &key.lit, &key.bound);
+            let glyphs = self.build_glyphs(
+                ctx,
+                &feature.sketch,
+                proj,
+                &key.lit,
+                &key.bound,
+                key.related.as_ref(),
+            );
             let look = &self.options.appearance;
             let size = look.label_px(ctx.pixels_per_point);
             frame_memo::GlyphDraw {
@@ -1062,6 +1106,46 @@ mod tests {
         let proj = SketchProjector::new(&ctx, feature.plane);
         let drawn = wb.frame_overlays(&ctx, &feature, &proj, &ctx.sketch_palette);
         (drawn.base, wb.frame_glyphs(&ctx, &feature, &proj))
+    }
+
+    #[test]
+    fn selection_only_follows_geometry_not_hover_and_restores_unrelated_dimensions() {
+        let mut sketch = Sketch::new("s");
+        let [a, b, c, d] = [(0., 0.), (5., 0.), (0., 3.), (4., 3.)].map(|(x, y)| {
+            sketch.add_geometry(GeometryElement::Point(Point::new(Vec2D::new(x, y))))
+        });
+        let first = sketch.add_geometry(GeometryElement::Line(Line::new(a, b)));
+        let second = sketch.add_geometry(GeometryElement::Line(Line::new(c, d)));
+        let length = sketch.add_constraint(ConstraintKind::Length {
+            line: first,
+            length: 5.,
+        });
+        sketch.add_constraint(ConstraintKind::DistanceX {
+            a: c,
+            b: Some(d),
+            value: 4.,
+        });
+        let mut doc = Document::new("test");
+        let id = doc
+            .add_feature(SketchFeature::new(sketch, SketchPlane::xy()), "s".into())
+            .unwrap();
+        let mut wb = SketchWorkbench::default();
+        let shown = |wb: &mut SketchWorkbench, doc: &mut Document| frame(doc, wb, id, 100., 20.).1;
+        let all = shown(&mut wb, &mut doc);
+        assert_eq!(all.labels.len(), 2);
+        wb.tab.related_dimensions = true;
+        assert!(shown(&mut wb, &mut doc).labels.is_empty());
+        wb.tab.selected.insert(second);
+        let one = shown(&mut wb, &mut doc);
+        assert_eq!(one.labels.len(), 1);
+        assert_eq!(one.labels[0].text, all.labels[1].text);
+        wb.tab.selected.clear();
+        wb.tab.selected_constraints.insert(length);
+        let picked = shown(&mut wb, &mut doc);
+        assert_eq!(picked.labels.len(), 1);
+        assert_eq!(picked.labels[0].text, all.labels[0].text);
+        wb.tab.related_dimensions = false;
+        assert_eq!(shown(&mut wb, &mut doc).labels.len(), 2);
     }
 
     /// The elements and the glyphs are kept while the pointer moves and

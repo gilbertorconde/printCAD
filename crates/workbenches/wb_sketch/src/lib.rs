@@ -704,6 +704,9 @@ struct Tab {
     constraint_kind_filter: ConstraintFilter,
     /// The glyphs drawn are the parked constraints', not the others'.
     parked_layer: bool,
+    /// Automatic dimension rows and the edited sketch's selection filter.
+    arrange_dimensions: bool,
+    related_dimensions: bool,
     /// The edited sketch cuts the scene at its plane, refreshed each frame
     /// for the toolbar.
     section_view: bool,
@@ -1043,6 +1046,7 @@ impl SketchWorkbench {
         self.tab.health = None;
         self.tab.node_edit = None;
         self.tab.selected.clear();
+        self.tab.related_dimensions = false;
         self.tab.hovered = None;
         self.tab.hover_from_panel = false;
         self.tab.hovered_constraint = None;
