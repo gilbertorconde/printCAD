@@ -305,6 +305,7 @@ impl PrintCadApp {
                 }
             }
             UiCommand::BodyEdit { body, edit } => self.apply_body_edit(body, edit),
+            UiCommand::Orientations(action) => self.orientation_action(action),
             UiCommand::CheckForUpdates => self.check_app_release(false),
             UiCommand::PickTexturePicture { body, index } => {
                 self.start_file_dialog(FileDialogKind::TexturePicture(body, index));
@@ -944,7 +945,11 @@ impl PrintCadApp {
 
     /// A change a body menu asked for, one undo step, run as the command
     /// a script would call.
-    fn apply_body_edit(&mut self, body: core_document::BodyId, edit: crate::contract::BodyEdit) {
+    pub(super) fn apply_body_edit(
+        &mut self,
+        body: core_document::BodyId,
+        edit: crate::contract::BodyEdit,
+    ) {
         use crate::contract::BodyEdit;
         let (id, args) = crate::app::scripts::body_edit_call(body, &edit);
         let args = match args {
@@ -989,6 +994,7 @@ impl PrintCadApp {
                 return;
             }
             BodyEdit::PrintOn(crate::contract::PrintOn::Face(_)) => "Print on this face",
+            BodyEdit::PrintOn(crate::contract::PrintOn::Direction(_)) => "Print orientation",
             BodyEdit::PrintOn(crate::contract::PrintOn::AsModelled) => "Print as modelled",
             BodyEdit::PrintOn(crate::contract::PrintOn::Auto) => "Print on its best face",
         };

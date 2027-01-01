@@ -214,6 +214,7 @@ pub struct UiFrameInputs<'a> {
     pub paste_pressed: bool,
     /// The print layout the view shows, while its task is open.
     pub print_layout: Option<&'a doc_render::print_layout::Layout>,
+    pub orientations: Option<&'a super::OrientationView>,
     /// How many vertices and triangles of the armed scan are marked.
     pub marking: Option<(usize, usize)>,
     /// What the active tab's file and its linked files ask of the user.
