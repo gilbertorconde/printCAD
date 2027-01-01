@@ -15,6 +15,14 @@ use egui::Ui;
 /// left panel and the strip under the view. Every hook draws nothing by
 /// default.
 pub trait BenchUi {
+    /// What clicking the task status or the matching viewport badge does.
+    fn status_action(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// Toggle the bench's status details without changing the document.
+    fn toggle_status(&mut self) {}
+
     /// Draw the strip under the view, while
     /// [`core_document::BenchTools::has_viewport_strip`].
     fn ui_viewport_strip(&mut self, _ui: &mut Ui, _ctx: &mut WorkbenchRuntimeContext) {}

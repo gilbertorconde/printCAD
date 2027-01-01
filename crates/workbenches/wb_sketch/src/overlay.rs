@@ -5,6 +5,9 @@
 //! sketches *not* being edited. Colors come from the runtime context's
 //! sketch palette.
 
+#[cfg(feature = "egui")]
+pub(crate) mod freedom;
+
 use std::collections::HashSet;
 
 use core_document::{ScreenSpaceMark, ScreenSpaceOverlay, SketchPalette, WorkbenchRuntimeContext};
@@ -73,6 +76,10 @@ impl<'a> SketchProjector<'a> {
             plane,
             extent: std::cell::OnceCell::new(),
         }
+    }
+
+    pub(super) fn viewport_size(&self) -> glam::Vec2 {
+        glam::vec2(self.ctx.viewport.2 as f32, self.ctx.viewport.3 as f32)
     }
 
     /// Whether anything in the sketch box `lo..hi` can be on screen: it
@@ -615,7 +622,7 @@ fn push_snap_guide(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn push_element(
+pub(crate) fn push_element(
     out: &mut Overlays,
     proj: &SketchProjector,
     pal: &SketchPalette,

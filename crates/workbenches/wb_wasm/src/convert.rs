@@ -285,7 +285,7 @@ pub(crate) fn menu_scope(scope: &core_document::MenuScope) -> Option<bench_api::
         M::StartPage => bench_api::MenuScope::StartPage,
         M::EditMenu => bench_api::MenuScope::EditMenu,
         M::Popup(tag) => bench_api::MenuScope::Popup(tag.clone()),
-        M::TreeComponent(_) => return None,
+        M::TreeComponent(_) | M::ViewportFace { .. } => return None,
     })
 }
 
