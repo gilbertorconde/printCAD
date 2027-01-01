@@ -45,20 +45,18 @@ impl AssemblyWorkbench {
             return;
         }
         if kind.as_deref() == Some(EXPLODED_KIND) {
-            self.put_back_explosion(ctx);
-            let placements = all_placements(ctx);
+            self.tab.group_seen = ctx.selected_body_id;
             let at = exploded::view_of(ctx.document, id).map_or(0.0, |v| v.steps.len() as f32);
             self.tab.task = Some(Task::Explode {
-                placements,
                 spread: 0.0,
                 steps: Box::new(Stepping {
                     view: Some(id),
+                    name: feature_name(ctx, id),
                     at,
                     shift: [0.0, 0.0, 20.0],
                     ..Stepping::default()
                 }),
             });
-            self.show_steps(ctx);
             return;
         }
         if kind.as_deref() == Some(GROUP_KIND) {
@@ -149,8 +147,12 @@ impl AssemblyWorkbench {
                 stepwise: false,
                 ..Default::default()
             }),
-            Task::Explode { .. } => Some(core_document::TaskInfo {
+            Task::Explode { steps, .. } => Some(core_document::TaskInfo {
                 title: "Exploded view".to_string(),
+                subtitle: steps
+                    .view
+                    .map(|id| feature_name(ctx, id))
+                    .unwrap_or_default(),
                 icon: "scale-geometry",
                 confirmable: false,
                 stepwise: false,

@@ -8190,16 +8190,16 @@ assert(math.abs(last.speed - 28 * math.pi / 2) < 0.1,
 
 `pc.asm.exploded_view`: Keep an exploded view: steps, each turning, spreading and shifting some bodies, played in order.
 
-- `steps` (list): {{bodies = {ids}, shift = {x, y, z}, turn = {...}, radial = {...}}, ...}, in the order they play
+- `steps` (list, optional): {{bodies = {ids}, shift = {x, y, z}, turn = {...}, radial = {...}}, ...}, in the order they play; required for a new view, kept when omitted for an existing view
 - `view` (id, optional): A view to change, rather than a new one
-- `name` (string, optional): A new view's name in the tree
+- `name` (string, optional): The view's name in the tree, new or existing
 - Returns the view's id
 
 Notes:
 
 - Each step moves its bodies on from the steps before it: first turned by `turn`, then pushed out by `radial`, then moved by `shift`, mm in world space. A step needs both `bodies` and `shift` ({0, 0, 0} for none); `turn` and `radial` may be left out.
 - `turn = {point = {x, y, z}, axis = {x, y, z}, degrees = a}` turns the bodies about the line through `point` along `axis`. `radial = {centre = {x, y, z}, distance = d}` pushes each body `d` mm straight away from `centre`, measured from the middle of its box; with `axis = {x, y, z}` it pushes square away from the line through `centre` along it.
-- Making it moves nothing: `asm.explode_at` answers where it puts the bodies. `view` changes a view already made, keeping its id.
+- Making or editing it moves nothing: `asm.explode_at` answers display poses, leaving component placements, joints and manufacturing output untouched. `view` changes an existing exploded arrangement, keeping its id. `name` names a new arrangement or explicitly renames that existing feature. When changing an existing view, omit `steps` to keep its steps, including arbitrary rotation axes and radial settings; a new view requires `steps`. An empty list keeps an arrangement with no displacement.
 
 See also `pc.asm.explode_at`.
 
@@ -8218,6 +8218,8 @@ local view = pc.asm.exploded_view{steps = {
   {bodies = {lid}, shift = {0, 0, 20}},
   {bodies = {base}, shift = {-15, 0, 0}},
 }}
+pc.asm.exploded_view{view = view, name = "Lid removal"}
+assert(pc.doc.feature{id = view}.name == "Lid removal", "renamed under the same id")
 for _, p in ipairs(pc.asm.explode_at{view = view, at = 2}) do
   if p.body == lid then assert(p.translation[3] == 20) end
   if p.body == base then assert(p.translation[1] == -15) end
