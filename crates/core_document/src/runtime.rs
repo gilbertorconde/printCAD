@@ -454,6 +454,8 @@ pub enum HostRequest {
     /// Switch the active workbench (Design's "Edit sketch" jumps to
     /// the sketcher, which picks the active object up as its session).
     SwitchWorkbench(crate::WorkbenchId),
+    /// Frame the supplied world-space bounds without changing selection.
+    FrameBounds { min: [f32; 3], max: [f32; 3] },
     /// Look square onto this plane.
     OrientCamera(CameraOrientRequest),
     /// End the active bench's edit session; the host also returns to the
@@ -518,7 +520,7 @@ impl HostRequest {
             | HostRequest::CloseToolGesture { .. }
             | HostRequest::UndoToolGesture { .. } => 1,
             HostRequest::StartOn { .. } | HostRequest::SwitchWorkbench(_) => 2,
-            HostRequest::OrientCamera(_) => 3,
+            HostRequest::OrientCamera(_) | HostRequest::FrameBounds { .. } => 3,
             HostRequest::FinishEditing => 4,
             HostRequest::SaveFile { .. }
             | HostRequest::SaveFiles(_)

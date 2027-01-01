@@ -510,7 +510,7 @@ impl DesignWorkbench {
         };
         f.gap(GapSize::Small);
         f.note(NoteKind::Error, Some("Recompute failed"), error);
-        if built.refused_edges.failing.is_empty() {
+        if built.refused_edges.failing.is_empty() || node.dirty || changed {
             self.tab.hovered_failing = None;
         } else {
             f.gap(GapSize::Small);
@@ -519,10 +519,16 @@ impl DesignWorkbench {
             let rows = crate::failing::rows(
                 f,
                 &built.refused_edges.failing,
-                crate::failing::asked_size(&feature),
+                ctx.document
+                    .read_feature::<DesignFeature>(feature_id)
+                    .as_ref()
+                    .and_then(crate::failing::asked_size),
                 largest,
                 sharp,
             );
+            if rows.show {
+                crate::failing::show_failed(ctx, feature_id);
+            }
             if rows.leave_sharp
                 && let Err(why) = crate::failing::leave_sharp(ctx, feature_id)
             {
@@ -1485,6 +1491,54 @@ mod tests {
         };
         wb.task_event(&mut ctx, id, &hover);
         assert_eq!(wb.tab.hovered_failing, Some(1));
+    }
+
+    #[test]
+    fn a_refusal_frames_the_reported_edge_and_only_applies_a_confirmed_fit() {
+        let Scene { mut doc, pad, .. } = scene();
+        let body = doc.get_feature_meta(pad).unwrap().body;
+        let chamfer=serde_json::from_value::<DesignFeature>(serde_json::json!({"Chamfer":{"size":8.0,"size2":4.0,"mode":"TwoDistances","edges":"All"}})).unwrap();
+        let id = doc
+            .add_feature_in_body(chamfer, "Chamfer".into(), body)
+            .unwrap();
+        let mut wb = DesignWorkbench::default();
+        open(&mut wb, &panel(), &mut doc, id);
+        doc.clear_feature_dirty(id);
+        let mut refusal = kernel_api::EdgeRefusal {
+            failing: vec![kernel_api::FailingEdge {
+                points: vec![[2., 5., 1.], [2., 1., 1.]],
+                fits: Some(0.8),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        doc.derived_mut()
+            .set_feature_failure(id, "Cannot bevel".into(), refusal.clone());
+        assert_eq!(crate::failing::largest_size(&doc, id), None);
+        let mut ctx = core_document::testing::ctx(&mut doc);
+        ctx.active_document_object = Some(id);
+        let seq = ctx.document.mutation_seq();
+        crate::failing::show_failed(&mut ctx, id);
+        assert_eq!(
+            ctx.take_requests(),
+            [core_document::HostRequest::FrameBounds {
+                min: [2., 1., 1.],
+                max: [2., 5., 1.]
+            }]
+        );
+        assert_eq!(seq, ctx.document.mutation_seq());
+        refusal.fits = Some(0.5);
+        ctx.document
+            .derived_mut()
+            .set_feature_failure(id, "Cannot bevel".into(), refusal);
+        assert_eq!(crate::failing::use_largest(&mut ctx, id).unwrap(), 4.);
+        let DesignFeature::Chamfer { size, size2, .. } =
+            ctx.document.feature_as::<DesignFeature>(id).unwrap()
+        else {
+            unreachable!()
+        };
+        assert_eq!((size, size2), (4., 2.));
+        assert_eq!(crate::failing::largest_size(ctx.document, id), None);
     }
 
     /// A chamfer's sizes, bound to formulas, are lengths above zero: a drag
