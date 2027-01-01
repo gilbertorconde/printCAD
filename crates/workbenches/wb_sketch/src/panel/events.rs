@@ -211,10 +211,6 @@ impl SketchWorkbench {
 
     fn button_event(&mut self, ctx: &mut WorkbenchRuntimeContext, id: &str) {
         match id {
-            "health.close" => self.tab.health = None,
-            "health.preview" => self.preview_health(ctx),
-            "health.apply" => self.apply_health(ctx),
-            "health.show" => self.frame_finding(ctx),
             "problems" => {
                 let Some(feature) = self.frame_sketch(ctx) else {
                     return;
@@ -232,6 +228,10 @@ impl SketchWorkbench {
             "solve_now" => self.solve_from_panel(ctx),
             "picker.close" => self.tab.sketch_picker = None,
             "picker.merge" => self.merge_sketches(ctx),
+            "health.close" => self.tab.health = None,
+            "health.preview" => self.preview_health(ctx),
+            "health.apply" => self.apply_health(ctx),
+            "health.show" => self.frame_finding(ctx),
             "array.make" => {
                 self.array_selection(ctx);
             }
@@ -619,7 +619,6 @@ impl SketchWorkbench {
 
     fn choice_event(&mut self, ctx: &mut WorkbenchRuntimeContext, id: &str, index: usize) {
         match id {
-            "health.finding" => self.choose_finding(ctx, index),
             "display.labels" => {
                 if let Some((v, _)) = crate::glyphs::DimensionLabels::ALL.get(index) {
                     self.options.dimension_labels = *v;
@@ -631,6 +630,7 @@ impl SketchWorkbench {
                 }
             }
             "display.render_order" => self.options.construction_on_top = index == 1,
+            "health.finding" => self.choose_finding(ctx, index),
             "solver.tolerance" => {
                 if let Some(e) = TOLERANCES.get(index) {
                     self.solver_settings(ctx, serde_json::json!({"tolerance": 10f64.powi(-e)}));
