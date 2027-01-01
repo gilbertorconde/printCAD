@@ -202,6 +202,9 @@ impl PrintCadApp {
                 self.session.viewport_menu = None;
                 self.repeat_last_tool();
             }
+            UiCommand::ViewportFaceAction { target, action } => {
+                self.viewport_face_action(target, action);
+            }
             UiCommand::LookAtFace { body, face } => {
                 self.session.viewport_menu = None;
                 self.look_at_face(body, face);
@@ -214,9 +217,6 @@ impl PrintCadApp {
             UiCommand::SelectLevel(level) => {
                 self.session.select_level(level);
                 self.redraw_needed = true;
-            }
-            UiCommand::ViewportFaceAction { target, action } => {
-                self.viewport_face_action(target, action);
             }
             UiCommand::Similar(action) => self.similar_action(action),
             UiCommand::CloseViewportMenu => {
