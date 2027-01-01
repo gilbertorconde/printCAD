@@ -440,6 +440,14 @@ impl PrintCadApp {
                     self.switch_workbench_for_flow(workbench);
                 }
             }
+            HostRequest::FrameBounds { min, max } => {
+                let (center, radius) =
+                    crate::app::view_fit::aabb_fit_center_radius(min.into(), max.into());
+                self.session
+                    .view
+                    .camera
+                    .reset_to_fit(center, radius, &self.user_settings.camera);
+            }
             HostRequest::OrientCamera(orient) => {
                 self.session.view.camera.orient_to_plane(
                     glam::Vec3::from_array(orient.plane_origin),
