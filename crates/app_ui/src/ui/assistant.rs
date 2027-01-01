@@ -6,8 +6,11 @@
 //! folded away, the tools it called, its plan, its requests for
 //! permission), and a box to write in: Enter sends, Shift+Enter starts a
 //! new line, Up in an empty box brings back the last message sent, and `@`
-//! lists the open files and the selection to mention, each a chip in the
-//! text that Backspace or Delete takes away whole. The
+//! lists the open files, selection and notes to mention, each a chip in the
+//! text that Backspace or Delete takes away whole. Geometry also has
+//! numbered buttons in message order: a click shows the whole group and
+//! emphasizes that number, lost references say so, and Hide clears the
+//! viewport's references without changing the message. The
 //! agent's messages are markdown; each message copies from a button shown
 //! on hover, and the header (or Alt+Up and Alt+Down) jumps between the
 //! user's own messages. The history button beside the tabs lists the
@@ -25,9 +28,10 @@ use ui_kit::widgets::{
 use ui_kit::{mono, sans, sans_medium};
 
 use super::UiCommand;
+use crate::contract::{ReferenceView, reference_color};
 use agents::acp::{OptionValue, SessionOption};
 use assistant::Approval;
-use assistant::mentions::{Mention, MentionOption, find_tokens};
+use assistant::mentions::{Mention, MentionOption, find_tokens, geometry_in_text};
 use assistant::{Chat, ChatEntry, ChatStatus, PastChat};
 
 /// The panel's own state: whether it shows, the chat on screen and what
@@ -147,6 +151,8 @@ pub struct AssistantInputs<'a> {
     pub mentions: &'a [(uuid::Uuid, Vec<MentionOption>)],
     /// The closed chats the history offers, newest first.
     pub past_chats: &'a [PastChat],
+    /// Geometry references currently shown in the viewport.
+    pub references: Option<&'a ReferenceView>,
 }
 
 /// What the panel asked for beyond commands.
@@ -177,6 +183,7 @@ pub fn draw_assistant(
         paste_pressed,
         mentions,
         past_chats,
+        references,
     } = inputs;
     // A chat opened since last frame takes the screen; one closed gives it
     // back to the last.
@@ -273,6 +280,30 @@ pub fn draw_assistant(
                 }
                 let scroll = state.scroll.entry(chat.id.clone()).or_default();
                 chat_header(ui, chat, scroll, commands);
+                if let Some(view) = references.filter(|view| view.chat == chat.id) {
+                    ui.horizontal_wrapped(|ui| {
+                        let lost = view.lost.get(view.focus).copied().unwrap_or(true);
+                        let status = if lost { " · lost" } else { "" };
+                        ui.label(
+                            RichText::new(format!(
+                                "Reference {} of {}{status}",
+                                view.focus + 1,
+                                view.mentions.len()
+                            ))
+                            .font(sans(FONT_XS))
+                            .color(if lost { WARNING } else { TEXT2 }),
+                        );
+                        let hide = small_secondary_button(ui, "Hide references");
+                        super::widget_map::note(
+                            ui.ctx(),
+                            || format!("assistant-references:{}:hide", chat.id),
+                            hide.rect,
+                        );
+                        if hide.clicked() {
+                            commands.push(UiCommand::ClearReferences);
+                        }
+                    });
+                }
                 // Alt+Up and Alt+Down jump while the panel is in use.
                 if ui.rect_contains_pointer(panel)
                     || ui.memory(|m| m.focused().is_some_and(|f| f == input_id(chat)))
@@ -302,8 +333,16 @@ pub fn draw_assistant(
                         ..Default::default()
                     }))
                     .show(ui, |ui| {
-                        queued_list(ui, chat, &mut state.queued_edits, commands);
-                        input(ui, chat, draft, options, paste_pressed, commands);
+                        queued_list(ui, chat, &mut state.queued_edits, references, commands);
+                        input(
+                            ui,
+                            chat,
+                            draft,
+                            options,
+                            paste_pressed,
+                            references,
+                            commands,
+                        );
                     });
                 let scroll = state.scroll.entry(chat.id.clone()).or_default();
                 let land_on = scroll
@@ -330,7 +369,9 @@ pub fn draw_assistant(
                                         ("entry", &chat.id, index),
                                         force,
                                         |ui| {
-                                            draw_entry(ui, chat, index, entry, commands);
+                                            draw_entry(
+                                                ui, chat, index, entry, references, commands,
+                                            );
                                         },
                                     )
                                     .rect;
@@ -1053,6 +1094,7 @@ fn draw_entry(
     chat: &Chat,
     index: usize,
     entry: &ChatEntry,
+    references: Option<&ReferenceView>,
     commands: &mut Vec<UiCommand>,
 ) {
     match entry {
@@ -1074,6 +1116,15 @@ fn draw_entry(
                                 .wrap(),
                         );
                     }
+                    reference_chips(
+                        ui,
+                        &chat.id,
+                        &format!("entry:{index}"),
+                        text,
+                        mentions,
+                        references,
+                        commands,
+                    );
                     if !attachments.is_empty() {
                         ui.horizontal_wrapped(|ui| {
                             for name in attachments {
@@ -1279,6 +1330,7 @@ fn queued_list(
     ui: &mut egui::Ui,
     chat: &Chat,
     edits: &mut std::collections::HashMap<(String, u64), QueuedEdit>,
+    references: Option<&ReferenceView>,
     commands: &mut Vec<UiCommand>,
 ) {
     // An editor whose message went, or was closed elsewhere, is let go.
@@ -1343,7 +1395,9 @@ fn queued_list(
                     });
                 });
                 match edits.get_mut(&key) {
-                    Some(edit) if queued.editing => queued_editor(ui, chat, queued, edit, commands),
+                    Some(edit) if queued.editing => {
+                        queued_editor(ui, chat, queued, edit, references, commands);
+                    }
                     _ => {
                         ui.add(
                             egui::Label::new(with_chips(
@@ -1352,6 +1406,15 @@ fn queued_list(
                                 TEXT2,
                             ))
                             .wrap(),
+                        );
+                        reference_chips(
+                            ui,
+                            &chat.id,
+                            &format!("queued:{}", queued.id),
+                            &queued.text,
+                            &queued.mentions,
+                            references,
+                            commands,
                         );
                     }
                 }
@@ -1456,6 +1519,7 @@ fn queued_editor(
     chat: &Chat,
     queued: &assistant::Queued,
     edit: &mut QueuedEdit,
+    references: Option<&ReferenceView>,
     commands: &mut Vec<UiCommand>,
 ) {
     let id = egui::Id::new(("assistant_queued", &chat.id, queued.id));
@@ -1499,6 +1563,15 @@ fn queued_editor(
             .layouter(&mut chips)
             .desired_rows(2)
             .desired_width(ui.available_width()),
+    );
+    reference_chips(
+        ui,
+        &chat.id,
+        &format!("queued:{}", queued.id),
+        &edit.text,
+        &queued.mentions,
+        references,
+        commands,
     );
     if !edit.focused {
         edit.focused = true;
@@ -1628,6 +1701,7 @@ fn input(
     draft: &mut String,
     options: &[MentionOption],
     paste_pressed: bool,
+    references: Option<&ReferenceView>,
     commands: &mut Vec<UiCommand>,
 ) {
     // A resting chat takes a message too: sending wakes it.
@@ -1777,6 +1851,15 @@ fn input(
                         option: option.clone(),
                     });
                 }
+                reference_chips(
+                    ui,
+                    &chat.id,
+                    "draft",
+                    draft,
+                    &chat.mentions,
+                    references,
+                    commands,
+                );
                 ui.horizontal(|ui| {
                     attach_menu(ui, chat, open, commands);
                     // Send (or Stop) keeps the right end; the options take
@@ -1824,6 +1907,73 @@ fn input(
             text: std::mem::take(draft),
         });
     }
+}
+
+/// Number geometry in message order without changing the editable or copied text.
+fn reference_chips(
+    ui: &mut egui::Ui,
+    chat: &str,
+    message: &str,
+    text: &str,
+    mentions: &[Mention],
+    references: Option<&ReferenceView>,
+    commands: &mut Vec<UiCommand>,
+) {
+    let geometry = geometry_in_text(text, mentions);
+    if geometry.is_empty() {
+        return;
+    }
+    let shown = references.filter(|view| {
+        view.chat == chat
+            && view.mentions.len() == geometry.len()
+            && view.mentions.iter().zip(&geometry).all(|(a, b)| a == *b)
+    });
+    ui.push_id(("assistant_references", chat, message), |ui| {
+        ui.horizontal_wrapped(|ui| {
+            for (focus, mention) in geometry.iter().enumerate() {
+                let active = shown.is_some_and(|view| view.focus == focus);
+                let lost = shown.is_some_and(|view| view.lost.get(focus).copied().unwrap_or(true));
+                let status = match (lost, active) {
+                    (true, true) => " · lost · active",
+                    (true, false) => " · lost",
+                    (false, true) => " · active",
+                    (false, false) => "",
+                };
+                let [r, g, b] = reference_color(focus);
+                let color = egui::Color32::from_rgb(
+                    (r * 255.0).round() as u8,
+                    (g * 255.0).round() as u8,
+                    (b * 255.0).round() as u8,
+                );
+                let response = ui
+                    .add(
+                        egui::Button::new(
+                            RichText::new(format!("{} {}{status}", focus + 1, mention.token))
+                                .font(sans(FONT_XS))
+                                .color(color),
+                        )
+                        .selected(active),
+                    )
+                    .on_hover_text(if lost {
+                        "Reference lost; the original geometry cannot be identified"
+                    } else {
+                        "Show this message's geometry references; emphasize this number"
+                    });
+                super::widget_map::note(
+                    ui.ctx(),
+                    || format!("assistant-reference:{chat}:{message}:{}", focus + 1),
+                    response.rect,
+                );
+                if response.clicked() {
+                    commands.push(UiCommand::ShowReferences {
+                        chat: chat.to_string(),
+                        mentions: geometry.iter().map(|mention| (*mention).clone()).collect(),
+                        focus,
+                    });
+                }
+            }
+        });
+    });
 }
 
 /// The tokens of `mentions`, as text.
@@ -2267,6 +2417,7 @@ mod tests {
                         paste_pressed: false,
                         mentions: &[],
                         past_chats: &[],
+                        references: None,
                     },
                     &mut Vec::new(),
                 );
@@ -2323,6 +2474,17 @@ mod tests {
         options: &[MentionOption],
         events: Vec<egui::Event>,
     ) -> Vec<UiCommand> {
+        frame_with_references(ctx, state, chats, options, None, events).0
+    }
+
+    fn frame_with_references(
+        ctx: &egui::Context,
+        state: &mut AssistantState,
+        chats: &[Chat],
+        options: &[MentionOption],
+        references: Option<&ReferenceView>,
+        events: Vec<egui::Event>,
+    ) -> (Vec<UiCommand>, egui::FullOutput) {
         let raw = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -2348,12 +2510,13 @@ mod tests {
                     paste_pressed: false,
                     mentions: &mentions,
                     past_chats: &[],
+                    references,
                 },
                 &mut commands,
             );
         });
         output.textures_delta.clear();
-        commands
+        (commands, output)
     }
 
     fn key(key: egui::Key) -> egui::Event {
@@ -2363,6 +2526,180 @@ mod tests {
             pressed: true,
             repeat: false,
             modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    fn click_at(position: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
+        vec![
+            egui::Event::PointerMoved(position),
+            egui::Event::PointerButton {
+                pos: position,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]
+    }
+
+    fn text_center(output: &egui::FullOutput, label: &str) -> egui::Pos2 {
+        output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == label => {
+                    Some(text.pos + text.galley.size() * 0.5)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing visible label: {label}"))
+    }
+
+    #[test]
+    fn geometry_chips_in_drafts_queue_and_history_show_the_ordered_set_and_clear_it() {
+        let mention = |token: &str, kind: &str| Mention {
+            token: token.into(),
+            kind: kind.into(),
+            block: format!("captured {token}"),
+        };
+        let mentions = vec![
+            mention("@selection", "selection"),
+            mention("@part.prtcad", "file"),
+            mention("@#7", "note"),
+            mention("@selection-2", "selection"),
+        ];
+        let text = "@part.prtcad @selection-2 then @#7 then @selection @selection-2";
+        let ordered = vec![
+            mentions[3].clone(),
+            mentions[2].clone(),
+            mentions[0].clone(),
+        ];
+        for location in ["draft", "queued", "editing", "sent"] {
+            let mut chat = Chat::for_test("c", ChatStatus::Ready, Vec::new());
+            let mut state = AssistantState {
+                open: true,
+                ..Default::default()
+            };
+            match location {
+                "draft" => {
+                    chat.mentions = mentions.clone();
+                    state.drafts.insert(chat.id.clone(), text.into());
+                }
+                "queued" | "editing" => {
+                    chat.mentions = mentions.clone();
+                    chat.enqueue(text.into());
+                    if location == "editing" {
+                        chat.editing_queued(chat.queued[0].id, true);
+                    }
+                }
+                "sent" => chat.entries.push(ChatEntry::User {
+                    text: text.into(),
+                    attachments: Vec::new(),
+                    mentions: mentions.clone(),
+                }),
+                _ => unreachable!(),
+            }
+            let chats = [chat];
+            let ctx = egui::Context::default();
+            ui_kit::apply_theme(&ctx);
+            frame(&ctx, &mut state, &chats, &[], Vec::new());
+            let (_, output) =
+                frame_with_references(&ctx, &mut state, &chats, &[], None, Vec::new());
+            let labels: Vec<_> = output
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text)
+                        if text.galley.text().starts_with(['1', '2', '3', '4']) =>
+                    {
+                        Some(text.galley.text())
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                labels,
+                ["1 @selection-2", "2 @#7", "3 @selection"],
+                "{location}"
+            );
+            let position = text_center(&output, "2 @#7");
+            frame(&ctx, &mut state, &chats, &[], click_at(position, true));
+            let commands = frame(&ctx, &mut state, &chats, &[], click_at(position, false));
+            let [
+                UiCommand::ShowReferences {
+                    chat,
+                    mentions,
+                    focus,
+                },
+            ] = commands.as_slice()
+            else {
+                panic!("{location}: {commands:?}");
+            };
+            assert_eq!(chat, "c");
+            assert_eq!(mentions, &ordered);
+            assert_eq!(*focus, 1);
+
+            let references = ReferenceView {
+                chat: "c".into(),
+                mentions: ordered.clone(),
+                focus: 1,
+                lost: vec![false, true, false],
+            };
+            let (_, output) =
+                frame_with_references(&ctx, &mut state, &chats, &[], Some(&references), Vec::new());
+            text_center(&output, "2 @#7 · lost · active");
+            text_center(&output, "Reference 2 of 3 · lost");
+            let position = text_center(&output, "Hide references");
+            frame_with_references(
+                &ctx,
+                &mut state,
+                &chats,
+                &[],
+                Some(&references),
+                click_at(position, true),
+            );
+            let (commands, _) = frame_with_references(
+                &ctx,
+                &mut state,
+                &chats,
+                &[],
+                Some(&references),
+                click_at(position, false),
+            );
+            assert!(
+                matches!(commands.as_slice(), [UiCommand::ClearReferences]),
+                "{location}: {commands:?}"
+            );
+            let (_, output) =
+                frame_with_references(&ctx, &mut state, &chats, &[], None, Vec::new());
+            text_center(&output, "2 @#7");
+            let mut other_capture = ReferenceView {
+                chat: "c".into(),
+                mentions: ordered.clone(),
+                focus: 1,
+                lost: vec![false, true, false],
+            };
+            other_capture.mentions[1]
+                .block
+                .push_str(" different geometry");
+            let (_, output) = frame_with_references(
+                &ctx,
+                &mut state,
+                &chats,
+                &[],
+                Some(&other_capture),
+                Vec::new(),
+            );
+            text_center(&output, "2 @#7");
+            if location == "draft" {
+                assert_eq!(state.drafts["c"], text, "viewing preserves editable text");
+                state
+                    .drafts
+                    .insert("c".into(), "@selection then @#7".into());
+                let (_, output) =
+                    frame_with_references(&ctx, &mut state, &chats, &[], None, Vec::new());
+                text_center(&output, "1 @selection");
+                text_center(&output, "2 @#7");
+            }
         }
     }
 

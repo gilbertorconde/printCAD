@@ -752,6 +752,7 @@ impl PrintCadApp {
                             .map(|p| &p.view)
                             .collect(),
                         mentions,
+                        references: self.session.tools.references.as_ref().map(|r| &r.view),
                         past_chats,
                         assistant_attention: std::mem::take(&mut self.agents.assistant_attention),
                         paste_pressed: std::mem::take(&mut self.input.paste_pressed),
@@ -1437,6 +1438,8 @@ impl PrintCadApp {
             data.marks.clear();
             data.labels.clear();
             data.images.clear();
+        } else {
+            self.draw_references(&mut data, &mut all_meshes);
         }
 
         // The print layout's plates, each the build volume's outline.
