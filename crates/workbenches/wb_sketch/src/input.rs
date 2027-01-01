@@ -1466,6 +1466,9 @@ impl SketchWorkbench {
         if self.tab.suggestion.take().is_some() {
             return InputResult::consumed();
         }
+        if self.tab.health.take().is_some() {
+            return InputResult::consumed();
+        }
         // Escape is an open dimension card's Cancel.
         if self.tab.dim_edit.is_some() {
             self.cancel_dim_edit(ctx);

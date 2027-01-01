@@ -146,6 +146,11 @@ impl Workbench for SketchWorkbench {
                 .suggestion
                 .as_ref()
                 .is_some_and(suggestions::Trial::pending)
+            || self
+                .tab
+                .health
+                .as_ref()
+                .is_some_and(health::Inspection::busy)
     }
 }
 

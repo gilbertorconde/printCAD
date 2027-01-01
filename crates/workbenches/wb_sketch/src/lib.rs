@@ -1040,6 +1040,7 @@ impl SketchWorkbench {
         self.tab.tool_state = ToolState::Idle;
         self.tab.corner_task = None;
         self.tab.suggestion = None;
+        self.tab.health = None;
         self.tab.node_edit = None;
         self.tab.selected.clear();
         self.tab.hovered = None;
