@@ -13,6 +13,7 @@ use crate::overlay::SketchProjector;
 use crate::sketch::{self, ConstraintKind, GeometryElement, Sketch, Vec2D};
 use crate::style::constraint_icon;
 
+mod lanes;
 mod layout;
 
 pub(crate) use layout::Arrangement;
@@ -1061,6 +1062,8 @@ pub(crate) fn build(
     parked: bool,
     labels: DimensionLabels,
     label_size: f32,
+    aligned: bool,
+    related: Option<&HashSet<Uuid>>,
     kept: &mut Arrangement,
 ) -> Vec<Glyph> {
     let shown = || sketch.constraints.iter().filter(|c| c.parked == parked);
@@ -1089,6 +1092,9 @@ pub(crate) fn build(
         };
 
         if c.kind.is_dimensional() {
+            if related.is_some_and(|ids| !ids.contains(&c.id)) {
+                continue;
+            }
             let Some(anchor) = dim_anchor(sketch, &c.kind) else {
                 continue;
             };
@@ -1185,6 +1191,9 @@ pub(crate) fn build(
                 }
             }
         }
+    }
+    if aligned {
+        lanes::align(&mut out, &shapes, proj, label_size);
     }
     layout::arrange(&mut out, sketch, proj, label_size, kept);
     out
