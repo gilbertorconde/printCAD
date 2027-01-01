@@ -3,6 +3,7 @@
 //! One program rather than one per file: each would link the whole crate
 //! and its dependencies again, which costs far more than running the tests.
 
+mod connections;
 mod couplings;
 mod following;
 mod formulas;

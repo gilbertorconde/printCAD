@@ -262,9 +262,11 @@ impl PrintCadApp {
             .derived()
             .imported_geometries()
             .filter(|(body_id, _)| {
-                self.session
-                    .document
-                    .imported_body_effective_visible(**body_id)
+                self.session.tools.temporary.shows(**body_id)
+                    && self
+                        .session
+                        .document
+                        .imported_body_effective_visible(**body_id)
             })
             .map(|(body_id, geometry)| {
                 // Selection is painted by the overlay below, never by a
@@ -997,6 +999,15 @@ impl PrintCadApp {
             );
         }
         self.measure_paints(all_meshes, &mut overlay_bodies);
+        let filter = &self.session.tools.temporary;
+        if filter.active() {
+            all_meshes.retain(|mesh| {
+                !overlay_bodies.iter().any(|(slot, body)| {
+                    *slot == mesh.id && !filter.shows(core_document::BodyId(*body))
+                })
+            });
+            overlay_bodies.retain(|(_, body)| filter.shows(core_document::BodyId(*body)));
+        }
         self.finish_paints(all_meshes, overlay_bodies);
     }
 

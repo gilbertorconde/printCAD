@@ -1230,13 +1230,17 @@ impl UiLayer {
             Self::unsaved_log_notice(ui.ctx(), viewport, batches, &below, &mut out.commands);
         }
         let document = &*inputs.document;
-        if let Some(kept) = document.isolation() {
+        if let Some(label) = inputs.temporary_view {
+            if hud::draw_isolation(ui.ctx(), viewport, &[label], true) {
+                out.commands.push(UiCommand::LeaveIsolation);
+            }
+        } else if let Some(kept) = document.isolation() {
             let names: Vec<&str> = kept
                 .iter()
                 .filter_map(|id| document.body(*id))
                 .map(|b| b.name.as_str())
                 .collect();
-            if hud::draw_isolation(ui.ctx(), viewport, &names) {
+            if hud::draw_isolation(ui.ctx(), viewport, &names, false) {
                 out.commands.push(UiCommand::LeaveIsolation);
             }
         }

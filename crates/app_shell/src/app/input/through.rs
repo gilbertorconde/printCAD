@@ -343,6 +343,9 @@ impl PickStack {
 
 impl PrintCadApp {
     fn in_pick_pane(&self, body: BodyId, side: bool) -> bool {
+        if !self.session.tools.temporary.shows(body) {
+            return false;
+        }
         self.frame_submission
             .side_pane
             .as_ref()
