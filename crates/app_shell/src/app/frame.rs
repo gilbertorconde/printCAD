@@ -203,6 +203,12 @@ impl PrintCadApp {
                 .is_some_and(|c| c.view.busy)
             || self.texture_previews_pending()
             || self.session.jobs.mesh_histories.pending()
+            || self
+                .session
+                .builds
+                .impact
+                .as_ref()
+                .is_some_and(|impact| impact.busy())
             || self.files.picture.is_some()
             || self.kernel_worker.in_flight() > 0
             || self.any_tab_busy()
@@ -437,6 +443,7 @@ impl PrintCadApp {
         // before the UI/render block takes its borrows on `gfx`.
         self.call_workbench_on_frame(dt_secs);
         self.drive_measurements();
+        self.drive_impact();
         let viewport_data = self.build_scene_submission(dt_secs);
         let (measure_bar, measure_dimensions) = self.measure_view();
         if self.session.screen == crate::contract::Screen::Start {
@@ -600,6 +607,12 @@ impl PrintCadApp {
                         scalar_legend: scalar_maps.first(),
                         status_items,
                         task,
+                        edit_impact: self
+                            .session
+                            .builds
+                            .impact
+                            .as_ref()
+                            .map(|impact| impact.view()),
                         hover_card,
                         picks,
                         selection_bounds,
