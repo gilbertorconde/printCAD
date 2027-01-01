@@ -178,7 +178,10 @@ impl Default for RenderSettings {
     }
 }
 
-/// Highlight state for a body
+/// Highlight state for a body. Paint states retain the submitted colour and
+/// add neutral screen-space marks without changing opacity or picking.
+/// Scalar-mapped bodies keep their quantitative colours unmarked; submit a
+/// separate paint overlay when highlighting an analysis surface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HighlightState {
     #[default]
@@ -189,6 +192,16 @@ pub enum HighlightState {
     /// Another editor has this body selected: a cool tint, visually
     /// subordinate to the local selection.
     PeerSelected,
+    /// Dots on a 12-pixel grid.
+    SelectedPaint,
+    /// Thin diagonal stripes, 12 pixels apart.
+    CandidatePaint,
+    /// Small plus signs on a 16-pixel grid.
+    AddedPaint,
+    /// Small minus signs on a 16-pixel grid.
+    RemovedPaint,
+    /// Paired lines, 3 pixels apart, repeated every 14 pixels.
+    LinkedPaint,
 }
 
 /// Render-ready body. The mesh is shared via `Arc<TriMesh>` so the renderer

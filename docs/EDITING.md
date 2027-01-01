@@ -1156,6 +1156,21 @@ is in [AI agents](AI.md).
 - Recompute (Edit › Recompute, or its button on the status bar) rebuilds
   every body.
 
+## Visual states
+
+Choose **Preferences › Display › Rendering › Visual states**. Standard
+uses your face and preview colours. **High contrast** and **Color vision
+friendly** override those paints without replacing the saved choices.
+
+Selected faces use dots. A striped candidate is not yet selected. Linked
+bodies have paired lines. In a sketch, a dashed hover differs from the
+solid selection; external guides are dashed and defining geometry stays
+solid. A failed feature keeps its error marker and explanation in the tree.
+
+**Show changes** marks added surfaces with plus signs and removed surfaces
+with minus signs. Unchanged surfaces stay plain. Analysis maps keep their
+own numerical scales; read the units and limits in the legend.
+
 ## Compare geometry
 
 Click **Compare** in the status bar before making changes. It keeps the
