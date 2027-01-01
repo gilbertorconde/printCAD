@@ -22,6 +22,7 @@ pub struct HoverCard {
 /// a `&mut self` builder method could not express.
 pub struct UiFrameInputs<'a> {
     pub screen: Screen,
+    pub comparison: Option<super::CompareView>,
     /// The view is split: scans in the viewport, the other bodies in a
     /// pane beside it.
     pub split_view: bool,

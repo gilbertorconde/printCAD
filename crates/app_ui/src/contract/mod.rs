@@ -44,6 +44,21 @@ pub enum Screen {
     Workspace,
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CompareView {
+    pub held: bool,
+    pub overlay: bool,
+    pub busy: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum CompareAction {
+    Capture,
+    Hold(bool),
+    Overlay,
+    Close,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActiveWorkbench(pub WorkbenchId);
 
