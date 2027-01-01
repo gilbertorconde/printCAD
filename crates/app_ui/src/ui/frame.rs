@@ -177,6 +177,15 @@ impl UiLayer {
         self.draw_toolbars_and_palette(ui, f, out, open_palette);
         // Bottom bars before the side panels so they span the width.
         self.draw_status_and_console(ui, f, out);
+        if let Some(view) = f.inputs.orientations {
+            orientations::draw(
+                ui,
+                view,
+                f.inputs.document,
+                &f.inputs.settings.printing.active,
+                &mut out.commands,
+            );
+        }
         self.draw_combo(ui, f, out);
         self.draw_assistant(ui, f, out);
         self.draw_task(ui, f, out);

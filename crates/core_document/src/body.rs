@@ -114,6 +114,46 @@ pub enum PrintRest {
     Face(FaceKey),
     /// Unturned, as modelled, its lowest point on the bed.
     AsModelled,
+    /// An outward direction in the part's local frame turned down on the
+    /// bed, normalized and stored in millionths.
+    Direction([i32; 3]),
+}
+
+impl PrintRest {
+    /// Turn a finite, nonzero local direction down on the bed. Its length
+    /// does not matter; the stored unit direction is rounded to millionths.
+    pub fn direction(down: [f64; 3]) -> Option<Self> {
+        if !down.iter().all(|v| v.is_finite()) {
+            return None;
+        }
+        let scale = down.iter().fold(0.0_f64, |max, v| max.max(v.abs()));
+        if scale == 0.0 {
+            return None;
+        }
+        let scaled = down.map(|v| v / scale);
+        let length = scaled.iter().map(|v| v * v).sum::<f64>().sqrt();
+        let mut rest = Self::Direction(scaled.map(|v| (v / length * 1_000_000.0).round() as i32));
+        loop {
+            // A fixed point of normalization and rounding keeps recorded
+            // directions identical when the unit vector is read back.
+            let next = Self::Direction(rest.down()?.map(|v| (v * 1_000_000.0).round() as i32));
+            if next == rest {
+                return Some(rest);
+            }
+            rest = next;
+        }
+    }
+
+    /// The unit local direction turned down for a directional choice.
+    /// Faces and the as-modelled choice need their geometry to resolve.
+    pub fn down(self) -> Option<[f64; 3]> {
+        let Self::Direction(down) = self else {
+            return None;
+        };
+        let down = down.map(f64::from);
+        let length = down.iter().map(|v| v * v).sum::<f64>().sqrt();
+        (length > 0.0).then(|| down.map(|v| v / length))
+    }
 }
 
 /// A shape kept to stand in for a body's solid: the asset it is read from,

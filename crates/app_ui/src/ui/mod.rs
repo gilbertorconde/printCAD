@@ -26,6 +26,7 @@ mod measure;
 mod menu_bar;
 mod mesh_units_modal;
 mod note_card;
+mod orientations;
 mod overlays;
 mod preferences;
 mod property_panel;

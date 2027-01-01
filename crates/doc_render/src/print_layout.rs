@@ -7,11 +7,11 @@
 //! flat bed: a face of its convex hull, a stable one first, the largest
 //! contact area, then the lowest centre of mass; a part the kernel finds
 //! no rest for keeps its own frame's up. A body's `PrintRest` overrides that choice: a
-//! flat face of its own turned down, or the part unturned as modelled. A
-//! chosen face the body no longer has, or one that is not flat, leaves the
-//! choice to the layout and names the part. Each part is then turned about
-//! the vertical
-//! to the smallest rectangle around its footprint, its longer side along
+//! flat face of its own or an explicit local direction turned down, or the
+//! part unturned as modelled. A missing or non-flat chosen face, or an
+//! invalid direction, leaves the choice to the layout and names the part.
+//! Each part is then turned about the vertical to the smallest rectangle
+//! around its footprint, its longer side along
 //! X, and the copies go on in rows (shelves), tallest first, a gap
 //! between them; what does not fit on the bed starts another plate,
 //! drawn beside the first.
@@ -21,6 +21,8 @@ use std::sync::Arc;
 use core_document::{BodyId, BodyPlacement, Document, DocumentService, PrintPart, PrintRest};
 use glam::{DVec2, DVec3, Quat, Vec3};
 use kernel_api::{KernelQueries, TriMesh};
+
+pub mod orientations;
 
 /// The bed and the gap a layout keeps.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -87,8 +89,8 @@ pub struct Layout {
     pub too_tall: Vec<String>,
     /// Parts with no geometry yet, left out.
     pub unbuilt: Vec<String>,
-    /// Parts whose chosen face is gone or not flat, laid on the face the
-    /// layout found instead.
+    /// Parts whose chosen face is gone or not flat, or whose direction is
+    /// invalid, laid on the rest the layout found instead.
     pub rest_lost: Vec<String>,
     /// Each part laid out: the body whose shape it prints and its name.
     pub parts: Vec<(BodyId, String)>,
@@ -343,8 +345,8 @@ impl Shelves {
 }
 
 /// How a part with this mesh, in its own frame, lies on the bed, as
-/// `rest` asks when the user chose; and whether the face it names was
-/// found. `resting` is the kernel's best rest, asked only when needed.
+/// `rest` asks when the user chose; and whether that choice is valid.
+/// `resting` is the kernel's best rest, asked only when needed.
 fn lying_of(
     mesh: &TriMesh,
     rest: Option<PrintRest>,
@@ -354,6 +356,10 @@ fn lying_of(
         Some(PrintRest::AsModelled) => (Quat::IDENTITY, true),
         Some(PrintRest::Face(face)) => match face_normal(mesh, face) {
             Some(down) => (face_down(mesh, Some(down)), true),
+            None => (face_down(mesh, resting()), false),
+        },
+        Some(rest @ PrintRest::Direction(_)) => match rest.down() {
+            Some(down) => (face_down(mesh, Some(DVec3::from_array(down))), true),
             None => (face_down(mesh, resting()), false),
         },
         None => (face_down(mesh, resting()), true),

@@ -166,6 +166,26 @@ for, and shows them there in the view while its task is open. Nothing
 moves: the model is back where it was when the task closes, and the
 layout is only where export and the slicer put the copies.
 
+### Compare orientations
+
+Select a body and open **File › Compare orientations**. The table compares
+the part as modelled with its stable rests. Select flat faces and choose
+**Compare selection** to include them. To try another angle, enter the
+vector that should point down in the part's local axes and click **Add
+direction**. A direction you supply need not be stable.
+
+Compare bed contact, unsupported area (downward slopes over 45° past
+vertical, excluding bed contact), height and estimated layers at the active
+profile's layer height. **Stair-step** counts non-bed area tilted between
+5° and 85° to the bed. It estimates exposure to visible layer steps, not
+surface roughness. These are mesh estimates, not a slicer's support plan.
+
+Enter a nonzero **Load** vector in part axes to compare its angle to the
+layer planes. Zero degrees runs along the layers; 90° crosses them. The
+angle does not predict strength. **Apply** sets the part's print orientation
+for Print layout and laid-out export. It leaves the design in place. Undo
+restores the previous orientation.
+
 ![Three parts laid flat in a corner of the bed](images/print-layout-view.png)
 ![The Print layout task](images/print-layout-task.png)
 
