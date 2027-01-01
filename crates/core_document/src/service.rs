@@ -274,6 +274,14 @@ impl DocumentService {
             .map(|e| e.workbench.as_ref())
     }
 
+    /// Only the bench with an inspection open supplies display poses.
+    pub fn display_placements(&self, document: &Document) -> Vec<(BodyId, crate::BodyPlacement)> {
+        self.benches()
+            .map(|bench| bench.display_placements(document))
+            .find(|poses| !poses.is_empty())
+            .unwrap_or_default()
+    }
+
     /// Whether any bench has work running away from the window.
     pub fn any_busy(&self) -> bool {
         self.benches().any(|wb| wb.busy())

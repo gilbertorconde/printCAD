@@ -422,6 +422,8 @@ pub(crate) struct Builds {
 #[derive(Default)]
 pub(crate) struct Drawn {
     pub(super) maker_paint: Option<super::breadcrumb::MakerPaint>,
+    /// Absolute inspection poses, separate from every document placement.
+    pub(super) display_placements: super::display_placements::DisplayPlacements,
     /// The bodies last drawn with their document mesh's triangles, in its
     /// order: by body, the revision it was submitted with and its
     /// geometry's revision. A textured body is drawn with its triangles

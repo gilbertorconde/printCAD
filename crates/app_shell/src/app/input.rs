@@ -966,7 +966,7 @@ impl PrintCadApp {
     /// again of the kernel only when the selection changes. Empty while it
     /// is turned off or nothing is picked.
     pub(crate) fn drive_quick_measure(&mut self) -> Vec<String> {
-        if !self.user_settings.status_bar.quick_measure {
+        if !self.user_settings.status_bar.quick_measure || self.display_placements_active() {
             self.session.tools.quick_measure = None;
             return Vec::new();
         }
@@ -1146,7 +1146,11 @@ impl PrintCadApp {
             .filter(|hover| Some(hover.body) == body)
             .map(|hover| hover.face);
         let repeat = self.last_tool_label();
-        let point = self.session.hover.world_pos.filter(|_| body.is_some());
+        let point = self
+            .session
+            .hover
+            .world_pos
+            .filter(|_| body.is_some() && !self.display_placements_active());
         let others = self.menu_candidates(body.is_some());
         self.session.viewport_menu = body.map(|body| crate::contract::ViewportMenu {
             similar: self.similar_seed(core_document::BodyId(body)),
@@ -1176,6 +1180,17 @@ impl PrintCadApp {
     }
 
     pub(crate) fn toggle_body_under_cursor_selection(&mut self) -> bool {
+        if self.display_placements_active() {
+            let body = self.session.hover.body.filter(|id| {
+                self.session
+                    .document
+                    .body(core_document::BodyId(*id))
+                    .is_some()
+            });
+            let ctrl = self.input.modifiers.control_key();
+            self.box_bodies(body.into_iter(), ctrl);
+            return true;
+        }
         // A click picks one body at most; the others a box took go.
         self.session.selection.earlier_bodies.clear();
         // A region of a closed sketch takes the click on its own, and Ctrl
@@ -1481,6 +1496,9 @@ impl PrintCadApp {
 
     /// The cursor and the view it sits in, for picking features.
     pub(crate) fn viewport_pick(&self) -> Option<core_document::ViewportPick> {
+        if self.display_placements_active() {
+            return None;
+        }
         let cursor = self.input.cursor_in_viewport?;
         let vp = self.session.view.camera.viewport_info();
         Some(core_document::ViewportPick {
@@ -1600,6 +1618,9 @@ impl PrintCadApp {
     /// picked body's mesh: the triangle the pick pass drew there, else the
     /// one nearest the picked point.
     fn face_hit_under_cursor(&self, body: Uuid) -> Option<core_document::FaceRef> {
+        if self.display_placements_active() {
+            return None;
+        }
         let point = glam::Vec3::from_array(self.session.hover.world_pos?);
         let geometry = self
             .session
@@ -1618,6 +1639,9 @@ impl PrintCadApp {
     /// from the triangle the pick drew there, or, on a mesh small enough to
     /// search every frame, the triangle nearest the picked point.
     pub(crate) fn face_ref_under_cursor(&self, body: Uuid) -> Option<core_document::FaceRef> {
+        if self.display_placements_active() {
+            return None;
+        }
         let point = glam::Vec3::from_array(self.session.hover.world_pos?);
         let geometry = self
             .session

@@ -667,6 +667,14 @@ impl Renderer {
         }
     }
 
+    /// Discard completed and in-flight picks when display poses change.
+    /// A subsequent pick request reads the new scene; pictures are unaffected.
+    pub fn invalidate_picks(&mut self) {
+        if let Some(core) = self.core.as_mut() {
+            core.invalidate_picks();
+        }
+    }
+
     /// Ask for a picture of the viewport alone, of the kind given: it
     /// arrives through [`Self::take_captures`] a few frames on.
     pub fn request_capture(&mut self, kind: CaptureKind) {

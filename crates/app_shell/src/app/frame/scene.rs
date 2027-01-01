@@ -556,7 +556,9 @@ impl PrintCadApp {
         }
 
         // The last pin of a hover preview is a candidate, not a saved pick.
-        if let Some(active) = &self.session.tools.measure {
+        if let Some(active) = &self.session.tools.measure
+            && !self.display_placements_active()
+        {
             let preview = self.session.tools.measurements.preview();
             let chain = preview.unwrap_or(active);
             let color = HOVER_PAINT;
@@ -960,7 +962,9 @@ impl PrintCadApp {
                 all_meshes.push(submission);
             }
         }
-        self.measure_paints(all_meshes, &mut overlay_bodies);
+        if !self.display_placements_active() {
+            self.measure_paints(all_meshes, &mut overlay_bodies);
+        }
         self.finish_paints(all_meshes, overlay_bodies);
     }
 

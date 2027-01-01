@@ -61,6 +61,9 @@ impl PrintCadApp {
     /// found from either side of it; an edge counts only where the pick pass
     /// drew it in front, at its own pixel.
     pub(crate) fn edge_under_cursor(&self) -> Option<EdgeHit> {
+        if self.display_placements_active() {
+            return None;
+        }
         let (cx, cy) = self.input.cursor_in_viewport?;
         let measuring = self.session.tools.measure.is_some();
         let scale = self
@@ -226,6 +229,9 @@ impl PrintCadApp {
     /// The end of the edge under the cursor nearest it, when within
     /// [`VERTEX_REACH_PT`] of it on screen.
     pub(crate) fn vertex_under_cursor(&self) -> Option<core_document::VertexRef> {
+        if self.display_placements_active() {
+            return None;
+        }
         let hit = self.session.hover.edge?;
         let (cx, cy) = self.input.cursor_in_viewport?;
         let scale = self

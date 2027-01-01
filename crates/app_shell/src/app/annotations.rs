@@ -49,7 +49,14 @@ impl PrintCadApp {
             }
             let placement = annotation
                 .body
-                .map(|body| document.body_placement(body))
+                .map(|body| {
+                    self.session
+                        .drawn
+                        .display_placements
+                        .get(&body)
+                        .copied()
+                        .unwrap_or_else(|| document.body_placement(body))
+                })
                 .filter(|placement| !placement.is_identity());
             let project = |p: [f32; 3]| {
                 let p = placement.map_or(p, |placement| placement.point(p));
@@ -150,7 +157,15 @@ impl PrintCadApp {
                 _ => format!("#{number} {shows}"),
             };
             let hidden = self.hidden_by_part(note.id, body, placed.at);
-            self.leader(data, (placed.at, placed.label), text, color, hidden);
+            let delta = super::display_placements::world_delta(
+                document,
+                &self.session.drawn.display_placements,
+                body,
+            );
+            let points = delta.map_or((placed.at, placed.label), |delta| {
+                (delta.point(placed.at), delta.point(placed.label))
+            });
+            self.leader(data, points, text, color, hidden);
         }
         self.session.drawn.note_occlusions.retain(&drawn);
     }
@@ -173,7 +188,13 @@ impl PrintCadApp {
             if !shown {
                 continue;
             }
-            let placement = document.body_placement(thread.body);
+            let placement = self
+                .session
+                .drawn
+                .display_placements
+                .get(&thread.body)
+                .copied()
+                .unwrap_or_else(|| document.body_placement(thread.body));
             let (at, label) = thread.leader();
             let color = if selected == Some(thread.feature) {
                 self.user_settings.rendering.selection_color
