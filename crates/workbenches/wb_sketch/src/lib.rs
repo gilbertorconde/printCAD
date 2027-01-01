@@ -1037,6 +1037,10 @@ impl SketchWorkbench {
         self.tab.trim_stroke = None;
         self.tab.right_press = None;
         self.tab.last_diagnosis = None;
+        #[cfg(feature = "egui")]
+        {
+            self.tab.panel.conflicts = None;
+        }
         self.tab.pending_focus = None;
         self.tab.selected_constraints.clear();
         self.tab.label_drag = None;

@@ -827,7 +827,16 @@ impl SketchWorkbench {
     ) -> FrameOverlays {
         let (base, pointer) = self.frame.overlays(self.draw_key(ctx), || {
             let base = self.base_overlays(ctx, feature, proj, pal);
-            let pointer = std::sync::Arc::new(self.build_pointer(ctx, feature, proj, pal));
+            let pointer = self.build_pointer(ctx, feature, proj, pal);
+            #[cfg(feature = "egui")]
+            let pointer = if let Some(view) = self.current_conflicts(ctx) {
+                let mut drawn = pointer;
+                view.draw(&mut drawn, proj, pal, &feature.sketch);
+                drawn
+            } else {
+                pointer
+            };
+            let pointer = std::sync::Arc::new(pointer);
             (base, pointer)
         });
         FrameOverlays { base, pointer }

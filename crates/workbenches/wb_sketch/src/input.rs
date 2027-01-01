@@ -1463,6 +1463,10 @@ impl SketchWorkbench {
         ctx: &mut WorkbenchRuntimeContext,
         tool: Option<&str>,
     ) -> InputResult {
+        #[cfg(feature = "egui")]
+        if self.tab.panel.conflicts.take().is_some() {
+            return InputResult::consumed();
+        }
         // Escape is an open dimension card's Cancel.
         if self.tab.dim_edit.is_some() {
             self.cancel_dim_edit(ctx);

@@ -211,6 +211,11 @@ impl SketchWorkbench {
 
     fn button_event(&mut self, ctx: &mut WorkbenchRuntimeContext, id: &str) {
         match id {
+            "conflict.explain" => self.explain_conflict(ctx),
+            "conflict.deactivate" => self.try_constraint(ctx, false),
+            "conflict.remove" => self.try_constraint(ctx, true),
+            "conflict.apply" => self.accept_constraint(ctx),
+            "conflict.close" => self.tab.panel.conflicts = None,
             "problems" => {
                 let Some(feature) = self.frame_sketch(ctx) else {
                     return;
@@ -615,6 +620,7 @@ impl SketchWorkbench {
 
     fn choice_event(&mut self, ctx: &mut WorkbenchRuntimeContext, id: &str, index: usize) {
         match id {
+            "conflict.target" => self.choose_conflict(ctx, index),
             "display.labels" => {
                 if let Some((v, _)) = crate::glyphs::DimensionLabels::ALL.get(index) {
                     self.options.dimension_labels = *v;

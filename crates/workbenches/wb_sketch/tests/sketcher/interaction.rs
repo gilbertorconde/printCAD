@@ -17,6 +17,7 @@ use sketch_model::sketch::{GeometryElement, Sketch};
 use wb_sketch::SketchWorkbench;
 
 mod chain;
+mod conflicts;
 mod constraints;
 mod held;
 mod kept;
