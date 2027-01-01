@@ -314,7 +314,7 @@ impl PrintCadApp {
             self.session.builds.partial_out.remove(&body);
         }
         let serial = self.kernel_worker.request_build_solid(
-            body,
+            crate::app::tabs::worker_key(self.session.tab, body),
             build.ops,
             build.op_features,
             detail,
@@ -411,6 +411,8 @@ impl PrintCadApp {
         }
         self.end_feature_previews();
         self.session.builds.preview_feature = editing;
+        self.session.builds.impact = editing
+            .map(|id| super::impact::Impact::begin(&self.session.document, &self.registry, id));
         if let Some(feature) = editing {
             // Built again, this time with its preview.
             self.session
@@ -535,8 +537,12 @@ impl PrintCadApp {
             let face_colors = face_colors.unwrap_or_default();
             self.session.jobs.repairs.insert(body.0);
             app_log::info(format!("Repairing `{}`…", self.body_name(body)));
-            self.kernel_worker
-                .request_repair(body.0, blob, face_colors, self.solid_detail());
+            self.kernel_worker.request_repair(
+                crate::app::tabs::worker_key(self.session.tab, body.0),
+                blob,
+                face_colors,
+                self.solid_detail(),
+            );
         }
     }
 
@@ -579,7 +585,7 @@ impl PrintCadApp {
             };
             app_log::info(format!("Reading {what} `{}`…", self.body_name(body)));
             self.kernel_worker.request_read_solid(
-                body.0,
+                crate::app::tabs::worker_key(self.session.tab, body.0),
                 asset,
                 path,
                 reference.brep_writer(),
@@ -748,8 +754,12 @@ impl PrintCadApp {
                 .unwrap_or_default();
             self.session.jobs.refines.insert(body.0);
             app_log::info(format!("Refining `{}`…", self.body_name(body)));
-            self.kernel_worker
-                .request_refine(body.0, blob, face_colors, self.solid_detail());
+            self.kernel_worker.request_refine(
+                crate::app::tabs::worker_key(self.session.tab, body.0),
+                blob,
+                face_colors,
+                self.solid_detail(),
+            );
         }
     }
 
@@ -869,7 +879,11 @@ impl PrintCadApp {
             .drawn
             .physical
             .insert(body.0, (revision, crate::contract::Physical::Measuring));
-        self.kernel_worker.request_measure(body.0, revision, blob);
+        self.kernel_worker.request_measure(
+            crate::app::tabs::worker_key(self.session.tab, body.0),
+            revision,
+            blob,
+        );
     }
 
     /// The bodies the selection stands for: those picked whole or by a
@@ -1070,8 +1084,11 @@ impl PrintCadApp {
                 self.body_name(body),
                 mesh.indices.len() / 3
             ));
-            self.kernel_worker
-                .request_mesh_solid(body.0, mesh, self.solid_detail());
+            self.kernel_worker.request_mesh_solid(
+                crate::app::tabs::worker_key(self.session.tab, body.0),
+                mesh,
+                self.solid_detail(),
+            );
         }
     }
 
@@ -1086,7 +1103,11 @@ impl PrintCadApp {
                 .get(&body.0)
                 .is_some_and(|f| std::sync::Arc::ptr_eq(f, &blob));
             if !failed && self.session.jobs.mirrors.insert(body.0) {
-                self.kernel_worker.request_mirror(body.0, blob, plane);
+                self.kernel_worker.request_mirror(
+                    crate::app::tabs::worker_key(self.session.tab, body.0),
+                    blob,
+                    plane,
+                );
             }
         }
     }
