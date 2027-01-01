@@ -48,6 +48,40 @@ const SKIP = new Set([
 // Icons authored in this repo (not part of the source set) that the table
 // must keep.
 const LOCAL = new Set([
+  "bspline-closed-fit",
+  "constraint-angle-x",
+  "constraint-angle-y",
+  "constraint-arc-angle",
+  "constraint-axis",
+  "constraint-crossing",
+  "constraint-gap",
+  "constraint-horizontal",
+  "constraint-midpoint",
+  "constraint-minor",
+  "constraint-three-point",
+  "constraint-vertical",
+  "groove",
+  "line",
+  "mesh-fill",
+  "mesh-islands",
+  "mesh-offset",
+  "mesh-reduce",
+  "mesh-remesh",
+  "mesh-smooth",
+  "mesh-subdivide",
+  "move-geometry",
+  "offset-geometry",
+  "pad",
+  "pocket",
+  "rectangle-center-three",
+  "rectangle-frame",
+  "rectangle-three",
+  "revolution",
+  "shape-convert",
+  "shape-refine",
+  "shape-repair",
+  "sketch-quarter-turn",
+  "sketch-validate",
   "pen-path",
   "panel-left-close",
   "panel-left-open",
@@ -167,7 +201,7 @@ const copies = new Map();
 for (const file of readdirSync(src).sort()) {
   if (!file.endsWith(".svg")) continue;
   const base = file.slice(0, -4);
-  if (SKIP.has(base)) continue;
+  if (SKIP.has(base) || LOCAL.has(base)) continue;
   const name = base.startsWith("file-") ? DOCUMENT_ICON : base;
   if (name === DOCUMENT_ICON && copies.has(DOCUMENT_ICON)) {
     console.error(`vendor-icons: more than one file-* icon in the source set`);

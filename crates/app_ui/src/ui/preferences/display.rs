@@ -224,6 +224,21 @@ pub(super) fn display_page(
             );
             gpu_rows.push(
                 PrefRow::qty(
+                    "Silhouette width",
+                    QtyField::new(&mut draft.rendering.silhouette_px)
+                        .unit("px")
+                        .range(0.0..=4.0)
+                        .speed(0.1)
+                        .decimals(1),
+                )
+                .hint("Emphasize visible contours. Zero turns this off."),
+            );
+            gpu_rows.push(
+                PrefRow::toggle("Ambient occlusion", &mut draft.rendering.ambient_occlusion)
+                    .hint("Subtle contact shading. Turn off for large scenes."),
+            );
+            gpu_rows.push(
+                PrefRow::qty(
                     "Curve smoothness",
                     QtyField::new(&mut draft.rendering.curve_step_deg)
                         .unit("°")
@@ -287,6 +302,7 @@ pub(super) fn display_page(
                 ui,
                 "Selection",
                 vec![
+                    PrefRow::select("Visual states","visual_states",&mut draft.rendering.visual_mode,&[(settings::VisualMode::Standard,"Standard"),(settings::VisualMode::HighContrast,"High contrast"),(settings::VisualMode::ColorVision,"Color vision friendly")]).hint("Dots select, stripes mark candidates, paired lines show links. Alternate palettes override custom paints."),
                     PrefRow::new("Face colour", move |ui| {
                         let mut color = egui::Color32::from_rgb(
                             (selection_color[0] * 255.0) as u8,
