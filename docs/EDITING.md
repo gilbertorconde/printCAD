@@ -26,6 +26,20 @@ pinned tools. Enter a new name or replace a saved layout, including one
 of the six presets. **Reset or delete** removes a saved arrangement; a
 built-in name then uses its original layout.
 
+## Interface size
+
+In **Preferences › General › Interface**, choose **Compact** for closer
+spacing, **Comfortable** for the standard layout or **Touch-friendly**
+for larger targets. **Interface scale** changes text and icons together
+from 75% to 175%. The window limits the scale when space is tight and
+restores the requested size when enlarged. **Collapse toolbar labels**
+keeps the tool names available on hover.
+
+On a narrow window the tree can fold to its icon rail to keep the task
+controls available. Scroll the task for fields that do not fit. Cards
+choose space clear of the drawing and dimensions where possible. Drag an
+editing card to keep it in a different position.
+
 ## Files and session
 
 - printCAD remembers each file's view, and opening the file again puts

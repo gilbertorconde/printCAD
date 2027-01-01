@@ -578,6 +578,8 @@ impl UiLayer {
             toolbar::draw_toolbars(
                 ui,
                 toolbar::ToolbarInputs {
+                    collapse_labels: settings.collapse_toolbar_labels,
+                    density: settings.ui_density,
                     registry: inputs.registry,
                     ctx: &ctx,
                     keymap: &f.keymap,
