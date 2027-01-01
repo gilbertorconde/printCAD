@@ -128,6 +128,7 @@ pub enum UiCommand {
     /// A change to the user's settings: one field, or a few that go
     /// together, with nothing else to do but save them.
     EditSettings(SettingsEdit),
+    Checkpoint(super::CheckpointAction),
     Quit,
     FitView,
     /// Frame the selected body, or the active one.
