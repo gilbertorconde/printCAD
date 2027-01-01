@@ -130,6 +130,9 @@ impl PrintCadApp {
             // A release outside the window never arrives.
             WindowEvent::Focused(false) => {
                 self.input.window_focused = false;
+                if let Some(compare) = &mut self.session.tools.comparison {
+                    compare.release();
+                }
                 self.input.mouse_buttons_down = 0;
                 self.input.held_buttons = [false; 3];
                 self.input.radial = Default::default();

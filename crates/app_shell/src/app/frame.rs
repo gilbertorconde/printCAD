@@ -189,6 +189,12 @@ impl PrintCadApp {
                 .as_ref()
                 .is_some_and(|p| p.view.busy)
             || self.session.tools.measurements.busy()
+            || self
+                .session
+                .tools
+                .comparison
+                .as_ref()
+                .is_some_and(|c| c.view.busy)
             || self.texture_previews_pending()
             || self.session.jobs.mesh_histories.pending()
             || self
@@ -558,6 +564,7 @@ impl PrintCadApp {
                     window,
                     contract::UiFrameInputs {
                         screen: self.session.screen,
+                        comparison: self.session.tools.comparison.as_ref().map(|c| c.view),
                         split_view: self.session.view.split
                             && self
                                 .session
@@ -1154,6 +1161,7 @@ impl PrintCadApp {
 
         self.expire_candidates();
         self.drive_similar();
+        self.drive_comparison();
         let draw_style = self.user_settings.rendering.draw_style;
         let wireframe = draw_style == settings::DrawStyle::Wireframe;
         let mut imported_meshes = self.body_submissions(wireframe);
@@ -1356,6 +1364,20 @@ impl PrintCadApp {
         }
 
         self.selection_paints(&mut all_meshes);
+        if self
+            .session
+            .tools
+            .comparison
+            .as_ref()
+            .is_some_and(|c| c.draw(&mut all_meshes))
+        {
+            self.clip_to_include(&all_meshes);
+            data.overlays.clear();
+            data.polygons.clear();
+            data.marks.clear();
+            data.labels.clear();
+            data.images.clear();
+        }
 
         // The print layout's plates, each the build volume's outline.
         if let Some(shown) = &self.session.tools.print_layout {

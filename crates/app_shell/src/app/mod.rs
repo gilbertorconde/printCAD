@@ -12,6 +12,7 @@ pub(crate) mod breadcrumb;
 pub(crate) mod cards;
 pub(crate) mod chats;
 pub(crate) mod commands;
+mod comparison;
 pub(crate) mod crash;
 pub(crate) mod discovery;
 pub(crate) mod doc_io;
