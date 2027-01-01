@@ -41,6 +41,7 @@ pub(crate) mod notify;
 pub(crate) mod packages;
 mod print_check;
 pub(crate) mod print_layout;
+mod proposal;
 pub(crate) mod radial;
 pub(crate) mod recompute;
 mod repair;

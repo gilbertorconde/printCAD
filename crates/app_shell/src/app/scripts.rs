@@ -557,11 +557,7 @@ impl PrintCadApp {
                     crate::app::crash::note(run.tab, &run.calls);
                 }
                 if let Some(RunKind::Agent { reply, single, .. }) = kind {
-                    let answer = if single {
-                        agent_answer(output)
-                    } else {
-                        script_answer(output)
-                    };
+                    let answer = tool_answer(single, output);
                     let _ = reply.send(answer);
                     self.redraw_needed = true;
                     return;
@@ -978,6 +974,14 @@ fn rolled_back_note(rolled: core_document::history::RolledBack) -> String {
 
 /// What an agent's run answers: what it printed and came to, or why it
 /// stopped.
+pub(super) fn tool_answer(single: bool, output: scripting::RunOutput) -> agents::mcp::ToolAnswer {
+    if single {
+        agent_answer(output)
+    } else {
+        script_answer(output)
+    }
+}
+
 fn agent_answer(output: scripting::RunOutput) -> agents::mcp::ToolAnswer {
     let mut text = output.printed.join("\n");
     let mut add = |part: &str| {
