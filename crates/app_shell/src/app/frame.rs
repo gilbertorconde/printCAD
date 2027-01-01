@@ -21,6 +21,7 @@ use crate::contract;
 use crate::{Document, PrintCadApp};
 use orientation_cube::{CameraSnapView, OrientationCubeInput};
 
+mod scalar_palette;
 mod scene;
 
 /// A bench overlay's revision as the renderer keys it: the bench's own,
@@ -104,10 +105,6 @@ fn device_button_command(
         }
     }
 }
-
-/// The paint of whatever the cursor is over: the hovered edge or face, and
-/// the measure tool's marks.
-const HOVER_PAINT: [f32; 3] = [1.0, 0.75, 0.2];
 
 /// How long after the last input frames keep coming, so egui's reactions
 /// and the pick readbacks land.
@@ -488,8 +485,9 @@ impl PrintCadApp {
         let inertia_references = self.inertia_references();
         let host_params = contract::HostCtxParams {
             pixels_per_point: self.pixels_per_point(),
-            min_wall_mm: Some(self.user_settings.printing.active.min_wall_mm),
+            sketch_palette: self.sketch_palette(),
             camera_position: self.session.view.camera.position(),
+            min_wall_mm: Some(self.user_settings.printing.active.min_wall_mm),
             camera_target: self.session.view.camera.target(),
             viewport: self
                 .frame_submission
@@ -1269,6 +1267,9 @@ impl PrintCadApp {
             data.scalar_maps.retain(|m| m.body != map.body);
             data.scalar_maps.insert(0, map.clone());
         }
+        for map in &mut data.scalar_maps {
+            scalar_palette::adapt(map, self.user_settings.rendering.visual_mode);
+        }
         // Maps address the document mesh, not a texture preview's split vertices
         // or the duplicates introduced by per-face colours.
         data.scalar_maps.retain(|map| {
@@ -1342,15 +1343,15 @@ impl PrintCadApp {
                 id: preview.id,
                 revision: preview.revision,
                 mesh: Arc::clone(&preview.tool),
-                color: rendering.preview_color,
+                color: rendering.preview_paint(),
                 opacity: rendering
                     .preview_opacity
                     .clamp(0.05, settings::MAX_SELECTION_OPACITY),
-                highlight: HighlightState::None,
+                highlight: HighlightState::CandidatePaint,
                 is_wireframe: wireframe,
                 pickable: false,
                 on_top: false,
-                edge_color: Some(rendering.preview_color),
+                edge_color: Some(rendering.preview_paint()),
                 front_only: true,
                 vertex_colors: false,
                 instance: None,
@@ -1399,7 +1400,7 @@ impl PrintCadApp {
             .tools
             .comparison
             .as_ref()
-            .is_some_and(|c| c.draw(&mut all_meshes))
+            .is_some_and(|c| c.draw(&mut all_meshes, self.user_settings.rendering.visual_mode))
         {
             self.clip_to_include(&all_meshes);
             data.overlays.clear();
@@ -1477,6 +1478,16 @@ impl PrintCadApp {
         // grid's place while it hands one.
         let guides = GuideView::of(&self.session.view.camera);
         let rendering = &self.user_settings.rendering;
+        let presentation = draw_style == settings::DrawStyle::Presentation
+            && self.session.tools.print_layout.is_none()
+            && data.scalar_maps.is_empty();
+        let ground = if presentation {
+            super::view_fit::document_imported_aabb(&self.session.document).and_then(|bounds| {
+                presentation_floor(bounds, self.session.view.camera.axis_system().up_vec())
+            })
+        } else {
+            None
+        };
         self.frame_submission.grids.clear();
         if let Some(grid) = &data.view_grid {
             self.frame_submission
@@ -1484,7 +1495,10 @@ impl PrintCadApp {
                 .push(scene_guides::bench_grid(&guides, grid));
         }
         if !editing {
-            if (rendering.show_grid || rendering.show_origin_lines) && data.view_grid.is_none() {
+            if !presentation
+                && (rendering.show_grid || rendering.show_origin_lines)
+                && data.view_grid.is_none()
+            {
                 self.frame_submission
                     .grids
                     .push(self.session.view.grid_plane.grid(
@@ -1495,7 +1509,7 @@ impl PrintCadApp {
                     ));
             }
             // Shown too while a bench asks for one of them to be picked.
-            if rendering.show_origin_planes || self.bench_shows_origin_planes() {
+            if (!presentation && rendering.show_origin_planes) || self.bench_shows_origin_planes() {
                 all_meshes.extend(self.scene_meshes.origin_planes.bodies(
                     scene_guides::origin_plane_half(&guides),
                     self.session.hover.base_plane,
@@ -1504,7 +1518,24 @@ impl PrintCadApp {
         }
 
         self.frame_submission.bodies = all_meshes;
-        self.frame_submission.draw_edges = draw_style == settings::DrawStyle::ShadedEdges;
+        use settings::DrawStyle;
+        self.frame_submission.draw_edges = matches!(
+            draw_style,
+            DrawStyle::ShadedEdges | DrawStyle::Technical | DrawStyle::Xray
+        );
+        let depth_effects =
+            !wireframe && draw_style != DrawStyle::Xray && data.scalar_maps.is_empty();
+        self.frame_submission.effects = render_wgpu::SceneEffects {
+            technical: draw_style == DrawStyle::Technical,
+            xray: draw_style == DrawStyle::Xray,
+            silhouette: if depth_effects {
+                rendering.silhouette_px.clamp(0., 4.)
+            } else {
+                0.
+            },
+            ambient_occlusion: depth_effects && rendering.ambient_occlusion,
+            ground,
+        };
         // A bench's cut stands in for the toolbar's while it asks for one.
         // A bench's own plane has no wedge.
         let section_clip = self.session.view.section.as_ref().map(|plane| plane.clip());
@@ -1820,10 +1851,34 @@ fn widen_clip(
     }
 }
 
+/// Place the support plane at the box's lowest point along the active up axis.
+fn presentation_floor((low, high): (Vec3, Vec3), up: Vec3) -> Option<render_wgpu::GroundPlane> {
+    let half = (high - low) * 0.5;
+    let radius = half.length();
+    let center = low + half - up * half.dot(up.abs());
+    (radius.is_finite() && radius > 0. && center.is_finite()).then_some(render_wgpu::GroundPlane {
+        center: center.to_array(),
+        normal: up.to_array(),
+        radius,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use core_document::{BodyPlacement, Compression};
+
+    #[test]
+    fn presentation_floor_supports_a_translated_model_for_each_signed_up_axis() {
+        let bounds = (Vec3::new(-14., 2., 11.), Vec3::new(4., 8., 15.));
+        for up in [Vec3::X, Vec3::Y, Vec3::Z, -Vec3::X, -Vec3::Y, -Vec3::Z] {
+            let floor = presentation_floor(bounds, up).unwrap();
+            let height = Vec3::from_array(floor.center).dot(up);
+            assert_eq!(height, bounds.0.dot(up).min(bounds.1.dot(up)));
+            assert_eq!(floor.normal, up.to_array());
+        }
+        assert!(presentation_floor((Vec3::ZERO, Vec3::ZERO), Vec3::Z).is_none());
+    }
 
     fn part(doc: &mut Document) -> core_document::BodyId {
         let body = doc.create_body(Some("Peg".into()));
