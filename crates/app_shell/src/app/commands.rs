@@ -67,6 +67,7 @@ struct FrameIntents {
     request_workbench: Option<ActiveWorkbench>,
     undo: bool,
     redo: bool,
+    history_jump: Option<core_document::history::HistoryJump>,
     toggle_log_panel: bool,
     set_projection: Option<settings::ProjectionMode>,
     recompute_all: bool,
@@ -135,7 +136,10 @@ impl PrintCadApp {
                 self.record_calls(vec![call]);
             }
             if self.scripting.recording.is_some()
-                && matches!(command, UiCommand::Undo | UiCommand::Redo)
+                && matches!(
+                    command,
+                    UiCommand::Undo | UiCommand::Redo | UiCommand::HistoryJump(_)
+                )
             {
                 app_log::warn(
                     "Undo and Redo are not in the recording: what they took back stays in it",
@@ -333,6 +337,7 @@ impl PrintCadApp {
                 intents.workbench_switch = Some((from, to));
             }
             UiCommand::Undo => intents.undo = true,
+            UiCommand::HistoryJump(choice) => intents.history_jump = Some(choice),
             UiCommand::RunConsole(line) => self.run_console_line(&line),
             UiCommand::RunCommand { id, args } => self.run_palette_command(id, args),
             UiCommand::RunScriptFile(path) => self.run_script_file(&path),
