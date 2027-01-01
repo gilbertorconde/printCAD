@@ -648,15 +648,18 @@ pub fn draw_command_palette(
         .shadow(SHADOW_DIALOG)
         .inner_margin(0);
     let id = egui::Id::new("command_palette");
+    let screen = ctx.content_rect();
+    let width = WIDTH.min((screen.width() - SPACE_4).max(1.));
+    let top = (0.12 * screen.height()).min(90.);
     let modal = egui::Modal::new(id)
-        .area(egui::Modal::default_area(id).anchor(Align2::CENTER_TOP, vec2(0.0, 90.0)))
+        .area(egui::Modal::default_area(id).anchor(Align2::CENTER_TOP, vec2(0.0, top)))
         .frame(frame)
         .backdrop_color(egui::Color32::from_black_alpha(110))
         .show(ctx, |ui| {
-            ui.set_width(WIDTH);
+            ui.set_width(width);
             ui.spacing_mut().item_spacing.y = 0.0;
             // Search row.
-            let (row, _) = ui.allocate_exact_size(vec2(WIDTH, 46.0), Sense::hover());
+            let (row, _) = ui.allocate_exact_size(vec2(width, 46.0), Sense::hover());
             let mut search = ui.new_child(
                 egui::UiBuilder::new()
                     .max_rect(row.shrink2(vec2(14.0, 0.0)))
@@ -682,7 +685,7 @@ pub fn draw_command_palette(
                 .hline(row.x_range(), row.bottom(), Stroke::new(1.0, BORDER));
 
             if shown.is_empty() {
-                let (r, _) = ui.allocate_exact_size(vec2(WIDTH, ROW + 8.0), Sense::hover());
+                let (r, _) = ui.allocate_exact_size(vec2(width, ROW + 8.0), Sense::hover());
                 ui.painter().text(
                     pos2(r.left() + 14.0, r.center().y),
                     Align2::LEFT_CENTER,
@@ -692,14 +695,14 @@ pub fn draw_command_palette(
                 );
             }
             egui::ScrollArea::vertical()
-                .max_height(ROW * MAX_ROWS as f32)
+                .max_height((ROW * MAX_ROWS as f32).min((screen.height() - top - 134.).max(ROW)))
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     for (pos, index) in shown.iter().enumerate() {
                         let entry = &all[*index];
                         let selected = pos == state.selected;
                         let (r, response) =
-                            ui.allocate_exact_size(vec2(WIDTH, ROW), Sense::click());
+                            ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
                         if selected {
                             ui.painter().rect_filled(r, 0.0, ACCENT_DIM);
                         } else if response.hovered() {

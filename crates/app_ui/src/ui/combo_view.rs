@@ -155,7 +155,7 @@ pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboV
     egui::Panel::left("combo_view")
         .resizable(true)
         .default_size(300.0)
-        .size_range(240.0..=420.0)
+        .size_range(240.0..=(ui.available_width() - 360.).clamp(240., 420.))
         .frame(egui::Frame::new().fill(BG1))
         .show(ui, |ui| {
             super::panel_contents(ui, |ui| {
