@@ -294,6 +294,14 @@ impl PrintCadApp {
             ));
             return;
         }
+        if self.history_at_risk() && !self.autosave.recovery.approved {
+            self.before_barrier("Revert to saved", move |app, _, allowed| {
+                if allowed {
+                    app.revert_now(tab)
+                }
+            });
+            return;
+        }
         self.switch_tab(index);
         // A save on its way is written before the file is read again.
         self.wait_for_document_saves(Then::Revert.after_save());
