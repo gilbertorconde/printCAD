@@ -29,6 +29,7 @@ pub(super) struct Saved {
     pub id: u64,
     pub pinned: bool,
     pub stale: bool,
+    pub(super) before_repair: Option<MeasureChain>,
     pub mode: Mode,
     pub chain: MeasureChain,
     pub rows: std::cell::OnceCell<Vec<MeasureRow>>,
@@ -58,6 +59,7 @@ struct Map {
 
 pub(crate) struct Book {
     pub(super) history: Vec<Saved>,
+    repair: Option<PinRepair>,
     pub(super) active: Option<u64>,
     pub(super) highlight: Option<u64>,
     pub(super) offset: [f32; 2],
@@ -78,6 +80,7 @@ impl Default for Book {
     fn default() -> Self {
         Self {
             history: Vec::new(),
+            repair: None,
             active: None,
             highlight: None,
             offset: [0., -38.],
@@ -126,6 +129,7 @@ impl Book {
         self.hover.chain.as_ref()
     }
     pub(crate) fn reset_active(&mut self) {
+        self.repair = None;
         self.active = None;
         self.offset = [0., -38.];
         self.axes = [None; 2];
@@ -176,6 +180,7 @@ impl Book {
             mode: self.mode,
             pinned: false,
             stale: false,
+            before_repair: None,
             offset: self.offset,
             axes: self.axes,
         });
@@ -187,6 +192,72 @@ impl Book {
     }
     fn saved(&mut self, id: u64) -> Option<&mut Saved> {
         self.history.iter_mut().find(|h| h.id == id)
+    }
+}
+
+struct PinRepair {
+    id: u64,
+    trial: MeasureChain,
+    missing: Vec<usize>,
+}
+
+impl Book {
+    pub(super) fn repairing(&self) -> Option<bool> {
+        self.repair.as_ref().map(|r| r.missing.is_empty())
+    }
+
+    pub(crate) fn previous_pick(&self) -> Option<[f32; 3]> {
+        let r = self.repair.as_ref()?;
+        Some(r.trial.picks[*r.missing.last()?].pick.point())
+    }
+}
+
+impl PrintCadApp {
+    pub(crate) fn try_pin_pick(&mut self, reading: Option<&Reading>) -> bool {
+        let tools = &mut self.session.tools;
+        let book = &mut tools.measurements;
+        let Some(r) = &mut book.repair else {
+            return false;
+        };
+        let Some(&index) = r.missing.last() else {
+            return true;
+        };
+        let old = &r.trial.picks[index];
+        let Some(replacement) = reading.filter(|p| p.current(&self.session.document)) else {
+            return true;
+        };
+        let same = old
+            .source
+            .as_ref()
+            .zip(replacement.source.as_ref())
+            .is_some_and(|(a, b)| {
+                std::mem::discriminant(&a.origin) == std::mem::discriminant(&b.origin)
+                    && std::mem::discriminant(&a.snap) == std::mem::discriminant(&b.snap)
+            });
+        if !same {
+            book.notice = format!(
+                "Pick {} needs the same geometry and snap type. Tab cycles snaps.",
+                index + 1
+            );
+            return true;
+        }
+        r.trial.picks[index] = replacement.clone();
+        r.missing.pop();
+        if let Some(next) = r.missing.last() {
+            book.notice = format!(
+                "Pick {} matches. Replace pick {} at the dashed marker.",
+                index + 1,
+                next + 1
+            );
+        } else {
+            book.notice =
+                "Matching geometry and snap. Check the result before reconnecting.".into();
+            r.trial
+                .request(book.mode, &mut self.kernel_worker, &mut tools.gap_token);
+            book.hover.chain = Some(std::mem::take(&mut r.trial));
+        }
+        self.redraw_needed = true;
+        true
     }
 }
 
@@ -354,7 +425,84 @@ impl PrintCadApp {
     pub(crate) fn measure_action(&mut self, action: MeasureAction) {
         let tools = &mut self.session.tools;
         let book = &mut tools.measurements;
+        if book.repair.is_some()
+            && !matches!(
+                action,
+                MeasureAction::CancelRepair
+                    | MeasureAction::Reconnect
+                    | MeasureAction::Highlight(_)
+                    | MeasureAction::CycleSnap
+            )
+        {
+            return;
+        }
         match action {
+            MeasureAction::Repair(id) => {
+                let Some(saved) = book.history.iter().find(|s| s.id == id && s.stale) else {
+                    return;
+                };
+                let mut trial = saved.chain.clone();
+                let mut missing = Vec::new();
+                for (i, pick) in trial.picks.iter_mut().enumerate().rev() {
+                    if let Some(current) = pick.reattach(&self.session.document) {
+                        *pick = current;
+                    } else {
+                        missing.push(i);
+                    }
+                }
+                let mode = saved.mode;
+                book.reset_active();
+                book.mode = mode;
+                tools.measure = Some(MeasureChain::default());
+                if let Some(i) = missing.last() {
+                    book.notice = format!(
+                        "Replace pick {} at the dashed marker with the same geometry and snap type.",
+                        i + 1
+                    );
+                } else {
+                    trial.request(mode, &mut self.kernel_worker, &mut tools.gap_token);
+                    book.hover.chain = Some(std::mem::take(&mut trial));
+                }
+                book.repair = Some(PinRepair { id, trial, missing });
+            }
+            MeasureAction::Reconnect => {
+                let Some(r) = &book.repair else { return };
+                if !r.missing.is_empty() {
+                    return;
+                }
+                let id = r.id;
+                let Some(chain) = book.hover.chain.take() else {
+                    return;
+                };
+                if chain
+                    .picks
+                    .iter()
+                    .any(|p| !p.current(&self.session.document))
+                {
+                    book.reset_active();
+                    book.notice = "Geometry changed. Repair again.".into();
+                    return;
+                }
+                if let Some(saved) = book.saved(id) {
+                    saved.before_repair = Some(std::mem::replace(&mut saved.chain, chain));
+                    saved.rows.take();
+                    saved.stale = false;
+                }
+                book.reset_active();
+            }
+            MeasureAction::CancelRepair => book.reset_active(),
+            MeasureAction::UndoRepair(id) => {
+                if let Some(saved) = book.saved(id)
+                    && let Some(old) = saved.before_repair.take()
+                {
+                    saved.chain = old;
+                    saved.stale = true;
+                    saved.rows.take();
+                    if book.active == Some(id) {
+                        self.clear_measure();
+                    }
+                }
+            }
             MeasureAction::Mode(mode) => {
                 book.mode = mode;
                 self.measure_changed();
@@ -438,6 +586,12 @@ impl PrintCadApp {
                 }
             }
             MeasureAction::CycleSnap => {
+                if let Some(repair) = &book.repair {
+                    if !repair.missing.is_empty() {
+                        book.hover.cycle = book.hover.cycle.wrapping_add(1);
+                    }
+                    return;
+                }
                 if book.analysis.as_ref().is_some_and(|a| a.id == 0) {
                     book.analysis = None;
                 }
@@ -586,7 +740,8 @@ impl PrintCadApp {
     }
 
     fn drive_candidate(&mut self) {
-        if self.session.tools.measure.is_none() || self.display_placements_active() {
+        if self.session.tools.measure.is_none() || self.session.tools.measurements.repair.is_some()
+        {
             return;
         }
         let cursor = Cursor::of(self);
