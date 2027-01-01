@@ -167,15 +167,21 @@ pub fn draw(
                                     face,
                                 });
                             }
-                            if document.can_repair(menu.body) && item(ui, "Repair shape") {
+                            if document.can_repair(menu.body)
+                                && shape_button(ui, "shape-repair", "Repair shape").clicked()
+                            {
                                 commands.push(UiCommand::RepairShapes(vec![menu.body]));
                                 commands.push(UiCommand::CloseViewportMenu);
                             }
-                            if document.can_convert(menu.body) && item(ui, "Convert to solid") {
+                            if document.can_convert(menu.body)
+                                && shape_button(ui, "shape-convert", "Convert to solid").clicked()
+                            {
                                 commands.push(UiCommand::ConvertToSolid(vec![menu.body]));
                                 commands.push(UiCommand::CloseViewportMenu);
                             }
-                            if document.can_refine(menu.body) && item(ui, "Refine shape") {
+                            if document.can_refine(menu.body)
+                                && shape_button(ui, "shape-refine", "Refine shape").clicked()
+                            {
                                 commands.push(UiCommand::RefineShapes(vec![menu.body]));
                                 commands.push(UiCommand::CloseViewportMenu);
                             }
@@ -286,4 +292,12 @@ pub fn draw(
 
 fn item(ui: &mut egui::Ui, label: &str) -> bool {
     ui.button(label).clicked()
+}
+
+pub(super) fn shape_button(ui: &mut egui::Ui, icon: &str, label: &str) -> egui::Response {
+    let button = match ui_kit::icon::image(ui.ctx(), icon, 16., ICON) {
+        Some(image) => egui::Button::image_and_text(image, label),
+        None => egui::Button::new(label),
+    };
+    ui.add(button)
 }
