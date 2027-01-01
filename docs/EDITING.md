@@ -443,6 +443,14 @@ is still open, or the one whose field the task panel last changed. A
 fillet's or chamfer's dot stands on its edges whether they were picked one
 by one, taken with their faces or all taken.
 
+**Driving and measured values.** In a Design task, double-click a **Drive**
+label beside a handle. Type a value with units (for example, `1 in`), or a
+formula. Enter applies it; Escape leaves the field unchanged. The editor
+uses the task field's units and limits. Drag the handle to snap to a face
+or hold Alt to pass it. An **fx** label opens the formula itself, not its
+calculated result. **Ref** labels are measurements: click to copy the
+number or drag to move the label without changing the model.
+
 Number fields in task panels step with the mouse wheel over them: a whole
 unit a notch, a tenth with Shift.
 
