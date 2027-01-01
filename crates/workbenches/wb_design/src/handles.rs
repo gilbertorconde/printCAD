@@ -258,6 +258,7 @@ impl Handle {
 /// What a feature's handles are built from: the node, which numbers it
 /// lists, and where its body puts things.
 struct Maker<'a> {
+    dimensions: bool,
     document: &'a Document,
     body: core_document::BodyId,
     node: &'a FeatureNode,
@@ -283,15 +284,20 @@ impl Maker<'_> {
         self.world_dir(d.map(|c| c as f32))
     }
 
-    /// A handle on the number at `pointer` (under the feature's variant):
-    /// none unless the feature lists it as a parameter that no formula
-    /// sets, or for a path that goes nowhere.
+    /// A listed parameter can show a dimension even when a formula owns
+    /// its value. Only an unbound number offers a drag grip.
     fn handle(&self, pointer: &str, shape: Shape, range: Range) -> Option<Handle> {
         let pointer = format!("/{}{pointer}", self.variant()?);
-        if !self.listed.contains(&pointer) || self.node.formulas.contains_key(&pointer) {
+        if !self.listed.contains(&pointer)
+            || (!self.dimensions && self.node.formulas.contains_key(&pointer))
+        {
             return None;
         }
-        let value = self.node.data.pointer(&pointer)?.as_f64()? as f32;
+        let value = self
+            .document
+            .feature_values(self.feature)?
+            .pointer(&pointer)?
+            .as_f64()? as f32;
         let label = crate::params::feature_parameters(self.node)
             .into_iter()
             .find(|p| p.pointer == pointer)
@@ -332,6 +338,21 @@ pub(crate) fn handles_of(
     eye: Vec3,
     count: bool,
 ) -> Vec<Handle> {
+    collect_handles(document, feature, eye, count, false)
+}
+
+#[cfg(feature = "egui")]
+pub(crate) fn dimensions_of(document: &Document, feature: FeatureId, eye: Vec3) -> Vec<Handle> {
+    collect_handles(document, feature, eye, false, true)
+}
+
+fn collect_handles(
+    document: &Document,
+    feature: FeatureId,
+    eye: Vec3,
+    count: bool,
+    dimensions: bool,
+) -> Vec<Handle> {
     let Some(node) = document.get_feature_meta(feature) else {
         return Vec::new();
     };
@@ -341,6 +362,7 @@ pub(crate) fn handles_of(
         return Vec::new();
     };
     let maker = Maker {
+        dimensions,
         document,
         body,
         node,
@@ -1139,6 +1161,16 @@ pub(crate) fn under(
         .map(|(i, _)| i)
 }
 
+fn head_shift(handle: &Handle, grows: [f32; 2], scale: f32) -> [f32; 2] {
+    match grows[0].hypot(grows[1]) {
+        n if handle.beside && n > 1e-6 => {
+            let aside = BESIDE_PX * scale.max(0.5) / n;
+            [grows[1] * aside, -grows[0] * aside]
+        }
+        _ => [0.0, 0.0],
+    }
+}
+
 /// The handle's path on screen from its start to where it stands (a
 /// straight line, or the arc), and the way its head points there: the way
 /// the number shown grows, away from the start. One drawn
@@ -1165,13 +1197,7 @@ fn arrow_path(
     let nudge = handle.value.abs().max(1.0) * 0.01;
     let ahead = to_screen(handle.at(handle.value + nudge))?;
     let grows = [ahead.0 - tip.0, ahead.1 - tip.1];
-    let shift = match grows[0].hypot(grows[1]) {
-        n if handle.beside && n > 1e-6 => {
-            let aside = BESIDE_PX * scale.max(0.5) / n;
-            [grows[1] * aside, -grows[0] * aside]
-        }
-        _ => [0.0, 0.0],
-    };
+    let shift = head_shift(handle, grows, scale);
     let path: Vec<[f32; 2]> = points
         .into_iter()
         .filter_map(|p| to_screen(p).map(|(x, y)| [x + shift[0], y + shift[1]]))
@@ -1186,13 +1212,19 @@ fn arrow_path(
 }
 
 /// Where the handle's head stands on screen, which a press takes hold of.
-fn head_at(ctx: &WorkbenchRuntimeContext, handle: &Handle) -> Option<(f32, f32)> {
-    let (path, _) = arrow_path(
+pub(super) fn head_at(ctx: &WorkbenchRuntimeContext, handle: &Handle) -> Option<(f32, f32)> {
+    let tip = ctx.world_to_viewport(handle.position().to_array())?;
+    if !handle.beside {
+        return Some(tip);
+    }
+    let nudge = handle.value.abs().max(1.) * 0.01;
+    let ahead = ctx.world_to_viewport(handle.at(handle.value + nudge).to_array())?;
+    let shift = head_shift(
         handle,
-        |p| ctx.world_to_viewport(p.to_array()),
+        [ahead.0 - tip.0, ahead.1 - tip.1],
         ctx.pixels_per_point,
-    )?;
-    path.last().map(|p| (p[0], p[1]))
+    );
+    Some((tip.0 + shift[0], tip.1 + shift[1]))
 }
 
 /// The handle as an arrow from its start, its head where the number
@@ -1628,6 +1660,13 @@ mod tests {
             .map(|h| h.label)
             .collect();
         assert_eq!(left, ["Start offset", "Second length"]);
+        #[cfg(feature = "egui")]
+        assert!(
+            dimensions_of(&doc, pad, EYE)
+                .iter()
+                .any(|h| h.pointer == "/Pad/length"),
+            "a driven length still offers its source for editing"
+        );
     }
 
     /// A pad started on a face 7 mm up and 2 mm on from it: the start
