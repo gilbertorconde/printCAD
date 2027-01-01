@@ -582,6 +582,7 @@ impl PrintCadApp {
                                 .iter()
                                 .any(|b| self.session.document.body_scan(b.id).is_some()),
                         split_linked: self.session.view.side_camera.is_none(),
+                        journal: &self.session.journal,
                         recent: &self.files.recent.files,
                         recoverable: &self.autosave.recoverable,
                         checkpoints: &self.autosave.recovery.view,
