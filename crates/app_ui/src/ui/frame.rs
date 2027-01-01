@@ -683,10 +683,17 @@ impl UiLayer {
         );
     }
 
+    fn task_panel_open(&self, inputs: &UiFrameInputs<'_>) -> bool {
+        inputs.similar.is_some()
+            || inputs.repair.is_some()
+            || inputs.task.is_some()
+            || self.host_task.is_some()
+    }
+
     /// The tree and the property panel, and the edits they ask for.
     fn draw_combo(&mut self, ui: &mut Ui, f: &mut FrameIn<'_>, out: &mut FrameOut) {
         let inputs = &mut f.inputs;
-        let task = inputs.similar.is_some() || inputs.task.is_some() || self.host_task.is_some();
+        let task = self.task_panel_open(inputs);
         let reserve = if task {
             task_panel::TASK_PANEL_WIDTH + 240.
         } else {
@@ -801,7 +808,7 @@ impl UiLayer {
             self.bench_chat_typed = true;
             self.assistant.type_into(ui.ctx(), &chat.id, "@");
         }
-        let task = inputs.similar.is_some() || inputs.task.is_some() || self.host_task.is_some();
+        let task = self.task_panel_open(inputs);
         let assistant = assistant::draw_assistant(
             ui,
             &mut self.assistant,
