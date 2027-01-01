@@ -22,6 +22,7 @@ pub fn panel_ctx<'a>(
     ctx.pixels_per_point = params.pixels_per_point;
     ctx.sketch_palette = params.sketch_palette;
     ctx.active_document_object = active_document_object;
+    ctx.min_wall_mm = params.min_wall_mm;
     ctx.marking = params.marking.clone();
     ctx.active_object_plane = params.active_object_plane;
     ctx.selected_body_id = params.selected_body_id;

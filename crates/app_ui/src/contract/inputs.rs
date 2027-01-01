@@ -35,6 +35,7 @@ pub struct HoverCard {
 pub struct UiFrameInputs<'a> {
     pub screen: Screen,
     pub comparison: Option<super::CompareView>,
+    pub print_report: Option<&'a super::PrintReport>,
     /// The view is split: scans in the viewport, the other bodies in a
     /// pane beside it.
     pub split_view: bool,
@@ -43,6 +44,7 @@ pub struct UiFrameInputs<'a> {
     pub journal: &'a core_document::history::OpJournal,
     /// Recently opened documents, most recent first.
     pub recent: &'a [RecentEntry],
+    pub fit: Option<&'a super::FitView>,
     /// Autosaved copies a crash left, which the start page offers back.
     pub recoverable: &'a [file_session::recovery::Recoverable],
     pub checkpoints: &'a super::Checkpoints,

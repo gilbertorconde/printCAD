@@ -36,8 +36,8 @@ pub struct LayoutSettings {
 impl LayoutSettings {
     pub fn of(printing: &settings::PrintingSettings) -> Self {
         Self {
-            bed_mm: printing.bed_mm,
-            origin_center: printing.origin_center,
+            bed_mm: printing.active.bed_mm,
+            origin_center: printing.active.origin_center,
             gap_mm: printing.layout_gap_mm,
         }
     }
@@ -501,8 +501,8 @@ pub fn piece_mesh(document: &Document, piece: &Piece) -> Option<Arc<TriMesh>> {
 
 /// The build volume's twelve edges as lines, on the bed `printing` names.
 pub fn print_bed_mesh(printing: &settings::PrintingSettings) -> TriMesh {
-    let [w, d, h] = printing.bed_mm;
-    let (x0, y0) = if printing.origin_center {
+    let [w, d, h] = printing.active.bed_mm;
+    let (x0, y0) = if printing.active.origin_center {
         (-w / 2.0, -d / 2.0)
     } else {
         (0.0, 0.0)
