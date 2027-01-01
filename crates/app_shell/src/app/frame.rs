@@ -1420,6 +1420,8 @@ impl PrintCadApp {
             data.marks.clear();
             data.labels.clear();
             data.images.clear();
+        } else {
+            self.draw_references(&mut data, &mut all_meshes);
         }
 
         // The print layout's plates, each the build volume's outline.
