@@ -25,6 +25,8 @@ mod reconnect;
 use external_follow::{Projections, cached_projection, follow_references, solid_built_from};
 pub(crate) use external_follow::{project_source, with_edge_names};
 mod frame_memo;
+#[cfg(feature = "egui")]
+mod freedom;
 mod generator;
 mod glyphs;
 mod images;
@@ -50,6 +52,7 @@ mod settings;
 pub mod snap;
 pub mod spline_edit;
 mod step;
+mod suggestions;
 mod svg_import;
 mod tools;
 mod verdict;
@@ -561,6 +564,8 @@ struct Tab {
     /// The freedom the verdict reports while no diagnosis is cached, with
     /// the content number of the sketch it was worked out on.
     freedom: std::cell::RefCell<Option<(u64, i32)>>,
+    #[cfg(feature = "egui")]
+    motions: freedom::Examples,
     /// The open sketch solved from where it stands for its diagnosis and
     /// its locked elements, with the content number of the sketch it was
     /// solved from.
@@ -602,6 +607,7 @@ struct Tab {
     tool_state: ToolState,
     /// Selected geometry ids (select mode; click toggles).
     selected: selection::Selection,
+    suggestion: Option<suggestions::Trial>,
     /// Geometry under the cursor (select mode).
     hovered: Option<Uuid>,
     /// Cursor position in sketch coordinates (for previews), updated on
@@ -694,6 +700,9 @@ struct Tab {
     constraint_kind_filter: ConstraintFilter,
     /// The glyphs drawn are the parked constraints', not the others'.
     parked_layer: bool,
+    /// Automatic dimension rows and the edited sketch's selection filter.
+    arrange_dimensions: bool,
+    related_dimensions: bool,
     /// The edited sketch cuts the scene at its plane, refreshed each frame
     /// for the toolbar.
     section_view: bool,
@@ -1022,10 +1031,16 @@ impl SketchWorkbench {
     }
 
     fn clear_interaction_state(&mut self) {
+        #[cfg(feature = "egui")]
+        {
+            self.tab.motions = Default::default();
+        }
         self.tab.tool_state = ToolState::Idle;
         self.tab.corner_task = None;
+        self.tab.suggestion = None;
         self.tab.node_edit = None;
         self.tab.selected.clear();
+        self.tab.related_dimensions = false;
         self.tab.hovered = None;
         self.tab.hover_from_panel = false;
         self.tab.hovered_constraint = None;

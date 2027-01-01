@@ -25,6 +25,7 @@ pub(super) fn table(t: &mut CommandTable<SketchWorkbench>) {
             "Lay a picture (PNG or JPEG) on a sketch's plane to draw over: in the sketch \
              given or being edited, else in a new one",
         )))
+        .clears_history()
         .param("path", ParamKind::String, "The picture file")
         .optional("sketch", ParamKind::Id, "The sketch it goes in")
         .optional(

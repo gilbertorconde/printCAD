@@ -144,13 +144,20 @@ impl DesignWorkbench {
             return vec![held.clone()];
         }
         let eye = glam::Vec3::from_array(ctx.camera_position);
+        #[cfg(feature = "egui")]
+        let count = self.tab.task.as_ref().is_some_and(|task| task.count_grip);
+        #[cfg(not(feature = "egui"))]
+        let count = false;
         self.task_feature()
-            .map(|feature| handles::handles_of(ctx.document, feature, eye))
+            .map(|feature| handles::handles_of(ctx.document, feature, eye, count))
             .unwrap_or_default()
     }
 
     /// A held handle's steps: coarse, and fine with Shift.
     pub(crate) fn handle_steps(&self, handle: &handles::Handle) -> (f32, f32) {
+        if handle.range == handles::Range::Count {
+            return (1., 1.);
+        }
         if handle.angle {
             (
                 self.options.handle_angle_step,
@@ -269,7 +276,7 @@ impl DesignWorkbench {
                 }
                 self.tab.held_moved = true;
                 self.tab.dragged.push(held.value);
-                let (feature, pointer, value) = (held.feature, held.pointer.clone(), held.value);
+                let (feature, pointer, value) = (held.feature, &held.pointer, held.value);
                 let Some(mut data) = ctx.document.get_feature_data(feature).cloned() else {
                     return Some(InputResult::consumed());
                 };
@@ -282,7 +289,7 @@ impl DesignWorkbench {
                     }
                     data = part.to_json();
                 }
-                if handles::write(&mut data, &pointer, value)
+                if handles::write(&mut data, pointer, value)
                     && ctx.document.update_feature_data(feature, data).is_ok()
                     && self.options.update_while_editing
                 {
@@ -422,6 +429,12 @@ impl DesignWorkbench {
                 }
             }
             Err(_) => {
+                if handle.range == handles::Range::Count
+                    || handle.pointer == "/MoveFaces/translation"
+                {
+                    ctx.log_warn("Type a number here. Set formulas in the task fields.");
+                    return;
+                }
                 let key = ctx
                     .document
                     .get_feature_meta(feature)
