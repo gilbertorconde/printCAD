@@ -36,10 +36,10 @@ fn embed(folder: &str, output: &str) {
     let mut out = String::from("&[\n");
     for path in files {
         let stem = path.file_stem().unwrap().to_string_lossy().to_string();
-        let path = path.canonicalize().unwrap_or(path);
+        let relative = path.strip_prefix(&manifest).unwrap();
         out.push_str(&format!(
-            "    ({stem:?}, include_str!({:?})),\n",
-            path.display().to_string()
+            "    ({stem:?}, include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/\", {:?}))),\n",
+            relative.to_string_lossy()
         ));
     }
     out.push(']');
