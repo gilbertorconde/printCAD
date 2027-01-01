@@ -11,8 +11,7 @@ mod actions;
 mod commands;
 mod inputs;
 mod measure;
-mod orientations;
-pub use orientations::{OrientationAction, OrientationView};
+mod repair;
 mod similar;
 mod view;
 
@@ -25,6 +24,7 @@ pub use inputs::{FileMarks, HoverCard, Physical, SelectionMass, UiFrameInputs};
 pub use measure::{
     MeasureAction, MeasureBar, MeasureDimension, MeasureEntry, MeasureMode, MeasureRow,
 };
+pub use repair::{RepairAction, RepairView};
 pub use similar::{SimilarAction, SimilarKind, SimilarRow, SimilarSeed, SimilarView};
 pub use view::{
     BenchMenu, Example, HostCtxParams, InertiaReference, MarkArm, MarkEdit, MarkTool, MenuLocal,
