@@ -248,6 +248,9 @@ impl PrintCadApp {
 
     /// A press over the view while a tool is armed starts a gesture.
     pub(crate) fn mark_press(&mut self, at: Vec2, erase: bool) {
+        if self.display_placements_active() {
+            return;
+        }
         self.session.gestures.held = Some(HostGesture::Mark(MarkGesture {
             erase,
             points: vec![at],
@@ -264,6 +267,10 @@ impl PrintCadApp {
 
     /// The gesture's release marks (or rubs out) what it covered.
     pub(crate) fn mark_release(&mut self) {
+        if self.display_placements_active() {
+            self.session.gestures.take_mark();
+            return;
+        }
         let (Some(gesture), Some(arm)) = (
             self.session.gestures.take_mark(),
             self.session.tools.mark_arm,

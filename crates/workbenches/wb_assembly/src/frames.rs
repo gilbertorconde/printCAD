@@ -8,24 +8,23 @@ use crate::{
 use core_document::{BodyId, BodyPlacement, FeatureId, WorkbenchFeature, WorkbenchRuntimeContext};
 
 impl AssemblyWorkbench {
-    /// The open exploded view's bodies where its steps have them at the
-    /// progress set.
-    pub(crate) fn show_steps(&mut self, ctx: &mut WorkbenchRuntimeContext) {
-        let Some(Task::Explode {
-            placements, steps, ..
-        }) = &self.tab.task
-        else {
-            return;
+    pub(crate) fn preview_placements(
+        &self,
+        document: &core_document::Document,
+    ) -> Vec<(BodyId, BodyPlacement)> {
+        let Some(Task::Explode { spread, steps }) = &self.tab.task else {
+            return Vec::new();
         };
-        let Some(view) = steps
-            .view
-            .and_then(|id| exploded::view_of(ctx.document, id))
-        else {
-            return;
-        };
-        for (body, placement) in view.placed_at(ctx.document, placements, steps.at) {
-            ctx.document.set_body_placement(body, placement);
+        if let Some(view) = steps.arrangement(document) {
+            return view.positions(
+                document,
+                document.bodies().iter().map(|b| (b.id, b.placement)),
+                steps.at,
+            );
         }
+        spread_offsets(document, *spread)
+            .map(|(id, base, out)| (id, BodyPlacement::new(base.quat(), base.offset() + out)))
+            .collect()
     }
 
     /// A motion study open: the bodies back where they were.
@@ -48,46 +47,43 @@ impl AssemblyWorkbench {
             restore_placements(ctx, placements);
         }
     }
-
-    /// An exploded view open: the bodies back where they were.
-    pub(crate) fn put_back_explosion(&mut self, ctx: &mut WorkbenchRuntimeContext) {
-        if let Some(Task::Explode { placements, .. }) = &self.tab.task {
-            restore_placements(ctx, placements);
-            self.tab.task = None;
-        }
-    }
 }
 
-/// Every visible body moved out from the middle of the assembly by
-/// `spread` times its own distance from it, from where `placements` put
-/// them.
-pub(crate) fn explode(
-    ctx: &mut WorkbenchRuntimeContext,
-    placements: &[(BodyId, BodyPlacement)],
+/// The visible bodies and their offsets from the assembly centre. Use
+/// the same vectors in the live preview and a named arrangement.
+fn spread_offsets(
+    document: &core_document::Document,
     spread: f32,
-) {
-    let centres: Vec<(BodyId, BodyPlacement, glam::Vec3)> = placements
+) -> impl Iterator<Item = (BodyId, BodyPlacement, glam::Vec3)> {
+    let centres: Vec<_> = document
+        .bodies()
         .iter()
-        .filter(|(body, _)| ctx.document.imported_body_effective_visible(*body))
-        .filter_map(|(body, placement)| {
-            let (mesh, bounds) = ctx.document.derived().local_geometry(*body)?;
-            let (lo, hi) = bounds.or_else(|| mesh.bounds())?;
-            let middle = (glam::Vec3::from_array(lo) + glam::Vec3::from_array(hi)) * 0.5;
-            let centre = glam::Vec3::from_array(placement.point(middle.to_array()));
-            Some((*body, *placement, centre))
+        .filter(|b| document.imported_body_effective_visible(b.id))
+        .filter_map(|b| {
+            let centre = exploded::centre(document, b.id, &b.placement)?;
+            Some((b.id, b.placement, glam::Vec3::from_array(centre)))
         })
         .collect();
-    if centres.is_empty() {
-        return;
-    }
-    let middle = centres.iter().map(|(_, _, c)| *c).sum::<glam::Vec3>() / centres.len() as f32;
-    for (body, placement, centre) in centres {
-        let out = (centre - middle) * spread;
-        ctx.document.set_body_placement(
-            body,
-            BodyPlacement::new(placement.quat(), placement.offset() + out),
-        );
-    }
+    let middle =
+        centres.iter().map(|(_, _, c)| *c).sum::<glam::Vec3>() / centres.len().max(1) as f32;
+    centres
+        .into_iter()
+        .map(move |(id, placement, c)| (id, placement, (c - middle) * spread))
+}
+
+pub(crate) fn spread_steps(
+    document: &core_document::Document,
+    spread: f32,
+) -> Vec<crate::ExplodeStep> {
+    spread_offsets(document, spread)
+        .filter(|(_, _, offset)| *offset != glam::Vec3::ZERO)
+        .map(|(body, _, offset)| crate::ExplodeStep {
+            bodies: vec![body],
+            shift: offset.to_array(),
+            turn: None,
+            radial: None,
+        })
+        .collect()
 }
 
 /// A hinge's or a slider's drive swept from `low` to `high` and back in
