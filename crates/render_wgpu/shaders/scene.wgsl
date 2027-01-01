@@ -55,6 +55,8 @@ struct Draw {
     // x = 1: an open shell, its inside lit; y = the cap's hatch angle;
     // z = 1: the cap is hatched; w = 1: the clipping plane leaves it whole.
     section: vec4<f32>,
+    // x = technical illustration, y = translucent X-ray; model bodies only.
+    styles: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -193,12 +195,37 @@ struct CutOut {
 fn fs_mesh_cut(in: MeshOut, @builtin(front_facing) front: bool) -> CutOut {
     var out: CutOut;
     out.color = shade_mesh(in, front, draw.scalar.w >= 0.0);
+    out.depth = cap_depth(in);
+    return out;
+}
+
+// X-ray colour draws every layer first; these stages restore occlusion
+// for ordinary lines and overlays without painting over that colour.
+@fragment
+fn fs_mesh_depth(in: MeshOut) -> @location(0) vec4<f32> {
+    if (cut_away(in.world)) {
+        discard;
+    }
+    return vec4<f32>(0.0);
+}
+
+@fragment
+fn fs_mesh_depth_cut(in: MeshOut) -> CutOut {
+    if (cut_away(in.world)) {
+        discard;
+    }
+    var out: CutOut;
+    out.color = vec4<f32>(0.0);
+    out.depth = cap_depth(in);
+    return out;
+}
+
+fn cap_depth(in: MeshOut) -> f32 {
     var plane = frame.clip_plane;
     if (on_wedge_cap(in.world)) {
         plane = frame.clip_wedge;
     }
-    out.depth = clamp(plane_depth(plane, in.world), 0.0, in.position.z);
-    return out;
+    return clamp(plane_depth(plane, in.world), 0.0, in.position.z);
 }
 
 // The depth of the point on `plane` that the same pixel as `p` sees: along
@@ -236,8 +263,12 @@ fn shade_mesh(in: MeshOut, front: bool, mapped: bool) -> vec4<f32> {
     // A translucent draw is paint over a surface: its colour is the paint's
     // alone, not the material's underneath.
     let tint = draw.face_color;
+    var opacity = tint.a;
+    if (draw.styles.y > 0.5) {
+        opacity *= 0.14;
+    }
     var albedo = in.color * tint.rgb;
-    if ((tint.a < 1.0 && draw.edge_color.a < 0.5) || draw.scalar.w >= 0.0) {
+    if ((tint.a < 1.0 && draw.edge_color.a < 0.5 && draw.styles.y < 0.5) || draw.scalar.w >= 0.0) {
         albedo = tint.rgb;
     }
     if (mapped) {
@@ -257,7 +288,7 @@ fn shade_mesh(in: MeshOut, front: bool, mapped: bool) -> vec4<f32> {
                 cap = albedo * 0.32;
             }
         }
-        return vec4<f32>(cap, tint.a);
+        return vec4<f32>(cap, opacity);
     }
     var n = normalize(in.normal);
     if (!front) {
@@ -274,6 +305,28 @@ fn shade_mesh(in: MeshOut, front: bool, mapped: bool) -> vec4<f32> {
 
     if (mapped) {
         return vec4<f32>(mix(albedo, albedo * diffuse, 0.6), tint.a);
+    }
+    if (draw.styles.x > 0.5) {
+        // Discrete paper-and-ink tones describe form without a glossy lobe.
+        // The material tint carries selection and hover through every band.
+        let lightness = dot(diffuse, vec3<f32>(0.2126, 0.7152, 0.0722));
+        var tone = 0.42;
+        if (lightness > 0.30) { tone = 0.62; }
+        if (lightness > 0.60) { tone = 0.82; }
+        if (lightness > 0.90) { tone = 0.96; }
+        let facing = abs(dot(n, view_dir));
+        tone *= mix(0.78, 1.0, smoothstep(0.0, 0.28, facing));
+        let paper = mix(vec3<f32>(0.94, 0.96, 1.0), albedo, 0.55);
+        let ink = albedo * 0.12 + vec3<f32>(0.025, 0.035, 0.055);
+        return vec4<f32>(mix(ink, paper, tone), opacity);
+    }
+    if (draw.styles.y > 0.5) {
+        // Every front, rear and interior layer blends without writing depth.
+        // Grazing surfaces carry more density; face centres stay see-through.
+        let facing = abs(dot(n, view_dir));
+        let density = mix(0.7, 1.6, (1.0 - facing) * (1.0 - facing));
+        let color = clamp(albedo * (0.65 + 0.35 * facing), vec3<f32>(0.0), vec3<f32>(1.0));
+        return vec4<f32>(color, opacity * density);
     }
     var spec_sum = vec3<f32>(0.0);
     if (spec_k > 1e-6) {
@@ -392,7 +445,7 @@ fn fs_edge(in: EdgeOut) -> @location(0) vec4<f32> {
     if (cut_away(in.world)) {
         discard;
     }
-    return vec4<f32>(draw.edge_color.rgb, 1.0);
+    return vec4<f32>(draw.edge_color.rgb, select(1.0, 0.5, draw.styles.y > 0.5));
 }
 
 // ------------------------------------------------------------------ pick

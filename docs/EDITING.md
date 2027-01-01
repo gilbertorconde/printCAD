@@ -11,6 +11,20 @@ How documents, bodies, sketches and features behave in the app.
   card then opens an XY sketch in it, and the example cards load a ready-made
   model.
 
+## Rendering styles
+
+Use **View › Draw style** to change the display without editing the model.
+**Technical illustration** simplifies shading and shows boundaries.
+**X-ray** shows interior geometry through translucent faces. Picking still
+takes the front surface; use the pick-through control to reach behind it.
+**Presentation** replaces the ordinary grid with a ground plane and soft
+shadows under the visible bodies. The floor is not selectable.
+
+In **Preferences › Display › Rendering**, adjust **Silhouette width** from
+0 to 4 pixels and turn on **Ambient occlusion** for contact shading. These
+effects start off and pause for wireframe, X-ray and analysis maps. For
+large scenes keep the width at zero, leave occlusion off and use Shaded.
+
 ## Files and session
 
 - printCAD remembers each file's view, and opening the file again puts

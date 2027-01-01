@@ -590,16 +590,21 @@ pub fn draw_menu_bar(
                             ui.separator();
                             ui.menu_button(RichText::new("Draw style").font(sans(FONT_SM)), |ui| {
                                 for style in settings::DrawStyle::ALL {
-                                    let id = match style {
-                                        settings::DrawStyle::ShadedEdges => "view.shaded_edges",
-                                        settings::DrawStyle::Shaded => "view.shaded",
-                                        settings::DrawStyle::Wireframe => "view.wireframe",
+                                    let shortcut = match style {
+                                        settings::DrawStyle::ShadedEdges => {
+                                            key("view.shaded_edges")
+                                        }
+                                        settings::DrawStyle::Shaded => key("view.shaded"),
+                                        settings::DrawStyle::Wireframe => key("view.wireframe"),
+                                        settings::DrawStyle::Technical
+                                        | settings::DrawStyle::Xray
+                                        | settings::DrawStyle::Presentation => None,
                                     };
                                     if choice(
                                         ui,
                                         inputs.draw_style == style,
                                         style.label(),
-                                        key(id),
+                                        shortcut,
                                     ) {
                                         commands.push(UiCommand::SetDrawStyle(style));
                                     }
