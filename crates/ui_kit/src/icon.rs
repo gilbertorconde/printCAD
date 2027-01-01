@@ -189,4 +189,34 @@ mod tests {
             assert!(lit > 0, "{name} rasterized blank");
         }
     }
+
+    #[test]
+    fn opposite_operations_keep_a_visible_mark_at_toolbar_sizes() {
+        for px in [16, 20, 32, 40] {
+            for (left, right) in [
+                ("pad", "pocket"),
+                ("revolution", "groove"),
+                ("additive-box", "subtractive-box"),
+                ("surface-extrude", "pad"),
+                ("move-geometry", "offset-geometry"),
+                ("mesh-reduce", "mesh-subdivide"),
+                ("shape-repair", "shape-refine"),
+                ("shape-convert", "shape-refine"),
+                ("line", "constraint-horizontal"),
+            ] {
+                let image = |name| rasterize(svg(name).unwrap(), px).unwrap();
+                let (a, b) = (image(left), image(right));
+                let contrast: u32 = a
+                    .pixels
+                    .iter()
+                    .zip(&b.pixels)
+                    .map(|(a, b)| u32::from(a.r().abs_diff(b.r())))
+                    .sum();
+                assert!(
+                    contrast >= px * px * 2,
+                    "{left} and {right} lose their distinction at {px}px"
+                );
+            }
+        }
+    }
 }
