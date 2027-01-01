@@ -219,6 +219,7 @@ impl PrintCadApp {
                 self.session.select_level(level);
                 self.redraw_needed = true;
             }
+            UiCommand::Repair(action) => self.repair_action(action),
             UiCommand::Similar(action) => self.similar_action(action),
             UiCommand::CloseViewportMenu => {
                 self.session.viewport_menu = None;
@@ -720,7 +721,13 @@ impl PrintCadApp {
 
     pub(crate) fn apply_tree_selection(&mut self, selection: TreeItemId) {
         self.session.tools.similar = None;
+        if self.session.tools.repair.is_some() {
+            self.session.selection.clear_view();
+        }
         self.session.select_row(selection);
+        if self.session.tools.repair.is_some() {
+            return;
+        }
         if self.user_settings.history_follows_selection
             && let TreeItemId::Feature(id) = selection
         {

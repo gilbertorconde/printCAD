@@ -185,6 +185,12 @@ impl PrintCadApp {
             || self
                 .session
                 .tools
+                .repair
+                .as_ref()
+                .is_some_and(|p| p.view.busy)
+            || self
+                .session
+                .tools
                 .similar
                 .as_ref()
                 .is_some_and(|p| p.view.busy)
@@ -645,6 +651,7 @@ impl PrintCadApp {
                         },
                         tabs,
                         measuring: self.session.tools.measure.is_some(),
+                        repair: self.session.tools.repair.as_ref().map(|p| &p.view),
                         similar: self.session.tools.similar.as_ref().map(|p| &p.view),
                         open_selection_actions: std::mem::take(
                             &mut self.input.radial.open_selection_actions,
@@ -1148,6 +1155,7 @@ impl PrintCadApp {
         self.drive_print_layout();
 
         self.expire_candidates();
+        self.drive_repair();
         self.drive_similar();
         self.drive_comparison();
         let draw_style = self.user_settings.rendering.draw_style;
@@ -1283,11 +1291,19 @@ impl PrintCadApp {
         }
         self.overlay_handles(&mut data);
         self.annotation_overlays(&mut data);
+        if let Some(point) = self.session.tools.measurements.previous_pick()
+            && let Some((x, y)) = self.session.view.camera.world_to_viewport(point.into())
+        {
+            super::repair::ghost(&mut data.overlays, [x, y], self.pixels_per_point());
+        }
 
         let mut all_meshes = sketch_meshes;
         all_meshes.extend(imported_meshes);
         all_meshes.extend(region_meshes);
         let previews_from = all_meshes.len();
+        if let Some(preview) = &self.session.tools.repair {
+            preview.draw(self, &mut data.overlays, &mut all_meshes);
+        }
         // What the feature being edited adds or takes: its tool in the
         // preview colour, faces see-through and edges whole.
         let rendering = &self.user_settings.rendering;
