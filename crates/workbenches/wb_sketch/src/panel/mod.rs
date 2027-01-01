@@ -26,6 +26,7 @@ use crate::style::{constraint_icon, element_kind, element_row_icon};
 use crate::{ConstraintFilter, ElementFilter, SketchWorkbench, overlay};
 
 mod builders;
+mod conflicts;
 mod events;
 mod lists;
 mod sections;
@@ -55,6 +56,7 @@ type Choice = (
 /// of its lists and the choices behind its buttons, in their places.
 #[derive(Default)]
 pub(crate) struct PanelState {
+    pub(crate) conflicts: Option<conflicts::Inspector>,
     elements: Vec<ElementRow>,
     constraints: Vec<ConstraintRow>,
     /// The sketches (or datums) the picker lists.
@@ -340,6 +342,9 @@ impl SketchWorkbench {
         let Some(feature) = self.frame_sketch(ctx) else {
             return Vec::new();
         };
+        if let Some(view) = self.current_conflicts(ctx) {
+            return view.widgets();
+        }
         let shift =
             feature
                 .support
@@ -349,6 +354,9 @@ impl SketchWorkbench {
                     shift: s.shift,
                     turn: s.turn,
                 });
+        if let Some(inspection) = self.current_health(ctx) {
+            return inspection.widgets();
+        }
         let on_datum = feature.support.is_some();
         let plane = feature.plane;
         let sketch = &feature.sketch;
