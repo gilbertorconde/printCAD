@@ -386,10 +386,24 @@ preview.
 ![A pad's preview, drawn see-through](images/pad-preview.png)
 ![The Pad task panel](images/pad-task.png)
 
+**Editing a face.** Right-click the face and edit its maker when the
+original feature controls the change. This keeps the parameters and their
+dependents together. The direct-edit choices explicitly add a feature:
+**Offset Faces** pushes or pulls normally; **Move Faces** moves the selected
+faces together. Drag the arrow along the last face's normal. Moving keeps
+any translation across the face. Set rotations in the panel.
+
+**Last grip.** In an evenly spaced linear or polar pattern, choose
+**Spacing** or **Count**. Drag the arrow beside the last occurrence, not
+the dot that skips it. Spacing keeps the count. Count changes in whole
+occurrences and keeps the gap. For example, drag the third hole in a row
+of three holes 10 mm apart one gap farther to make four, then choose
+**Done**. Use the panel for uneven gaps and formulas.
+
 **View handles.** While its task is open, a feature shows a dot at the
 end of each number it can show in the view: a pad's or pocket's length
-(and the second side's), a hole's depth, a thread's length along its
-face, a revolution's or groove's
+(and the second side's), a hole's diameter and blind depth, a thread's
+length along its face, a revolution's or groove's
 angles on an arc round its axis, a draft's angle, a primitive's sizes, a
 fillet's radius or a chamfer's size. One more dot sets where it starts: a
 pad's, pocket's or hole's start offset, from its profile or from the

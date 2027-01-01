@@ -1040,15 +1040,7 @@ impl UiLayer {
         }
         if let Some(menu) = &inputs.viewport_menu {
             let mut local = None;
-            context_menu::draw(
-                ctx,
-                menu,
-                inputs.document,
-                inputs.registry,
-                &f.keymap,
-                &mut out.commands,
-                &mut local,
-            );
+            context_menu::draw(ctx, menu, inputs, &f.keymap, &mut out.commands, &mut local);
             if let Some(local) = local {
                 out.locals.push(local);
             }
