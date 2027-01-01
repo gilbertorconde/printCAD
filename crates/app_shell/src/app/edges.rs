@@ -66,10 +66,7 @@ impl PrintCadApp {
         }
         let (cx, cy) = self.input.cursor_in_viewport?;
         let measuring = self.session.tools.measure.is_some();
-        let scale = self
-            .gfx
-            .as_ref()
-            .map_or(1.0, |g| g.window.scale_factor() as f32);
+        let scale = self.pixels_per_point();
         let reach = scale
             * if self.session.hover.world_pos.is_some() {
                 EDGE_REACH_ON_SURFACE_PT
@@ -234,10 +231,7 @@ impl PrintCadApp {
         }
         let hit = self.session.hover.edge?;
         let (cx, cy) = self.input.cursor_in_viewport?;
-        let scale = self
-            .gfx
-            .as_ref()
-            .map_or(1.0, |g| g.window.scale_factor() as f32);
+        let scale = self.pixels_per_point();
         let geometry = self
             .session
             .document

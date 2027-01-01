@@ -4,16 +4,16 @@ use super::*;
 use kernel_api::{MESH_FACE_LIMIT, MeshFairing, REMESH_PASSES};
 
 pub(super) const TOOLS: [(&str, &str, &str); 9] = [
-    ("mesh.fill", "Fill holes", "triangle"),
-    ("mesh.smooth", "Smooth", "workbench-mesh"),
-    ("mesh.offset", "Offset", "workbench-mesh"),
-    ("mesh.reduce", "Reduce", "triangle"),
-    ("mesh.remesh", "Remesh", "grid"),
-    ("mesh.subdivide", "Subdivide", "triangle"),
+    ("mesh.fill", "Fill holes", "mesh-fill"),
+    ("mesh.smooth", "Smooth", "mesh-smooth"),
+    ("mesh.offset", "Offset", "mesh-offset"),
+    ("mesh.reduce", "Reduce", "mesh-reduce"),
+    ("mesh.remesh", "Remesh", "mesh-remesh"),
+    ("mesh.subdivide", "Subdivide", "mesh-subdivide"),
     (
         "mesh.repair_intersections",
         "Repair self-intersections",
-        "check-geometry",
+        "shape-repair",
     ),
     ("mesh.boolean", "Boolean with solids", "boolean"),
     ("mesh.thicken", "Shell / hollow", "thickness"),

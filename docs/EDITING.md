@@ -26,6 +26,20 @@ pinned tools. Enter a new name or replace a saved layout, including one
 of the six presets. **Reset or delete** removes a saved arrangement; a
 built-in name then uses its original layout.
 
+## Interface size
+
+In **Preferences › General › Interface**, choose **Compact** for closer
+spacing, **Comfortable** for the standard layout or **Touch-friendly**
+for larger targets. **Interface scale** changes text and icons together
+from 75% to 175%. The window limits the scale when space is tight and
+restores the requested size when enlarged. **Collapse toolbar labels**
+keeps the tool names available on hover.
+
+On a narrow window the tree can fold to its icon rail to keep the task
+controls available. Scroll the task for fields that do not fit. Cards
+choose space clear of the drawing and dimensions where possible. Drag an
+editing card to keep it in a different position.
+
 ## Files and session
 
 - printCAD remembers each file's view, and opening the file again puts
@@ -383,6 +397,19 @@ the datum moves with them, along with the sketches and features built on
 it. The offset, turn, tilt and flip in the panel move the datum from where
 its mode places it. `pc.design.datum` makes the same datums from a script
 ([Scripting](SCRIPTING.md)).
+
+## Reading tool icons
+
+Pad and Revolution carry a **+** for added material; Pocket and Groove
+carry a **−** for a cut. An open, wavy sheet with a lift arrow is a surface
+extrusion. Four arrows move geometry; a diagonal arrow between contours
+indicates an offset. Sketch lines have round endpoints, while horizontal
+and vertical constraints use straight stops.
+
+For imported geometry, the wrench repairs a shape, a smooth curve under
+facets refines it, and a triangle pointing to a box converts a mesh to a
+solid. In Mesh, **Reduce** points to a simpler triangle and **Subdivide**
+splits one into four. Hover a button for its name and available variants.
 
 ## Design features
 
@@ -1128,6 +1155,21 @@ is in [AI agents](AI.md).
   returns to the properties below the tree.
 - Recompute (Edit › Recompute, or its button on the status bar) rebuilds
   every body.
+
+## Visual states
+
+Choose **Preferences › Display › Rendering › Visual states**. Standard
+uses your face and preview colours. **High contrast** and **Color vision
+friendly** override those paints without replacing the saved choices.
+
+Selected faces use dots. A striped candidate is not yet selected. Linked
+bodies have paired lines. In a sketch, a dashed hover differs from the
+solid selection; external guides are dashed and defining geometry stays
+solid. A failed feature keeps its error marker and explanation in the tree.
+
+**Show changes** marks added surfaces with plus signs and removed surfaces
+with minus signs. Unchanged surfaces stay plain. Analysis maps keep their
+own numerical scales; read the units and limits in the legend.
 
 ## Compare geometry
 

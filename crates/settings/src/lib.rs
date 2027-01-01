@@ -37,6 +37,18 @@ pub enum SettingsError {
     Json(#[from] serde_json::Error),
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum UiDensity {
+    Compact,
+    #[default]
+    Comfortable,
+    Touch,
+}
+
+fn default_interface_scale() -> f32 {
+    100.0
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct UserSettings {
     pub camera: CameraSettings,
@@ -49,6 +61,13 @@ pub struct UserSettings {
     pub preferred_gpu: Option<String>,
     /// Optional FPS cap. 0.0 = uncapped (driven by vsync / driver).
     pub fps_cap: f32,
+    #[serde(default)]
+    pub ui_density: UiDensity,
+    /// Percentage of the density's base size, before fitting the window.
+    #[serde(default = "default_interface_scale")]
+    pub interface_scale: f32,
+    #[serde(default)]
+    pub collapse_toolbar_labels: bool,
     /// How a 6-DoF mouse drives the view.
     #[serde(default)]
     pub sixdof: SixDofSettings,
@@ -566,6 +585,9 @@ impl Default for UserSettings {
             import: ImportSettings::default(),
             preferred_gpu: None,
             fps_cap: 0.0,
+            ui_density: UiDensity::default(),
+            interface_scale: default_interface_scale(),
+            collapse_toolbar_labels: false,
             sixdof: SixDofSettings::default(),
             diagnostics: DiagnosticsSettings::default(),
             printing: PrintingSettings::default(),
@@ -809,9 +831,57 @@ pub struct ImportSettings {
     pub tessellation: kernel_api::TessellationSettings,
 }
 
+/// Alternate viewport palettes keep the user's individual colour choices intact.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VisualMode {
+    #[default]
+    Standard,
+    HighContrast,
+    ColorVision,
+}
+
+#[derive(Clone, Copy)]
+pub struct StateColors {
+    pub selected: [f32; 3],
+    pub candidate: [f32; 3],
+    pub valid: [f32; 3],
+    pub failed: [f32; 3],
+    pub external: [f32; 3],
+}
+
+impl VisualMode {
+    pub fn colors(self) -> StateColors {
+        match self {
+            Self::Standard => StateColors {
+                selected: default_selection_color(),
+                candidate: [1., 0.75, 0.2],
+                valid: [0.07, 0.69, 0.32],
+                failed: [0.94, 0.16, 0.12],
+                external: [0.78, 0.49, 1.],
+            },
+            Self::HighContrast => StateColors {
+                selected: [0., 1., 1.],
+                candidate: [1., 1., 0.],
+                valid: [0.4, 1., 0.22],
+                failed: [1., 0.28, 0.58],
+                external: [0.83, 0.64, 1.],
+            },
+            Self::ColorVision => StateColors {
+                selected: [0.28, 0.72, 1.],
+                candidate: [1., 0.86, 0.23],
+                valid: [0., 0.78, 0.64],
+                failed: [1., 0.46, 0.12],
+                external: [0.87, 0.62, 0.86],
+            },
+        }
+    }
+}
+
 /// Rendering quality settings
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RenderingSettings {
+    #[serde(default)]
+    pub visual_mode: VisualMode,
     /// MSAA sample count (1 = disabled, 2, 4, or 8)
     pub msaa_samples: u8,
     /// Whether to show the in-app log panel at the bottom of the viewport
@@ -954,6 +1024,20 @@ fn default_preview_opacity() -> f32 {
 }
 
 impl RenderingSettings {
+    pub fn selection_paint(&self) -> [f32; 3] {
+        if self.visual_mode == VisualMode::Standard {
+            self.selection_color
+        } else {
+            self.visual_mode.colors().selected
+        }
+    }
+    pub fn preview_paint(&self) -> [f32; 3] {
+        if self.visual_mode == VisualMode::Standard {
+            self.preview_color
+        } else {
+            self.visual_mode.colors().valid
+        }
+    }
     /// A colour that was only ever the default of an earlier version takes
     /// today's default.
     pub fn retire_former_defaults(&mut self) {
@@ -1003,6 +1087,7 @@ pub enum GridPlane {
 impl Default for RenderingSettings {
     fn default() -> Self {
         Self {
+            visual_mode: VisualMode::default(),
             msaa_samples: 4,
             show_log_panel: false,
             selection_color: default_selection_color(),

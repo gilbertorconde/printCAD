@@ -21,6 +21,7 @@ use crate::contract;
 use crate::{Document, PrintCadApp};
 use orientation_cube::{CameraSnapView, OrientationCubeInput};
 
+mod scalar_palette;
 mod scene;
 
 /// A bench overlay's revision as the renderer keys it: the bench's own,
@@ -104,10 +105,6 @@ fn device_button_command(
         }
     }
 }
-
-/// The paint of whatever the cursor is over: the hovered edge or face, and
-/// the measure tool's marks.
-const HOVER_PAINT: [f32; 3] = [1.0, 0.75, 0.2];
 
 /// How long after the last input frames keep coming, so egui's reactions
 /// and the pick readbacks land.
@@ -483,6 +480,7 @@ impl PrintCadApp {
         let inertia_references = self.inertia_references();
         let host_params = contract::HostCtxParams {
             pixels_per_point: self.pixels_per_point(),
+            sketch_palette: self.sketch_palette(),
             camera_position: self.session.view.camera.position(),
             camera_target: self.session.view.camera.target(),
             viewport: self
@@ -1262,6 +1260,9 @@ impl PrintCadApp {
             data.scalar_maps.retain(|m| m.body != map.body);
             data.scalar_maps.insert(0, map.clone());
         }
+        for map in &mut data.scalar_maps {
+            scalar_palette::adapt(map, self.user_settings.rendering.visual_mode);
+        }
         // Maps address the document mesh, not a texture preview's split vertices
         // or the duplicates introduced by per-face colours.
         data.scalar_maps.retain(|map| {
@@ -1335,15 +1336,15 @@ impl PrintCadApp {
                 id: preview.id,
                 revision: preview.revision,
                 mesh: Arc::clone(&preview.tool),
-                color: rendering.preview_color,
+                color: rendering.preview_paint(),
                 opacity: rendering
                     .preview_opacity
                     .clamp(0.05, settings::MAX_SELECTION_OPACITY),
-                highlight: HighlightState::None,
+                highlight: HighlightState::CandidatePaint,
                 is_wireframe: wireframe,
                 pickable: false,
                 on_top: false,
-                edge_color: Some(rendering.preview_color),
+                edge_color: Some(rendering.preview_paint()),
                 front_only: true,
                 vertex_colors: false,
                 instance: None,
@@ -1401,7 +1402,7 @@ impl PrintCadApp {
             .tools
             .comparison
             .as_ref()
-            .is_some_and(|c| c.draw(&mut all_meshes))
+            .is_some_and(|c| c.draw(&mut all_meshes, self.user_settings.rendering.visual_mode))
         {
             self.clip_to_include(&all_meshes);
             data.overlays.clear();

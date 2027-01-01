@@ -93,9 +93,10 @@ pub(crate) fn tool_icon(tool: &str) -> &'static str {
         "sketch.ellipse_arc" => "arc-of-ellipse",
         "sketch.parabola" => "arc-of-parabola",
         "sketch.hyperbola" => "arc-of-hyperbola",
-        "sketch.rect_center" | "sketch.rect_center3" => "rectangle-centered",
-        "sketch.rect3" => "rectangle",
-        "sketch.rect_frame" => "offset-geometry",
+        "sketch.rect_center" => "rectangle-centered",
+        "sketch.rect_center3" => "rectangle-center-three",
+        "sketch.rect3" => "rectangle-three",
+        "sketch.rect_frame" => "rectangle-frame",
         "sketch.arc_slot" => "arc-slot",
         "sketch.chamfer" => "sketch-chamfer",
         _ => GEOMETRY_TOOLS
@@ -208,7 +209,7 @@ impl SketchWorkbench {
         context.register_tool(
             manage("sketch.reorient", "Reorient sketch", "sketch-reorient").variants(vec![
                 ToolVariant::new("flip", "Flip normal", "sketch-reorient"),
-                ToolVariant::new("rotate", "Rotate 90°", "sketch-reorient"),
+                ToolVariant::new("rotate", "Rotate 90°", "sketch-quarter-turn"),
             ]),
         );
         context.register_tool(manage(
@@ -250,15 +251,23 @@ impl SketchWorkbench {
                     ToolVariant::new("open", "Open", "bspline"),
                     ToolVariant::new("periodic", "Periodic", "periodic-bspline"),
                     ToolVariant::new("through", "Through points", "bspline-knot"),
-                    ToolVariant::new("through_periodic", "Closed through points", "bspline-knot"),
+                    ToolVariant::new(
+                        "through_periodic",
+                        "Closed through points",
+                        "bspline-closed-fit",
+                    ),
                 ],
                 "sketch.rect" => vec![
                     ToolVariant::new("corners", "Two corners", "rectangle"),
                     ToolVariant::new("center", "Center and corner", "rectangle-centered"),
                     ToolVariant::new("rounded", "Rounded", "rounded-rectangle"),
-                    ToolVariant::new("3pt", "Three corners", "rectangle"),
-                    ToolVariant::new("center3pt", "Center and two corners", "rectangle-centered"),
-                    ToolVariant::new("frame", "Frame", "offset-geometry"),
+                    ToolVariant::new("3pt", "Three corners", "rectangle-three"),
+                    ToolVariant::new(
+                        "center3pt",
+                        "Center and two corners",
+                        "rectangle-center-three",
+                    ),
+                    ToolVariant::new("frame", "Frame", "rectangle-frame"),
                 ],
                 "sketch.polygon" => vec![
                     ToolVariant::new("3", "Triangle", "triangle"),
@@ -541,7 +550,7 @@ impl SketchWorkbench {
                     ToolVariant::new(
                         "horizontal_vertical",
                         "Horizontal or vertical, whichever is nearer",
-                        "constraint-horizontal",
+                        "constraint-axis",
                     ),
                 ]);
             }
@@ -552,7 +561,7 @@ impl SketchWorkbench {
                         "Point on object",
                         "constraint-point-on-object",
                     ),
-                    ToolVariant::new("midpoint", "Midpoint", "constraint-point-on-object"),
+                    ToolVariant::new("midpoint", "Midpoint", "constraint-midpoint"),
                 ]);
             }
             context.register_tool(tool);
@@ -581,7 +590,7 @@ impl SketchWorkbench {
                 "distance" => {
                     tool = tool.variants(vec![
                         ToolVariant::new("distance", "Distance", "constraint-distance"),
-                        ToolVariant::new("gap", "Gap between curves", "constraint-distance"),
+                        ToolVariant::new("gap", "Gap between curves", "constraint-gap"),
                     ]);
                 }
                 "radius" => {
@@ -595,25 +604,25 @@ impl SketchWorkbench {
                         ToolVariant::new(
                             "ellipse_minor",
                             "An ellipse's minor radius",
-                            "constraint-radius",
+                            "constraint-minor",
                         ),
                     ]);
                 }
                 "angle" => {
                     tool = tool.variants(vec![
                         ToolVariant::new("angle", "Between two lines", "constraint-angle"),
-                        ToolVariant::new("angle_x", "To the X axis", "constraint-angle"),
-                        ToolVariant::new("angle_y", "To the Y axis", "constraint-angle"),
+                        ToolVariant::new("angle_x", "To the X axis", "constraint-angle-x"),
+                        ToolVariant::new("angle_y", "To the Y axis", "constraint-angle-y"),
                         ToolVariant::new(
                             "angle_at_point",
                             "Where two curves meet",
-                            "constraint-angle",
+                            "constraint-crossing",
                         ),
-                        ToolVariant::new("arc_angle", "An arc's opening", "constraint-angle"),
+                        ToolVariant::new("arc_angle", "An arc's opening", "constraint-arc-angle"),
                         ToolVariant::new(
                             "angle_three_points",
                             "By three points (arm, corner, arm)",
-                            "constraint-angle",
+                            "constraint-three-point",
                         ),
                     ]);
                 }
@@ -832,7 +841,14 @@ mod icon_coverage {
                 "{}: unknown icon {icon}",
                 tool.id
             );
+            let mut symbols = std::collections::HashSet::new();
             for variant in &tool.variants {
+                assert!(
+                    symbols.insert(variant.icon),
+                    "{} repeats a variant icon: {}",
+                    tool.id,
+                    variant.icon
+                );
                 assert!(
                     ui_kit::icon::exists(variant.icon),
                     "{}:{}: unknown icon {}",
