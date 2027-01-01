@@ -93,6 +93,8 @@ pub struct CommandSpec {
     /// It only reads: it changes neither the document nor the files, so an
     /// agent may run it without asking.
     pub read_only: bool,
+    /// The command can record an operation with no inverse.
+    pub clears_history: bool,
     /// What an AI agent may do with it, whatever the user allowed.
     pub agent: AgentAccess,
     /// What a caller must know beyond the arguments: what it refuses, does
@@ -198,6 +200,7 @@ impl CommandSpec {
             extra_args: None,
             fields: None,
             read_only: false,
+            clears_history: false,
             agent: AgentAccess::AsAllowed,
             notes: Vec::new(),
             examples: Vec::new(),
@@ -225,6 +228,11 @@ impl CommandSpec {
     /// Another command that does the related thing.
     pub fn see_also(mut self, id: &str) -> Self {
         self.see_also.push(id.to_string());
+        self
+    }
+
+    pub fn clears_history(mut self) -> Self {
+        self.clears_history = true;
         self
     }
 

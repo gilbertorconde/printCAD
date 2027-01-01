@@ -493,19 +493,43 @@ impl PrintCadApp {
                     });
                     return;
                 }
-                let kept = args.clone();
-                let answer = self
+                let barrier = self
                     .in_script_tab(|app| {
-                        app.open_call();
-                        let answer = app.execute_command(&id, args, event_loop);
-                        app.close_call(&id);
-                        answer
+                        if !app.history_at_risk() {
+                            return false;
+                        }
+                        match id.as_str() {
+                            "doc.delete" => Args(&args)
+                                .id("id")
+                                .and_then(|id| tree_item(&app.session.document, id))
+                                .is_ok_and(|item| app.deletion_clears_history(item)),
+                            "doc.repair"
+                            | "doc.refine"
+                            | "doc.convert_to_solid"
+                            | "doc.replace_shape" => true,
+                            _ => app
+                                .registry
+                                .command(&id)
+                                .is_some_and(|(_, spec)| spec.clears_history),
+                        }
                     })
-                    .unwrap_or_else(|| {
-                        Err(CommandError::failed("the script's document was closed"))
+                    .unwrap_or(false);
+                if barrier {
+                    let label = id.clone();
+                    self.in_script_tab(|app| {
+                        app.before_barrier(&label, move |app, event_loop, allowed| {
+                            if allowed {
+                                app.answer_script_call(id, args, reply, event_loop);
+                            } else {
+                                let _ = reply.send(Err(CommandError::failed(
+                                    "Cancelled before clearing history",
+                                )));
+                            }
+                        })
                     });
-                self.keep_call(id, kept, &answer);
-                let _ = reply.send(answer);
+                } else {
+                    self.answer_script_call(id, args, reply, event_loop);
+                }
             }
             Event::Finished { label, mut output } => {
                 let failed = output.error.is_some();
@@ -561,6 +585,26 @@ impl PrintCadApp {
                 self.redraw_needed = true;
             }
         }
+    }
+
+    fn answer_script_call(
+        &mut self,
+        id: String,
+        args: CommandArgs,
+        reply: std::sync::mpsc::Sender<CommandResult>,
+        event_loop: &ActiveEventLoop,
+    ) {
+        let kept = args.clone();
+        let answer = self
+            .in_script_tab(|app| {
+                app.open_call();
+                let answer = app.execute_command(&id, args, event_loop);
+                app.close_call(&id);
+                answer
+            })
+            .unwrap_or_else(|| Err(CommandError::failed("the script's document was closed")));
+        self.keep_call(id, kept, &answer);
+        let _ = reply.send(answer);
     }
 
     /// A script's call begins: what it records is the run's, apart from
