@@ -395,6 +395,20 @@ impl PrintCadApp {
                 return;
             }
         }
+        if self.session.tools.repair.is_some()
+            && let WindowEvent::KeyboardInput { event: key, .. } = &event
+            && key.state.is_pressed()
+            && matches!(
+                key.logical_key,
+                Key::Named(winit::keyboard::NamedKey::Escape)
+            )
+        {
+            if let Some(gfx) = &mut self.gfx {
+                gfx.ui_layer.swallow_key(egui::Key::Escape);
+            }
+            self.repair_action(crate::contract::RepairAction::Cancel);
+            return;
+        }
         if self.session.tools.similar.is_some()
             && let WindowEvent::KeyboardInput { event: key, .. } = &event
             && key.state.is_pressed()
@@ -952,6 +966,9 @@ impl PrintCadApp {
     /// click on nothing starts over.
     fn measure_click(&mut self) -> bool {
         let reading = self.measure_candidate();
+        if self.try_pin_pick(reading.as_ref()) {
+            return true;
+        }
         let unit = self.measure_unit();
         let Some(chain) = &mut self.session.tools.measure else {
             return false;
