@@ -343,7 +343,7 @@ impl PrintCadApp {
                 match gfx.ui_layer.route_task_key(
                     &mut event,
                     active,
-                    self.session.tools.similar.is_some(),
+                    self.session.tools.similar.is_some() || self.session.tools.repair.is_some(),
                     numeric,
                     text,
                 ) {

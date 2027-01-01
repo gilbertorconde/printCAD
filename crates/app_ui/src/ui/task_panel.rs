@@ -84,7 +84,7 @@ pub fn draw_task_panel(ui: &mut egui::Ui, inputs: TaskPanelInputs<'_>) -> TaskPa
             status: None,
             confirmable: host_task.confirmable(),
         };
-        panel(ui, &header, controls, false, request, |ui, request| {
+        panel(ui, &header, controls, None, request, |ui, request| {
             result.take_back = request.cancel;
             result.host_end = host_task.show(
                 ui,
@@ -124,7 +124,7 @@ pub fn draw_task_panel(ui: &mut egui::Ui, inputs: TaskPanelInputs<'_>) -> TaskPa
         status: info.status.clone(),
         confirmable: info.confirmable,
     };
-    panel(ui, &header, controls, false, request, |ui, request| {
+    panel(ui, &header, controls, None, request, |ui, request| {
         let mut ctx = panel_ctx(document, &host, active_document_object);
         let outcome = match wb {
             Some(wb) => wb.ui_task_panel(ui, &mut ctx, request),
@@ -189,6 +189,7 @@ pub fn draw_viewport_strip(
 pub(super) fn draw_repair(
     ui: &mut egui::Ui,
     view: &crate::contract::RepairView,
+    mut controls: Controls<'_>,
     commands: &mut Vec<crate::contract::UiCommand>,
 ) {
     use crate::contract::{RepairAction as Action, UiCommand};
@@ -198,59 +199,76 @@ pub(super) fn draw_repair(
         status: None,
         confirmable: true,
     };
-    panel(ui, &header, keyboard_request(ui), |ui, request| {
-        let mut send = |action| commands.push(UiCommand::Repair(action));
-        if request.cancel {
-            send(Action::Cancel);
-            return;
-        }
-        if request.accept && view.ready {
-            send(Action::Apply);
-            return;
-        }
-        ui.strong("Input to replace");
-        for (i, target) in view.targets.iter().enumerate() {
-            let button = ui.selectable_label(view.selected == Some(i), &target.label);
-            super::widget_map::note(ui.ctx(), || format!("repair-input-{i}"), button.rect);
-            if button.clicked() {
-                send(Action::Target(i));
-            }
-        }
-        ui.separator();
-        if let Some(target) = view.selected.and_then(|i| view.targets.get(i)) {
-            if let Some([x, y, z]) = target.previous {
-                ui.label(format!(
-                    "Dashed marker: previous pick at {x:.2}, {y:.2}, {z:.2} mm"
-                ));
-            } else {
-                ui.label("Previous position unavailable");
-            }
-            ui.label("Pick one replacement in the view or the tree. Preview checks it without editing the document.");
-            ui.strong(&view.selection);
-            let preview = ui.add_enabled(
-                !view.busy && !view.selection.is_empty(),
-                egui::Button::new("Preview replacement"),
-            );
-            super::widget_map::note(ui.ctx(), || "repair-preview".into(), preview.rect);
-            if preview.clicked() {
-                send(Action::Preview);
-            }
-            if view.busy {
-                ui.spinner();
-            }
-            if !view.report.is_empty() {
-                ui.separator();
-                ui.label(&view.report);
-            }
-            if view.ready {
-                ui.strong("Done reconnects this input. Cancel keeps the original.");
-            } else if request.accept {
-                ui.label("Preview a compatible replacement first.");
-            }
+    controls.step = if view.ready {
+        core_document::workbench::TaskStep::Ready
+    } else {
+        core_document::workbench::TaskStep::Waiting(if view.busy {
+            "Checking replacement"
         } else {
-            ui.label("Choose the input that lost its reference.");
-        }
-    });
+            "Preview a replacement first"
+        })
+    };
+    let request = controls.request(ui);
+    panel(
+        ui,
+        &header,
+        controls,
+        Some("Reconnect"),
+        request,
+        |ui, request| {
+            let mut send = |action| commands.push(UiCommand::Repair(action));
+            if request.cancel {
+                send(Action::Cancel);
+                return;
+            }
+            if request.accept && view.ready {
+                send(Action::Apply);
+                return;
+            }
+            ui.strong("Input to replace");
+            for (i, target) in view.targets.iter().enumerate() {
+                let button = ui.selectable_label(view.selected == Some(i), &target.label);
+                super::widget_map::note(ui.ctx(), || format!("repair-input-{i}"), button.rect);
+                if button.clicked() {
+                    send(Action::Target(i));
+                }
+            }
+            ui.separator();
+            if let Some(target) = view.selected.and_then(|i| view.targets.get(i)) {
+                if let Some([x, y, z]) = target.previous {
+                    ui.label(format!(
+                        "Dashed marker: previous pick at {x:.2}, {y:.2}, {z:.2} mm"
+                    ));
+                } else {
+                    ui.label("Previous position unavailable");
+                }
+                ui.label("Pick one replacement in the view or the tree. Preview checks it without editing the document.");
+                ui.strong(&view.selection);
+                let preview = ui.add_enabled(
+                    !view.busy && !view.selection.is_empty(),
+                    egui::Button::new("Preview replacement"),
+                );
+                super::widget_map::note(ui.ctx(), || "repair-preview".into(), preview.rect);
+                if preview.clicked() {
+                    send(Action::Preview);
+                }
+                if view.busy {
+                    ui.spinner();
+                }
+                if !view.report.is_empty() {
+                    ui.separator();
+                    ui.label(&view.report);
+                }
+                if view.ready {
+                    ui.strong("Done reconnects this input. Cancel keeps the original.");
+                } else if request.accept {
+                    ui.label("Preview a compatible replacement first.");
+                }
+            } else {
+                ui.label("Choose the input that lost its reference.");
+            }
+        },
+    );
 }
 
 pub(super) fn draw_similar(
@@ -267,21 +285,28 @@ pub(super) fn draw_similar(
         confirmable: true,
     };
     let request = controls.request(ui);
-    panel(ui, &header, controls, true, request, |ui, request| {
-        if request.cancel {
-            commands.push(UiCommand::Similar(SimilarAction::Cancel));
-        } else if request.accept {
-            commands.push(UiCommand::Similar(SimilarAction::Apply));
-        } else {
-            super::similar::draw(ui, view, commands);
-            if view.busy {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label("Checking the solid…");
-                });
+    panel(
+        ui,
+        &header,
+        controls,
+        Some("Apply selection"),
+        request,
+        |ui, request| {
+            if request.cancel {
+                commands.push(UiCommand::Similar(SimilarAction::Cancel));
+            } else if request.accept {
+                commands.push(UiCommand::Similar(SimilarAction::Apply));
+            } else {
+                super::similar::draw(ui, view, commands);
+                if view.busy {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Checking the solid…");
+                    });
+                }
             }
-        }
-    });
+        },
+    );
 }
 
 #[derive(Clone, Copy)]
@@ -302,13 +327,20 @@ impl Controls<'_> {
             cancel: false,
         }
     }
-    fn show(self, ui: &mut egui::Ui, similar: bool) {
+    fn show(self, ui: &mut egui::Ui, preview: Option<&str>) {
         use core_document::workbench::TaskStep;
         let (accept, back) = match self.step {
-            TaskStep::Ready if similar => ("Apply selection", "Cancel preview"),
+            TaskStep::Ready if preview.is_some() => (preview.unwrap_or("Done"), "Cancel preview"),
             TaskStep::Ready => ("Done", "Keep task open"),
             TaskStep::Inner { confirm, back } => (confirm, back),
-            TaskStep::Waiting(reason) => (reason, "Back one step"),
+            TaskStep::Waiting(reason) => (
+                reason,
+                if preview.is_some() {
+                    "Cancel preview"
+                } else {
+                    "Back one step"
+                },
+            ),
         };
         let label = |id: &str, verb: &str| {
             self.map
@@ -350,7 +382,7 @@ fn panel(
     ui: &mut egui::Ui,
     header: &Header,
     controls: Controls<'_>,
-    similar: bool,
+    preview: Option<&str>,
     mut request: TaskRequest,
     body: impl FnOnce(&mut egui::Ui, TaskRequest),
 ) {
@@ -379,7 +411,7 @@ fn panel(
                     .show(ui, |ui| {
                         let done = header_row(ui, header);
                         ui.add_space(SPACE_1);
-                        controls.show(ui, similar);
+                        controls.show(ui, preview);
                         done
                     })
                     .inner;

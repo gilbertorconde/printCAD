@@ -851,7 +851,7 @@ impl UiLayer {
         let inputs = &mut f.inputs;
         if let Some(view) = inputs.repair {
             if inputs.task.is_none() && self.host_task.is_none() && inputs.similar.is_none() {
-                task_panel::draw_repair(ui, view, &mut out.commands);
+                task_panel::draw_repair(ui, view, controls, &mut out.commands);
                 return;
             }
             out.commands
