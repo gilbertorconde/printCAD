@@ -124,10 +124,10 @@ impl std::fmt::Debug for SettingsEdit {
 #[derive(Debug, Clone)]
 pub enum UiCommand {
     File(FileCommand),
-    Checkpoint(super::CheckpointAction),
     /// A change to the user's settings: one field, or a few that go
     /// together, with nothing else to do but save them.
     EditSettings(SettingsEdit),
+    Checkpoint(super::CheckpointAction),
     Quit,
     FitView,
     /// Frame the selected body, or the active one.
