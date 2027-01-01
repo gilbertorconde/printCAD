@@ -1463,6 +1463,10 @@ impl SketchWorkbench {
         ctx: &mut WorkbenchRuntimeContext,
         tool: Option<&str>,
     ) -> InputResult {
+        #[cfg(feature = "egui")]
+        if self.tab.panel.conflicts.take().is_some() {
+            return InputResult::consumed();
+        }
         if self.tab.suggestion.take().is_some() {
             return InputResult::consumed();
         }
