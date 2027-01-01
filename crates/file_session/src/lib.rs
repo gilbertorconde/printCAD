@@ -4,6 +4,8 @@
 //! (`FileSafety`, the save-over question), the unsaved-edits question's
 //! answers (`Unsaved`, `Then`) and a document's name from its file's.
 
+pub mod checkpoint;
+pub mod checkpoint_diff;
 mod names;
 pub mod recovery;
 mod safety;

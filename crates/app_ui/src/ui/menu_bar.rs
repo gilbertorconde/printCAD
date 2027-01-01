@@ -468,6 +468,19 @@ pub fn draw_menu_bar(
                             ) {
                                 commands.push(UiCommand::SaveAll);
                             }
+                            let points =
+                                ui.button(RichText::new("Checkpoints…").font(sans(FONT_SM)));
+                            super::widget_map::note(
+                                ui.ctx(),
+                                || "checkpoint:menu".into(),
+                                points.rect,
+                            );
+                            if points.clicked() {
+                                commands.push(UiCommand::Checkpoint(
+                                    crate::contract::CheckpointAction::Show,
+                                ));
+                                ui.close();
+                            }
                             if let Some(active) = inputs.active_tab
                                 && item_when(
                                     ui,
