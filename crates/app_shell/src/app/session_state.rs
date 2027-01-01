@@ -342,6 +342,7 @@ pub(crate) struct HostTools {
     pub(super) comparison: Option<Box<super::comparison::Comparison>>,
     /// The note card, open on a new note or one in the document.
     pub note_card: Option<crate::app::note_tool::NoteCard>,
+    pub(super) references: Option<Box<super::message_references::Highlights>>,
     /// The marked surface of a scan, and the marking tool in hand.
     pub marking: Option<crate::app::marking::Marking>,
     pub mark_arm: Option<crate::contract::MarkArm>,
