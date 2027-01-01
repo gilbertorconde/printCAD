@@ -321,6 +321,7 @@ pub(crate) struct Connection {
 /// The host's own tools in the view and what they hold.
 #[derive(Default)]
 pub(crate) struct HostTools {
+    pub(super) repair: Option<Box<super::repair::Preview>>,
     pub(super) similar: Option<Box<super::similar::Preview>>,
     /// The measure tool: armed with the points, edges, faces and datums
     /// picked so far, in the order picked.
@@ -417,6 +418,7 @@ pub(crate) struct Builds {
     /// build (`drive_part_recompute` runs), so a wait can tell that the
     /// edits made before it began have gone out.
     pub cycles: u64,
+    pub(super) impact: Option<Box<super::impact::Impact>>,
 }
 
 /// What the view drew last and the meshes made for drawing.

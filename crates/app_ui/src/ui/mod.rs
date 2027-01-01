@@ -21,6 +21,7 @@ mod host_ctx;
 mod hud;
 mod variables_view;
 pub(crate) use hud::VIEW_LAYER;
+mod checkpoints;
 mod legend;
 mod log_view;
 mod measure;
@@ -110,6 +111,8 @@ pub struct UiLayer {
     workbench_keys: Option<std::collections::HashMap<String, Vec<core_document::Chord>>>,
     /// The keys in effect as of the last frame.
     keymap: keymap::Keymap,
+    event_start: usize,
+    task_confirm: bool,
     recent_thumbnails: start_page::ThumbnailCache,
     /// Keys the workbench consumed that egui also queued; egui must not
     /// act on them (Tab would move focus, Enter would accept the task).
@@ -262,6 +265,8 @@ impl UiLayer {
             export_review: Default::default(),
             workbench_keys: None,
             keymap: keymap::Keymap::default(),
+            event_start: 0,
+            task_confirm: false,
             recent_thumbnails: Default::default(),
             swallowed_keys: Vec::new(),
             console: console_view::ConsoleState::load(),
@@ -508,6 +513,74 @@ impl UiLayer {
         });
     }
 
+    /// Translate the press once, before a bench sees it. A field, menu
+    /// or dialog keeps its original key, including Tab and Enter.
+    pub fn route_task_key(
+        &mut self,
+        event: &mut WindowEvent,
+        active: &WorkbenchId,
+        other_task: bool,
+        numeric: bool,
+        text: bool,
+    ) -> Option<bool> {
+        use winit::keyboard::{Key, NamedKey};
+        let WindowEvent::KeyboardInput { event: key, .. } = event else {
+            return None;
+        };
+        if !key.state.is_pressed()
+            || !(self.bench_task_open || self.host_task.is_some() || other_task)
+        {
+            return None;
+        }
+        if self.wants_keyboard_input()
+            || self.popup_open()
+            || self.preferences.open
+            || self.palette.open
+            || self.ctx.memory(|m| m.top_modal_layer().is_some())
+        {
+            return Some(false);
+        }
+        let Some(egui::Event::Key {
+            key: translated,
+            modifiers,
+            ..
+        }) = self.state.egui_input().events[self.event_start..]
+            .iter()
+            .find(|e| matches!(e, egui::Event::Key { pressed: true, .. }))
+        else {
+            return None;
+        };
+        let chord = keymap::chord_of(*translated, *modifiers)?;
+        let outer = matches!(
+            chord.key,
+            core_document::KeyCode::Enter | core_document::KeyCode::Escape
+        );
+        if !outer && ((numeric && keymap::types_number(chord)) || (text && chord.types_text())) {
+            return None;
+        }
+        let Some(action) = self.keymap.task_key(chord, active) else {
+            return outer.then_some(false);
+        };
+        self.state
+            .egui_input_mut()
+            .events
+            .truncate(self.event_start);
+        if key.repeat {
+            return Some(false);
+        }
+        key.logical_key = Key::Named(if action == core_document::KeyCode::Enter {
+            NamedKey::Enter
+        } else {
+            NamedKey::Escape
+        });
+        key.text = None;
+        Some(true)
+    }
+
+    pub fn confirm_task(&mut self) {
+        self.task_confirm = true;
+    }
+
     /// A radial shortcut owns both the translated key and any text it typed.
     /// Return its press immediately, paired by the host with the physical release.
     pub fn on_window_event(
@@ -517,6 +590,7 @@ impl UiLayer {
         radial: Option<(&WorkbenchId, bool)>,
     ) -> (egui_winit::EventResponse, bool) {
         let start = self.state.egui_input().events.len();
+        self.event_start = start;
         let response = self.state.on_window_event(window, event);
         let held = radial.is_some_and(|(bench, numeric)| {
             self.state.egui_input().events[start..]
