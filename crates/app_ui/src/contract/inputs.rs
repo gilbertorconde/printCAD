@@ -33,6 +33,8 @@ pub struct UiFrameInputs<'a> {
     pub recent: &'a [RecentEntry],
     /// Autosaved copies a crash left, which the start page offers back.
     pub recoverable: &'a [file_session::recovery::Recoverable],
+    pub checkpoints: &'a super::Checkpoints,
+    pub has_saved_file: bool,
     /// The document the unsaved-edits question asks about while it is
     /// open, and whether it asks for Revert to saved.
     pub unsaved_question: Option<(String, bool)>,
