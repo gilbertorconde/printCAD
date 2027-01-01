@@ -567,6 +567,7 @@ impl PrintCadApp {
                                 .iter()
                                 .any(|b| self.session.document.body_scan(b.id).is_some()),
                         split_linked: self.session.view.side_camera.is_none(),
+                        fit: self.session.tools.fit.as_ref().map(|fit| &fit.view),
                         recent: &self.files.recent.files,
                         recoverable: &self.autosave.recoverable,
                         unsaved_question,
@@ -1148,6 +1149,7 @@ impl PrintCadApp {
         self.drive_print_layout();
 
         self.expire_candidates();
+        self.drive_fit();
         self.drive_similar();
         self.drive_comparison();
         let draw_style = self.user_settings.rendering.draw_style;

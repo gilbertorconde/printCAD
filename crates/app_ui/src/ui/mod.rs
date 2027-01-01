@@ -14,6 +14,7 @@ mod details_modal;
 mod edge_limits;
 mod export_modal;
 mod feature_tree;
+mod fit;
 mod floating_card;
 mod frame;
 mod host_ctx;

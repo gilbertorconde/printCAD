@@ -758,6 +758,9 @@ pub fn draw_menu_bar(
                             ) {
                                 commands.push(UiCommand::ToggleMeasure);
                             }
+                            if item_needing_document(ui, "Fit and tolerance", None, have_document) {
+                                commands.push(UiCommand::Fit(crate::contract::FitAction::Open));
+                            }
                             if choice_needing_document(
                                 ui,
                                 inputs.section_on,

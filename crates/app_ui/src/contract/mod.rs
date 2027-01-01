@@ -9,6 +9,8 @@
 
 mod actions;
 mod commands;
+mod fit;
+pub use fit::{FitAction, FitView};
 mod inputs;
 mod measure;
 mod similar;

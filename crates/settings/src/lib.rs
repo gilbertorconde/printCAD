@@ -1,6 +1,6 @@
 pub mod json_file;
 mod printing;
-pub use printing::PrintProfile;
+pub use printing::{FitCalibration, FitKind, PrintProfile};
 pub mod recent;
 
 use axes::{AxisPreset, AxisSystem};

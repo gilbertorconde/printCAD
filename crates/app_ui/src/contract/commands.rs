@@ -132,6 +132,7 @@ pub enum UiCommand {
     FitView,
     /// Frame the selected body, or the active one.
     FitSelection,
+    Fit(super::FitAction),
     SetDrawStyle(settings::DrawStyle),
     /// The print bed drawn around the model, or not.
     TogglePrintBed,
