@@ -11,6 +11,8 @@ mod actions;
 mod commands;
 mod inputs;
 mod measure;
+mod print_check;
+pub use print_check::{PrintAction, PrintCheck, PrintFinding, PrintReport};
 mod similar;
 mod view;
 

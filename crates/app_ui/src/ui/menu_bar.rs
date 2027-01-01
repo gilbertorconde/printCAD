@@ -770,6 +770,11 @@ pub fn draw_menu_bar(
                                         .then_some(view_camera::section::SectionToggle::On),
                                 ));
                             }
+                            if item_needing_document(ui, "Check for printing", None, have_document)
+                            {
+                                commands
+                                    .push(UiCommand::PrintCheck(crate::contract::PrintAction::Run));
+                            }
                             let benches = REGISTERED_WORKBENCHES.lock().unwrap().clone();
                             for wb in benches.iter() {
                                 let bench = WorkbenchId::from(wb.id.as_str());

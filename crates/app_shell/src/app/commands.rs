@@ -151,6 +151,7 @@ impl PrintCadApp {
     fn fold_command(&mut self, command: UiCommand, intents: &mut FrameIntents) {
         match command {
             UiCommand::Compare(action) => self.compare_action(action),
+            UiCommand::PrintCheck(action) => self.print_action(action),
             UiCommand::EditSettings(edit) => {
                 if let Some(note) = edit.apply(&mut self.user_settings) {
                     app_log::info(note);
