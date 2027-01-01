@@ -241,7 +241,7 @@ impl Comparison {
     pub(super) fn from_snapshot(document: Uuid, original: Snapshot) -> Self {
         let before = original
             .values()
-            .map(|mesh| Layer::new(mesh.clone(), COMMON, 1.))
+            .map(|mesh| Layer::new(mesh.clone(), Surface::Common, 1.))
             .collect();
         Self {
             document,
