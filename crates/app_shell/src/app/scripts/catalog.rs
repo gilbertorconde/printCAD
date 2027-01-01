@@ -38,9 +38,9 @@ pub(crate) fn doc_commands() -> Vec<CommandSpec> {
         .agent_never("only the user sets the rules an agent keeps to"),
         CommandSpec::new("doc.bodies", "List the bodies")
             .returns(
-                "a list of {id, name, visible, frozen, scan, selectable, material, array, features, \
-                 face_colors}: face_colors a list of {face, color = {r, g, b}}, face as doc.faces \
-                 numbered it when it was coloured",
+                "a list of {id, name, visible, frozen, scan, selectable, print_on, material, array, \
+                 features, face_colors}: face_colors a list of {face, color = {r, g, b}}, face as \
+                 doc.faces numbered it when it was coloured",
             )
             .read_only(),
         CommandSpec::new("doc.features", "List the features in build order")
@@ -136,8 +136,9 @@ pub(crate) fn doc_commands() -> Vec<CommandSpec> {
             "print_on",
             ParamKind::Any,
             "How the print layout lies it on the bed: a flat face's number from doc.faces \
-             turned down, as_modelled (unturned, its lowest point on the bed) or auto (the \
-             largest face it stands steady on)",
+             turned down, {down = {x, y, z}} (a finite nonzero local direction turned down), \
+             as_modelled (unturned, its lowest point on the bed) or auto (the largest face \
+             it stands steady on)",
         )
         .optional(
             "scan",

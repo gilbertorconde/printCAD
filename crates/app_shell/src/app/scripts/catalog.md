@@ -45,6 +45,9 @@ read in (mm, cm, m or inch).
 `pc.doc.set_body` gives it one; `array` is the array that owns a copy
 (`pc.doc.array`), nil for any other body.
 
+`print_on` is `auto`, `as_modelled`, a face number, or `{down = {x, y, z}}`
+for a chosen orientation; it can be passed back to `pc.doc.set_body`.
+
 A sketch made without a `body` starts a body of its own, so one sketch and its
 pad are one body.
 
@@ -228,6 +231,11 @@ Colour parts are kept between 0 and 1 and `opacity` between 0.05 and 1. A
 `material` without a density above 0 is refused; its name defaults to
 "Material".
 
+`print_on = {down = {x, y, z}}` turns that outward direction in the part's
+local frame down towards the bed. It must be finite and nonzero; its length
+does not matter. The normalized direction is saved to millionths. This
+changes only the print orientation, never the body's design placement.
+
 While `frozen`, edits to its features build nothing and `pc.doc.rebuild()`
 reports nothing for it; thawing builds what changed meanwhile.
 
@@ -250,6 +258,18 @@ pc.doc.set_body{body = body, rotation = {x = 0, y = 0, z = h, w = h}}
 m = pc.doc.measure{body = body}
 assert(math.abs(m.min[1] - 90) < 1e-4 and math.abs(m.max[2] - 20) < 1e-4)
 assert(math.abs(m.volume - 1000) < 1e-6)
+```
+
+### A print direction without moving the design
+
+```lua
+local body = pc.doc.new_body{name = "Bracket"}
+pc.doc.set_body{body = body, print_on = {down = {0, -3, 4}}}
+local choice = pc.doc.bodies()[1].print_on
+assert(math.abs(choice.down[2] + 0.6) < 1e-6)
+assert(math.abs(choice.down[3] - 0.8) < 1e-6)
+pc.doc.set_body{body = body, print_on = choice}
+assert(math.abs(pc.doc.bodies()[1].print_on.down[2] + 0.6) < 1e-6)
 ```
 
 ## doc.set_textures
