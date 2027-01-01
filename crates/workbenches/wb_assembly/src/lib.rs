@@ -589,6 +589,29 @@ impl Workbench for AssemblyWorkbench {
 }
 
 impl BenchFeatures for AssemblyWorkbench {
+    fn body_connections(
+        &self,
+        document: &core_document::Document,
+        edges: &mut Vec<(BodyId, BodyId)>,
+    ) {
+        let joints = solve::usable(document);
+        edges.extend(
+            joints
+                .iter()
+                .filter(|j| {
+                    j.feature.kind != JointKind::Ground
+                        && j.body != WORLD
+                        && j.feature.other_body != WORLD
+                })
+                .map(|j| (j.body, j.feature.other_body)),
+        );
+        edges.extend(
+            coupling::links(document, &joints, &solve::rigid_placements(document))
+                .into_iter()
+                .map(|link| (link.driver.body, link.driven.body)),
+        );
+    }
+
     /// The joints of other bodies that hold them to `body`.
     fn linked_features(&self, document: &core_document::Document, body: BodyId) -> Vec<FeatureId> {
         joints(document)
