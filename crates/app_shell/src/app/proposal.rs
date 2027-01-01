@@ -73,6 +73,7 @@ impl Proposal {
         &self,
         s: &DocumentSession,
         bodies: &mut Vec<render_wgpu::BodySubmission>,
+        mode: settings::VisualMode,
     ) -> bool {
         let Some(ready) = &self.ready else {
             return false;
@@ -81,7 +82,7 @@ impl Proposal {
             return false;
         }
         bodies.clear();
-        bodies.extend(ready.ghost.iter().map(comparison::Layer::draw));
+        bodies.extend(ready.ghost.iter().map(|layer| layer.draw(mode)));
         true
     }
 }

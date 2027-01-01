@@ -20,30 +20,43 @@ use uuid::Uuid;
 
 pub(super) type Snapshot = HashMap<BodyId, Arc<TriMesh>>;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Surface {
+    Common,
+    Added,
+    Removed,
+}
+
 pub(super) struct Layer {
     id: Uuid,
     mesh: Arc<TriMesh>,
-    color: [f32; 3],
+    surface: Surface,
     opacity: f32,
 }
 
 impl Layer {
-    fn new(mesh: Arc<TriMesh>, color: [f32; 3], opacity: f32) -> Self {
+    fn new(mesh: Arc<TriMesh>, surface: Surface, opacity: f32) -> Self {
         Self {
             id: Uuid::new_v4(),
             mesh,
-            color,
+            surface,
             opacity,
         }
     }
-    pub(super) fn draw(&self) -> BodySubmission {
+    pub(super) fn draw(&self, mode: settings::VisualMode) -> BodySubmission {
+        let colors = mode.colors();
+        let (color, highlight) = match self.surface {
+            Surface::Common => (COMMON, HighlightState::None),
+            Surface::Added => (colors.valid, HighlightState::AddedPaint),
+            Surface::Removed => (colors.failed, HighlightState::RemovedPaint),
+        };
         BodySubmission {
             id: self.id,
             revision: 0,
             mesh: self.mesh.clone(),
-            color: self.color,
+            color,
             opacity: self.opacity,
-            highlight: HighlightState::None,
+            highlight,
             scalar: None,
             is_wireframe: false,
             pickable: false,
@@ -58,8 +71,6 @@ impl Layer {
 }
 
 const COMMON: [f32; 3] = [0.46, 0.51, 0.57];
-const ADDED: [f32; 3] = [0.07, 0.69, 0.32];
-const REMOVED: [f32; 3] = [0.94, 0.16, 0.12];
 
 /// Sample triangle centres in both directions. This compares surfaces,
 /// not volumes: a change smaller than a facet can fall between samples.
@@ -119,11 +130,11 @@ fn difference(
             return Err("Comparison closed".into());
         }
         let Some(old) = original.remove(&body) else {
-            layers.push(Layer::new(new, ADDED, 0.9));
+            layers.push(Layer::new(new, Surface::Added, 0.9));
             continue;
         };
         if Arc::ptr_eq(&old, &new) {
-            layers.push(Layer::new(new, COMMON, 0.35));
+            layers.push(Layer::new(new, Surface::Common, 0.35));
             continue;
         }
         let [common, added] = partition(&new, &old, true)?;
@@ -131,17 +142,21 @@ fn difference(
             return Err("Comparison closed".into());
         }
         let [_, removed] = partition(&old, &new, false)?;
-        for (part, color, opacity) in [
-            (common, COMMON, 0.35),
-            (added, ADDED, 0.9),
-            (removed, REMOVED, 0.65),
+        for (part, surface, opacity) in [
+            (common, Surface::Common, 0.35),
+            (added, Surface::Added, 0.9),
+            (removed, Surface::Removed, 0.65),
         ] {
             if !part.indices.is_empty() {
-                layers.push(Layer::new(Arc::new(part), color, opacity));
+                layers.push(Layer::new(Arc::new(part), surface, opacity));
             }
         }
     }
-    layers.extend(original.into_values().map(|m| Layer::new(m, REMOVED, 0.65)));
+    layers.extend(
+        original
+            .into_values()
+            .map(|m| Layer::new(m, Surface::Removed, 0.65)),
+    );
     Ok(layers)
 }
 
@@ -241,7 +256,11 @@ impl Comparison {
     pub(super) fn release(&mut self) {
         self.view.held = false;
     }
-    pub(super) fn draw(&self, bodies: &mut Vec<BodySubmission>) -> bool {
+    pub(super) fn draw(
+        &self,
+        bodies: &mut Vec<BodySubmission>,
+        mode: settings::VisualMode,
+    ) -> bool {
         let layers = if self.view.held {
             &self.before
         } else if let Some(parts) = &self.result {
@@ -250,7 +269,7 @@ impl Comparison {
             return false;
         };
         bodies.clear();
-        bodies.extend(layers.iter().map(Layer::draw));
+        bodies.extend(layers.iter().map(|layer| layer.draw(mode)));
         true
     }
     fn drive(&mut self, doc: &Document, builds: &Builds, settled: bool) {
@@ -357,8 +376,21 @@ mod tests {
         let after = Snapshot::from([(id, Arc::new(sheets(&[0., 2.])))]);
         let layers = difference(before, after, &AtomicBool::new(false)).unwrap();
         assert_eq!(layers.len(), 3);
-        for (color, z) in [(COMMON, 0.), (ADDED, 2.), (REMOVED, 1.)] {
-            let layer = layers.iter().find(|l| l.color == color).unwrap();
+        for (surface, z, pattern) in [
+            (Surface::Common, 0., HighlightState::None),
+            (Surface::Added, 2., HighlightState::AddedPaint),
+            (Surface::Removed, 1., HighlightState::RemovedPaint),
+        ] {
+            let layer = layers.iter().find(|l| l.surface == surface).unwrap();
+            for mode in [
+                settings::VisualMode::Standard,
+                settings::VisualMode::HighContrast,
+                settings::VisualMode::ColorVision,
+            ] {
+                let drawn = layer.draw(mode);
+                assert_eq!(drawn.highlight, pattern);
+                assert!(!drawn.pickable);
+            }
             assert_eq!(layer.mesh.positions, sheets(&[z]).positions);
             assert_eq!(layer.mesh.indices, [0, 1, 2]);
         }
