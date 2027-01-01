@@ -320,7 +320,7 @@ pub(crate) struct Connection {
 /// The host's own tools in the view and what they hold.
 #[derive(Default)]
 pub(crate) struct HostTools {
-    pub(super) agent_points: super::agent_checkpoint::Points,
+    pub(super) repair: Option<Box<super::repair::Preview>>,
     pub(super) similar: Option<Box<super::similar::Preview>>,
     /// The measure tool: armed with the points, edges, faces and datums
     /// picked so far, in the order picked.

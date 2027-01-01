@@ -557,7 +557,7 @@ fn context(document: &mut Document) -> WorkbenchRuntimeContext<'_> {
 
 /// Reads a shape the document takes from a file as the kernel reads files:
 /// a copy of the asset under its own name, removed once read.
-struct ShapeFiles;
+pub(crate) struct ShapeFiles;
 
 impl build_driver::ShapeReader for ShapeFiles {
     fn read(

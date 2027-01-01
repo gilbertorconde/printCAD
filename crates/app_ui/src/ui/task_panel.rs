@@ -184,6 +184,73 @@ pub fn draw_viewport_strip(
     writeback
 }
 
+pub(super) fn draw_repair(
+    ui: &mut egui::Ui,
+    view: &crate::contract::RepairView,
+    commands: &mut Vec<crate::contract::UiCommand>,
+) {
+    use crate::contract::{RepairAction as Action, UiCommand};
+    let header = Header {
+        title: "Repair reference".into(),
+        subtitle: view.name.clone(),
+        status: None,
+        confirmable: true,
+    };
+    panel(ui, &header, keyboard_request(ui), |ui, request| {
+        let mut send = |action| commands.push(UiCommand::Repair(action));
+        if request.cancel {
+            send(Action::Cancel);
+            return;
+        }
+        if request.accept && view.ready {
+            send(Action::Apply);
+            return;
+        }
+        ui.strong("Input to replace");
+        for (i, target) in view.targets.iter().enumerate() {
+            let button = ui.selectable_label(view.selected == Some(i), &target.label);
+            super::widget_map::note(ui.ctx(), || format!("repair-input-{i}"), button.rect);
+            if button.clicked() {
+                send(Action::Target(i));
+            }
+        }
+        ui.separator();
+        if let Some(target) = view.selected.and_then(|i| view.targets.get(i)) {
+            if let Some([x, y, z]) = target.previous {
+                ui.label(format!(
+                    "Dashed marker: previous pick at {x:.2}, {y:.2}, {z:.2} mm"
+                ));
+            } else {
+                ui.label("Previous position unavailable");
+            }
+            ui.label("Pick one replacement in the view or the tree. Preview checks it without editing the document.");
+            ui.strong(&view.selection);
+            let preview = ui.add_enabled(
+                !view.busy && !view.selection.is_empty(),
+                egui::Button::new("Preview replacement"),
+            );
+            super::widget_map::note(ui.ctx(), || "repair-preview".into(), preview.rect);
+            if preview.clicked() {
+                send(Action::Preview);
+            }
+            if view.busy {
+                ui.spinner();
+            }
+            if !view.report.is_empty() {
+                ui.separator();
+                ui.label(&view.report);
+            }
+            if view.ready {
+                ui.strong("Done reconnects this input. Cancel keeps the original.");
+            } else if request.accept {
+                ui.label("Preview a compatible replacement first.");
+            }
+        } else {
+            ui.label("Choose the input that lost its reference.");
+        }
+    });
+}
+
 pub(super) fn draw_similar(
     ui: &mut egui::Ui,
     view: &crate::contract::SimilarView,
