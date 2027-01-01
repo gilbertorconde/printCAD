@@ -31,6 +31,7 @@ pub(crate) enum TaskKind {
 pub(crate) struct TaskState {
     pub feature: FeatureId,
     pub kind: TaskKind,
+    pub count_grip: bool,
     /// The feature payload when the task opened, which OK's recorded
     /// call is told apart from.
     pub snapshot: serde_json::Value,
@@ -147,6 +148,7 @@ impl DesignWorkbench {
         self.tab.task = Some(TaskState {
             feature: id,
             kind,
+            count_grip: false,
             snapshot: serde_json::Value::clone(&node.data),
             created_by_tool: created.is_some(),
             pieces: created
@@ -464,6 +466,17 @@ impl DesignWorkbench {
         }
         self.name_row(f, ctx, feature_id, &node.name);
         self.repair_notice(f, ctx);
+        let even = match &feature {
+            DesignFeature::LinearPattern { spacings, .. } => spacings.is_empty(),
+            DesignFeature::PolarPattern { angles, .. } => angles.is_empty(),
+            _ => false,
+        };
+        if even && let Some(task) = self.tab.task.as_mut() {
+            let options = vec!["Spacing".into(), "Count".into()];
+            if let Some(i)=f.select_hinted("last_grip",bench_api::Select{label:"Last grip".into(),options,selected:usize::from(task.count_grip) ,..Default::default()},"Drag the arrow beside the final copy. Spacing keeps the count; Count keeps the gap."){
+                task.count_grip=i==1;
+            }
+        }
         let deps_before = ctx.document.feature_tree().dependencies(feature_id);
         let sketch_before = feature.sketch();
         let (changed, formula_edits) = {
@@ -1748,7 +1761,7 @@ mod tests {
         // The handle: a ray far past the edge stops at the limit; the same
         // number typed is kept.
         let eye = glam::Vec3::new(5.0, -50.0, 10.0);
-        let handle = crate::handles::handles_of(ctx.document, id, eye)
+        let handle = crate::handles::handles_of(ctx.document, id, eye, false)
             .pop()
             .unwrap();
         let dragged = handle
@@ -1857,7 +1870,7 @@ mod tests {
             doc.update_feature_data(id, moved.to_json()).unwrap();
             let eye = glam::Vec3::new(5.0, -50.0, 50.0);
             let found: Vec<(String, [f32; 3], f32, f32)> =
-                crate::handles::handles_of(&doc, id, eye)
+                crate::handles::handles_of(&doc, id, eye, false)
                     .iter()
                     .map(|h| match h.shape {
                         crate::handles::Shape::Line { dir, .. } => {
