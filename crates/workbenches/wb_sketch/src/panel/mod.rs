@@ -264,11 +264,13 @@ impl SketchWorkbench {
             }
             // A generated sketch is edited by its numbers.
             if let (Some(id), true) = (self.tab.active_sketch_id, feature.generator.is_some()) {
+                self.tab.motions = Default::default();
                 crate::generator::panel::show(ui, ctx, id);
                 return TaskOutcome::Open;
             }
         }
 
+        self.update_motions(ui.ctx(), ctx);
         let before = (self.tab.hovered, self.tab.hovered_constraint);
         let widgets = self.task_widgets(ctx);
         let out = bench_panel::show(ui, egui::Id::new(PANEL), &widgets, Some(&*ctx.document));
@@ -347,18 +349,31 @@ impl SketchWorkbench {
                     shift: s.shift,
                     turn: s.turn,
                 });
+        if let Some(inspection) = self.current_health(ctx) {
+            return inspection.widgets();
+        }
         let on_datum = feature.support.is_some();
         let plane = feature.plane;
         let sketch = &feature.sketch;
         let mut widgets = self.problem_widgets(&feature);
+        self.tab.motions.widgets(&mut widgets);
         if self.tab.sketch_picker.is_some() {
             widgets.extend(self.picker_widgets(ctx, &plane));
+        }
+        if let Some(trial) = self.current_suggestion(ctx) {
+            trial.widgets(&mut widgets);
         }
         widgets.extend(self.tool_widgets(ctx));
         widgets.extend(self.array_widgets());
         widgets.extend(self.spline_widgets(sketch));
         widgets.extend(self.text_widgets(sketch));
         widgets.extend(self.image_widgets(ctx, sketch));
+        if sketch.constraints.iter().any(|c| c.kind.is_dimensional()) {
+            widgets.push(panel::flow([
+                check("display.arrange_dimensions","","Arrange dimensions",self.tab.arrange_dimensions,true,"Align automatic dimensions outside their profiles and space overlapping spans. Dragged labels stay put."),
+                check("display.related_dimensions","","Selection only",self.tab.related_dimensions,true,"Show only dimensions related to selected geometry or constraints"),
+            ]));
+        }
         let start = widgets.len();
         widgets.extend(self.list_widgets(ctx, &feature));
         self.tab.panel.list_range = start..widgets.len();

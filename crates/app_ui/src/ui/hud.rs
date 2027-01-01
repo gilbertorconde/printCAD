@@ -78,6 +78,8 @@ pub enum ToolCardAnswer {
     Moved(Option<[f32; 2]>),
     /// Turned off with its close button.
     Hidden,
+    /// The bench offered details on its status badge.
+    Status,
 }
 
 /// The tool card shows as `tool_hint` says; the answer is what the user
@@ -88,6 +90,7 @@ pub fn draw_viewport_hud(
     hud: Option<&ViewportHud>,
     footer_extra: &[String],
     tool_hint: &settings::ToolHintSettings,
+    action: Option<&str>,
 ) -> Option<ToolCardAnswer> {
     let empty = ViewportHud::default();
     let hud = hud.unwrap_or(&empty);
@@ -197,18 +200,33 @@ pub fn draw_viewport_hud(
             Align2::RIGHT_TOP,
             top_offset(ctx, viewport, "hud_badge", false),
         )
+        .interactable(action.is_some())
+        .movable(false)
+        .sense(egui::Sense::hover())
         .show(ctx, |ui| {
             Card::floating()
                 .border(with_alpha(color, 0.5))
                 .padding(6.0)
                 .show(ui, |ui| {
-                    ui.horizontal(|ui| {
+                    let row = ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = SPACE_2;
                         let (rect, _) =
                             ui.allocate_exact_size(Vec2::splat(8.0), egui::Sense::hover());
                         ui.painter().circle_filled(rect.center(), 4.0, color);
                         mono_label(ui, text, FONT_SM, TEXT1);
                     });
+                    if let Some(hint) = action {
+                        let rect = row.response.rect.expand(6.);
+                        super::widget_map::note(ctx, || "hud-status".into(), rect);
+                        if ui
+                            .interact(rect, ui.id().with("status"), egui::Sense::click())
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text(hint)
+                            .clicked()
+                        {
+                            moved = Some(ToolCardAnswer::Status);
+                        }
+                    }
                 });
         });
     }
@@ -700,7 +718,14 @@ mod tests {
             };
             let mut out = ctx.run_ui(input, |ui| {
                 stand_in_toolbar(ui.ctx(), viewport);
-                draw_viewport_hud(ui.ctx(), viewport, Some(hud), &[], &Default::default());
+                draw_viewport_hud(
+                    ui.ctx(),
+                    viewport,
+                    Some(hud),
+                    &[],
+                    &Default::default(),
+                    None,
+                );
             });
             out.textures_delta.clear();
         }
@@ -811,7 +836,7 @@ mod close_tests {
             };
             let mut answer = None;
             let mut out = ctx.run_ui(input, |ui| {
-                answer = draw_viewport_hud(ui.ctx(), viewport, Some(&hud), &[], &shown);
+                answer = draw_viewport_hud(ui.ctx(), viewport, Some(&hud), &[], &shown, None);
             });
             out.textures_delta.clear();
             answer

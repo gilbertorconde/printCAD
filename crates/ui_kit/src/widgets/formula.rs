@@ -139,10 +139,24 @@ impl<'a> FormulaField<'a> {
         }
     }
 
-    fn start_editing(&self, ui: &Ui, text: String) {
+    /// Open a driving label in the same source editor as the formula button.
+    pub fn edit_source(ui: &Ui, id: egui::Id, text: String) {
+        Self::start_editing(ui, id.with("formula_field"), text);
+    }
+
+    fn start_editing(ui: &Ui, field: egui::Id, text: String) {
+        let key = field.with("text");
         clear_measure_target(ui.ctx());
-        ui.data_mut(|d| d.insert_temp(self.id, text));
-        ui.memory_mut(|m| m.request_focus(self.id.with("text")));
+        let mut state = egui::text_edit::TextEditState::load(ui.ctx(), key).unwrap_or_default();
+        state
+            .cursor
+            .set_char_range(Some(egui::text::CCursorRange::two(
+                egui::text::CCursor::new(0),
+                egui::text::CCursor::new(text.chars().count()),
+            )));
+        state.store(ui.ctx(), key);
+        ui.data_mut(|d| d.insert_temp(field, text));
+        ui.memory_mut(|m| m.request_focus(key));
     }
 
     fn stop_editing(&self, ui: &Ui) {
@@ -255,7 +269,7 @@ impl<'a> FormulaField<'a> {
                     .formula
                     .map(str::to_string)
                     .unwrap_or_else(|| format!("{:.*}", self.decimals, self.value));
-                self.start_editing(ui, text);
+                Self::start_editing(ui, self.id, text);
             }
             if let Some(err) = self.error {
                 field.response.on_hover_text(err);
@@ -282,6 +296,7 @@ impl<'a> FormulaField<'a> {
             self.frame(if preview.is_err() { DANGER } else { ACCENT })
                 .show(ui, |ui| {
                     ui.set_min_size(Vec2::new(inner, INPUT - 2.0));
+                    ui.set_max_height(INPUT - 2.0);
                     if self.fill.is_some() {
                         ui.set_max_width(inner);
                     }
@@ -312,7 +327,7 @@ impl<'a> FormulaField<'a> {
                                     i.key_pressed(egui::Key::Escape),
                                 )
                             });
-                            if escape {
+                            if escape || self.formula == Some(text.as_str()) {
                                 done = true;
                             } else if enter || !resp.has_focus() {
                                 let typed = text.trim();

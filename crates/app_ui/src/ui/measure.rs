@@ -509,8 +509,11 @@ pub(super) fn dimensions(
                 continue;
             }
             let ink = if dim.preview { WARNING } else { ACCENT };
-            let galley =
-                painter.layout_no_wrap(dim.label.clone(), ui_kit::mono_medium(FONT_MD), ink);
+            let galley = painter.layout_no_wrap(
+                format!("Ref · {}", dim.label),
+                ui_kit::mono_medium(FONT_MD),
+                ink,
+            );
             let size = galley.size() + Vec2::from(PILL_PAD) * 2.0 + Vec2::splat(SPACE_1);
             let room =
                 Rect::from_center_size(viewport.center(), (viewport.size() - size).max(Vec2::ZERO));
@@ -544,7 +547,7 @@ pub(super) fn dimensions(
             let response = area
                 .response
                 .on_hover_cursor(egui::CursorIcon::Grab)
-                .on_hover_text("Click to copy · Drag to move");
+                .on_hover_text("Measured value · Read-only · Click to copy · Drag to move");
             response.widget_info(|| {
                 egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &dim.label)
             });
