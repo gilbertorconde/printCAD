@@ -252,8 +252,12 @@ impl PrintCadApp {
         } else {
             book.notice =
                 "Matching geometry and snap. Check the result before reconnecting.".into();
-            r.trial
-                .request(book.mode, &mut self.kernel_worker, &mut tools.gap_token);
+            r.trial.request(
+                book.mode,
+                &mut self.kernel_worker,
+                &mut tools.gap_token,
+                self.session.tab,
+            );
             book.hover.chain = Some(std::mem::take(&mut r.trial));
         }
         self.redraw_needed = true;
@@ -464,7 +468,12 @@ impl PrintCadApp {
                         i + 1
                     );
                 } else {
-                    trial.request(mode, &mut self.kernel_worker, &mut tools.gap_token);
+                    trial.request(
+                        mode,
+                        &mut self.kernel_worker,
+                        &mut tools.gap_token,
+                        self.session.tab,
+                    );
                     book.hover.chain = Some(std::mem::take(&mut trial));
                 }
                 book.repair = Some(PinRepair { id, trial, missing });
