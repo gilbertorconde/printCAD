@@ -11,6 +11,35 @@ How documents, bodies, sketches and features behave in the app.
   card then opens an XY sketch in it, and the example cards load a ready-made
   model.
 
+## Workspaces
+
+Open **Windows › Workspaces** to switch between Modeling, Sketching,
+Assembly, Inspection, Printing and Focus. This changes the layout, not
+the workbench, camera or document. An open task stays open. Focus folds
+the tree and hides the toolbars; **Windows › Toolbars** brings them back.
+**Previous layout** swaps back to the arrangement you just left.
+
+Resize panels, move the divider between the tree and properties, choose a
+property page and arrange the tool groups. **Save layout as…** remembers
+these choices, the console, assistant and log, toolbar rows, tabs and
+pinned tools. Enter a new name or replace a saved layout, including one
+of the six presets. **Reset or delete** removes a saved arrangement; a
+built-in name then uses its original layout.
+
+## Interface size
+
+In **Preferences › General › Interface**, choose **Compact** for closer
+spacing, **Comfortable** for the standard layout or **Touch-friendly**
+for larger targets. **Interface scale** changes text and icons together
+from 75% to 175%. The window limits the scale when space is tight and
+restores the requested size when enlarged. **Collapse toolbar labels**
+keeps the tool names available on hover.
+
+On a narrow window the tree can fold to its icon rail to keep the task
+controls available. Scroll the task for fields that do not fit. Cards
+choose space clear of the drawing and dimensions where possible. Drag an
+editing card to keep it in a different position.
+
 ## Files and session
 
 - printCAD remembers each file's view, and opening the file again puts
@@ -386,10 +415,24 @@ preview.
 ![A pad's preview, drawn see-through](images/pad-preview.png)
 ![The Pad task panel](images/pad-task.png)
 
+**Editing a face.** Right-click the face and edit its maker when the
+original feature controls the change. This keeps the parameters and their
+dependents together. The direct-edit choices explicitly add a feature:
+**Offset Faces** pushes or pulls normally; **Move Faces** moves the selected
+faces together. Drag the arrow along the last face's normal. Moving keeps
+any translation across the face. Set rotations in the panel.
+
+**Last grip.** In an evenly spaced linear or polar pattern, choose
+**Spacing** or **Count**. Drag the arrow beside the last occurrence, not
+the dot that skips it. Spacing keeps the count. Count changes in whole
+occurrences and keeps the gap. For example, drag the third hole in a row
+of three holes 10 mm apart one gap farther to make four, then choose
+**Done**. Use the panel for uneven gaps and formulas.
+
 **View handles.** While its task is open, a feature shows a dot at the
 end of each number it can show in the view: a pad's or pocket's length
-(and the second side's), a hole's depth, a thread's length along its
-face, a revolution's or groove's
+(and the second side's), a hole's diameter and blind depth, a thread's
+length along its face, a revolution's or groove's
 angles on an arc round its axis, a draft's angle, a primitive's sizes, a
 fillet's radius or a chamfer's size. One more dot sets where it starts: a
 pad's, pocket's or hole's start offset, from its profile or from the
@@ -413,6 +456,14 @@ dot being edited is drawn lit: the one held, the one whose typed value
 is still open, or the one whose field the task panel last changed. A
 fillet's or chamfer's dot stands on its edges whether they were picked one
 by one, taken with their faces or all taken.
+
+**Driving and measured values.** In a Design task, double-click a **Drive**
+label beside a handle. Type a value with units (for example, `1 in`), or a
+formula. Enter applies it; Escape leaves the field unchanged. The editor
+uses the task field's units and limits. Drag the handle to snap to a face
+or hold Alt to pass it. An **fx** label opens the formula itself, not its
+calculated result. **Ref** labels are measurements: click to copy the
+number or drag to move the label without changing the model.
 
 Number fields in task panels step with the mouse wheel over them: a whole
 unit a notch, a tenth with Shift.

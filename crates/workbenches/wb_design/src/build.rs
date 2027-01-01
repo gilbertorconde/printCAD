@@ -36,7 +36,7 @@ use inputs::{
 };
 pub(crate) use inputs::{bodies_reach, followed_bodies};
 pub(crate) use patterns::{
-    Mat4, fill_frame, occurrence_steps, occurrence_transforms, transform_point,
+    Mat4, fill_frame, occurrence_steps, occurrence_transforms, pattern_axis, transform_point,
 };
 use patterns::{compose_steps, mat_mul, mat_rotation, mat_translation, normalize, plan_pattern};
 use ribs::rib_op;

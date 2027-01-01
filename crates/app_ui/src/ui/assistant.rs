@@ -135,6 +135,7 @@ impl AssistantState {
 
 /// What the panel reads each frame.
 pub struct AssistantInputs<'a> {
+    pub task_open: bool,
     pub chats: &'a [Chat],
     pub approvals: &'a [Approval],
     /// The agents of the Preferences, by name.
@@ -171,6 +172,7 @@ pub fn draw_assistant(
         return result;
     }
     let AssistantInputs {
+        task_open,
         chats,
         approvals,
         agents,
@@ -197,7 +199,15 @@ pub fn draw_assistant(
 
     // The viewport keeps its room whatever the window's size: the panel
     // never takes more than this, and its content never widens it.
-    let room = (ui.available_width() - MIN_VIEWPORT_WIDTH).max(MIN_PANEL_WIDTH);
+    let reserved = if task_open {
+        super::task_panel::TASK_PANEL_WIDTH + 180.
+    } else {
+        MIN_VIEWPORT_WIDTH
+    };
+    if task_open && ui.available_width() < reserved + MIN_PANEL_WIDTH {
+        return result;
+    }
+    let room = (ui.available_width() - reserved).max(MIN_PANEL_WIDTH);
     egui::Panel::right("assistant_panel")
         .resizable(true)
         .default_size(380.0f32.min(room))
@@ -2268,6 +2278,7 @@ mod tests {
                     ui,
                     &mut state,
                     AssistantInputs {
+                        task_open: false,
                         chats: &chats,
                         approvals: &[],
                         agents: vec!["Test".into()],
@@ -2359,6 +2370,7 @@ mod tests {
                 ui,
                 state,
                 AssistantInputs {
+                    task_open: false,
                     chats,
                     approvals: &[],
                     agents: vec!["Test".into()],

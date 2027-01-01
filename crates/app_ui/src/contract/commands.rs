@@ -207,6 +207,11 @@ pub enum UiCommand {
     SelectBody(core_document::BodyId),
     /// Inspect this part of the selection without changing the build tip.
     SelectLevel(super::SelectionLevel),
+    /// Act on the exact face captured by the viewport menu.
+    ViewportFaceAction {
+        target: super::ViewportFaceTarget,
+        action: super::ViewportFaceAction,
+    },
     /// The viewport's context menu was dismissed or used.
     CloseViewportMenu,
     Repair(super::RepairAction),

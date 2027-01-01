@@ -5,6 +5,7 @@
 use core_document::{
     BodyId, ComponentId, FeatureId, NoteAuthor, NoteId, RADIAL_SLOTS, ToolDescriptor, WorkbenchId,
 };
+use settings::PropertyTab;
 use uuid::Uuid;
 
 /// Identifier for selectable items in the tree panel.
@@ -102,6 +103,8 @@ pub struct ViewportMenu {
     /// The face it was opened on, when there was one: its index in the
     /// body's mesh.
     pub face: Option<u32>,
+    /// The exact face and document state captured when the menu opened.
+    pub face_target: Option<ViewportFaceTarget>,
     /// The point it was opened on, where the body sits in the document.
     pub point: Option<[f32; 3]>,
     /// The last tool started, by name, which the menu offers to repeat.
@@ -113,6 +116,110 @@ pub struct ViewportMenu {
     pub preview: Option<usize>,
 }
 
+/// A face action belongs to the geometry that was clicked, not the hover
+/// or selection left behind while the menu is open.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ViewportFaceTarget {
+    pub body: BodyId,
+    pub face: u32,
+    pub pick: core_document::FaceRef,
+    pub geometry_revision: u64,
+    pub mutation_seq: u64,
+}
+
+impl ViewportFaceTarget {
+    pub fn capture(
+        document: &core_document::Document,
+        body: BodyId,
+        pick: core_document::FaceRef,
+    ) -> Option<Self> {
+        let geometry = document.derived().imported_geometry(body)?;
+        let face = geometry
+            .mesh
+            .face_names
+            .iter()
+            .position(|name| *name == pick.name)?;
+        let target = Self {
+            body,
+            face: u32::try_from(face).ok()?,
+            pick,
+            geometry_revision: geometry.revision,
+            mutation_seq: document.mutation_seq(),
+        };
+        target.is_current(document).then_some(target)
+    }
+
+    /// A changed document or replacement mesh needs a fresh right click.
+    pub fn is_current(&self, document: &core_document::Document) -> bool {
+        self.mutation_seq == document.mutation_seq()
+            && self.pick.name != 0
+            && self.pick.point.iter().all(|value| value.is_finite())
+            && self.pick.normal.iter().all(|value| value.is_finite())
+            && self
+                .pick
+                .normal
+                .iter()
+                .map(|value| value * value)
+                .sum::<f32>()
+                > f32::EPSILON
+            && document
+                .body(self.body)
+                .is_some_and(|body| body.link.is_none())
+            && document.copy_source(self.body).is_none()
+            && document.imported_body_effective_visible(self.body)
+            && !document.is_mesh_body(self.body)
+            && document.derived().imported_brep_blob(self.body).is_some()
+            && document
+                .derived()
+                .imported_geometry(self.body)
+                .is_some_and(|geometry| {
+                    geometry.revision == self.geometry_revision
+                        && geometry.mesh.face_names.get(self.face as usize) == Some(&self.pick.name)
+                })
+            && !document.feature_tree().all_nodes().any(|(_, node)| {
+                node.body == Some(self.body)
+                    && !node.suppressed
+                    && node.dirty
+                    && document
+                        .body(self.body)
+                        .and_then(|body| body.tip)
+                        .and_then(|tip| document.get_feature_meta(tip))
+                        .is_none_or(|tip| node.seq <= tip.seq)
+            })
+    }
+
+    /// The existing feature's editor, when its registered owner can be reached.
+    pub fn editable_owner(
+        &self,
+        document: &core_document::Document,
+        registry: &core_document::DocumentService,
+    ) -> Option<FeatureId> {
+        if !self.is_current(document) {
+            return None;
+        }
+        let owner = document.face_maker(self.body, self.pick.name)?;
+        let node = document.get_feature_meta(owner)?;
+        (!node.suppressed
+            && document.derived().error(owner).is_none()
+            && registry.owner_id_of(&node.workbench_id).is_some())
+        .then_some(owner)
+    }
+
+    pub fn scope(&self) -> core_document::MenuScope {
+        core_document::MenuScope::ViewportFace {
+            body: self.body,
+            face: self.face,
+        }
+    }
+}
+
+/// Owner editing and new geometry are deliberately separate choices.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ViewportFaceAction {
+    EditOwner(FeatureId),
+    NewDirectEdit { workbench: WorkbenchId, id: String },
+}
+
 /// A menu a bench opened at the pointer: its entries, the tag its pick
 /// carries back, and where it stands, in points.
 #[derive(Debug, Clone, PartialEq)]
@@ -121,14 +228,6 @@ pub struct BenchMenu {
     pub tag: String,
     pub items: Vec<core_document::MenuItem>,
     pub at: [f32; 2],
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub enum PropertyTab {
-    View,
-    #[default]
-    Data,
-    Graph,
 }
 
 /// A point or a line the Physical group can take a body's inertia about,
@@ -415,5 +514,171 @@ impl RadialView {
             .take(RADIAL_SLOTS)
             .map(|t| t.id.clone())
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod viewport_face_tests {
+    use super::*;
+    use core_document::{Document, FaceRef, ImportedGeometry};
+    use std::sync::Arc;
+
+    fn face_document() -> (Document, BodyId, FaceRef) {
+        let mut document = Document::new("Face target");
+        let body = document.create_body(None);
+        document.derived_mut().set_imported_geometry(
+            body,
+            ImportedGeometry {
+                mesh: Arc::new(kernel_api::TriMesh {
+                    positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+                    normals: vec![[0.0, 0.0, 1.0]; 3],
+                    indices: vec![0, 1, 2],
+                    faces: vec![0],
+                    face_names: vec![71],
+                    ..Default::default()
+                }),
+                mesh_path: None,
+                source_asset: None,
+                revision: 0,
+                bounds_mm: None,
+                brep_blob_path: None,
+                face_colors_path: None,
+                health: None,
+            },
+        );
+        // The target checks solid-presence metadata, never the kernel snapshot's contents.
+        document
+            .derived_mut()
+            .set_imported_brep_data(body, vec![1], Vec::new());
+        let pick = FaceRef {
+            point: [0.25, 0.25, 0.0],
+            normal: [0.0, 0.0, 1.0],
+            surface: None,
+            name: 71,
+        };
+        (document, body, pick)
+    }
+
+    #[test]
+    fn viewport_face_target_expires_on_edit_or_mesh_replacement() {
+        let (mut document, body, pick) = face_document();
+        let target = ViewportFaceTarget::capture(&document, body, pick).unwrap();
+        document.create_body(None);
+        assert!(
+            !target.is_current(&document),
+            "A menu cannot span a document edit"
+        );
+        let target = ViewportFaceTarget::capture(&document, body, pick).unwrap();
+        let geometry = document.derived().imported_geometry(body).unwrap().clone();
+        document.derived_mut().set_imported_geometry(body, geometry);
+        assert!(
+            !target.is_current(&document),
+            "Even the same face index needs a fresh pick after replacement"
+        );
+    }
+
+    #[test]
+    fn viewport_face_target_requires_a_visible_solid_and_an_exact_named_face() {
+        let (mut document, body, pick) = face_document();
+        assert!(
+            ViewportFaceTarget::capture(&document, body, FaceRef { name: 99, ..pick }).is_none()
+        );
+        assert!(
+            ViewportFaceTarget::capture(
+                &document,
+                body,
+                FaceRef {
+                    normal: [0.0; 3],
+                    ..pick
+                }
+            )
+            .is_none()
+        );
+        document.set_body_visible(body, false);
+        assert!(ViewportFaceTarget::capture(&document, body, pick).is_none());
+        document.set_body_visible(body, true);
+        document
+            .derived_mut()
+            .set_imported_brep_data(body, Vec::new(), Vec::new());
+        assert!(ViewportFaceTarget::capture(&document, body, pick).is_none());
+    }
+}
+
+#[cfg(test)]
+mod viewport_face_owner_tests {
+    use super::*;
+
+    #[test]
+    fn viewport_face_owner_comes_from_the_clicked_face_and_requires_its_registered_bench() {
+        let mut registry = core_document::DocumentService::default();
+        workbenches::register_all_workbenches(&mut registry).unwrap();
+        let kind = registry
+            .workbench_descriptors()
+            .flat_map(|descriptor| &descriptor.feature_kinds)
+            .next()
+            .unwrap()
+            .clone();
+        let mut document = core_document::Document::new("Face owners");
+        let body = document.create_body(None);
+        let mut owner = |name: &str| {
+            let feature = document.add_feature_of_kind(
+                kind.clone(),
+                name.into(),
+                Some(body),
+                Vec::new(),
+                serde_json::Value::Null,
+                Default::default(),
+            );
+            document.clear_feature_dirty(feature);
+            feature
+        };
+        let first = owner("First");
+        let clicked = owner("Clicked");
+        document.derived_mut().set_imported_geometry(
+            body,
+            core_document::ImportedGeometry {
+                mesh: std::sync::Arc::new(kernel_api::TriMesh {
+                    positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+                    normals: vec![[0.0, 0.0, 1.0]; 3],
+                    indices: vec![0, 1, 2],
+                    faces: vec![1],
+                    face_names: vec![11, 22],
+                    face_makers: [first, clicked]
+                        .map(|id| kernel_api::naming::name_of_id(id.0.as_bytes()))
+                        .to_vec(),
+                    ..Default::default()
+                }),
+                mesh_path: None,
+                source_asset: None,
+                revision: 0,
+                bounds_mm: None,
+                brep_blob_path: None,
+                face_colors_path: None,
+                health: None,
+            },
+        );
+        document
+            .derived_mut()
+            .set_imported_brep_data(body, vec![1], Vec::new());
+        let pick = core_document::FaceRef {
+            point: [0.25, 0.25, 0.0],
+            normal: [0.0, 0.0, 1.0],
+            surface: None,
+            name: 22,
+        };
+        let target = ViewportFaceTarget::capture(&document, body, pick).unwrap();
+        assert_eq!(target.face, 1);
+        assert_eq!(target.editable_owner(&document, &registry), Some(clicked));
+        assert_eq!(
+            target.editable_owner(&document, &core_document::DocumentService::default()),
+            None,
+            "A missing bench must not offer an editor that cannot open"
+        );
+        document.set_feature_suppressed(clicked, true);
+        assert_eq!(
+            target.editable_owner(&document, &registry),
+            None,
+            "An owner changed under the menu must not be edited from stale provenance"
+        );
     }
 }

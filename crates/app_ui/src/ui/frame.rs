@@ -57,6 +57,12 @@ impl UiLayer {
     }
 
     fn draw_ui(&mut self, window: &Window, mut inputs: UiFrameInputs<'_>) -> UiFrameOutput {
+        let size = window.inner_size().to_logical::<f32>(window.scale_factor());
+        self.display.apply(
+            &self.ctx,
+            inputs.settings,
+            egui::vec2(size.width, size.height),
+        );
         let mut raw_input = self.state.take_egui_input(window);
         if let Some(steps) = self.bench_ui.as_mut() {
             steps.feed(&mut raw_input);
@@ -205,6 +211,14 @@ impl UiLayer {
         if let Some((name, revert)) = &f.inputs.unsaved_question {
             unsaved_modal::draw(ui.ctx(), name, *revert, &mut out.commands);
         }
+        let naming = self.workspace_save.is_some();
+        if naming
+            && f.inputs.unsaved_question.is_none()
+            && file.save_over.is_none()
+            && file.mesh_units.is_none()
+        {
+            self.save_workspace(f.inputs.settings, &mut out.commands);
+        }
         if let Some(question) = &file.save_over {
             save_over_modal::draw(ui.ctx(), question, &mut out.commands);
         }
@@ -224,6 +238,7 @@ impl UiLayer {
             );
         }
         if f.inputs.unsaved_question.is_some()
+            || naming
             || file.save_over.is_some()
             || file.mesh_units.is_some()
             || checkpoints
@@ -317,6 +332,7 @@ impl UiLayer {
             menu_bar::MenuBarInputs {
                 journal: inputs.journal,
                 keymap: &f.keymap,
+                workspace_settings: settings,
                 registry: inputs.registry,
                 ctx: &ctx,
                 document_name: &f.document_name,
@@ -377,12 +393,22 @@ impl UiLayer {
                     || self.host_task.is_some()
                     || !out.active_tool.active_ids.is_empty()
                     || ui.ctx().dragged_id().is_some();
+                let trial = inputs.task.is_some()
+                    && !inputs.measuring
+                    && inputs.similar.is_none()
+                    && self.host_task.is_none()
+                    && ui.ctx().dragged_id().is_none()
+                    && inputs
+                        .registry
+                        .workbench(&inputs.active_workbench.0)
+                        .is_ok_and(|b| b.offers_task_suggestions());
                 let mut choices = actions::Actions::for_selection(
                     inputs.registry,
                     &inputs.active_workbench.0,
                     settings,
                     &ctx,
                     selected && (!busy || full_menu),
+                    trial,
                 );
                 if full_menu {
                     choices.open_list(
@@ -411,7 +437,7 @@ impl UiLayer {
             },
             hovered: None,
         };
-        tab_bar::draw_tab_bar(
+        let requested = tab_bar::draw_tab_bar(
             ui,
             tabs,
             &mut out.commands,
@@ -420,9 +446,24 @@ impl UiLayer {
             &mut trail,
         );
         out.hovered_level = trail.hovered;
+        if let Some(index) = requested
+            && let Some(tool) = inputs
+                .registry
+                .tools_for(&inputs.active_workbench.0)
+                .ok()
+                .and_then(|tools| tools.get(index))
+                .cloned()
+            && let Ok(bench) = inputs.registry.workbench_mut(&inputs.active_workbench.0)
+        {
+            bench.preview_suggestion(&tool, &ctx);
+            ui.ctx().request_repaint();
+        }
 
         // About lands on its page; Preferences keeps the last group.
         let unit = f.unit;
+        if let Some(request) = menu.workspace {
+            self.workspace_request(request, settings, &mut out.commands);
+        }
         if menu.toggle_console {
             self.console.toggle();
         }
@@ -533,23 +574,27 @@ impl UiLayer {
         let inputs = &mut f.inputs;
         let settings = inputs.settings;
         let ctx = host_ctx::panel_ctx(inputs.document, &inputs.host, inputs.active_document_object);
-        toolbar::draw_toolbars(
-            ui,
-            toolbar::ToolbarInputs {
-                registry: inputs.registry,
-                ctx: &ctx,
-                keymap: &f.keymap,
-                layout: &settings.toolbars.rows,
-                workbench_tabs: settings.workbench_tabs,
-                workbench_order: &settings.workbench_order,
-                panels: settings.tabbed_tool_ribbon,
-                expanded_tooltips: settings.expanded_tooltips,
-                pins: &settings.tool_panel_pins,
-            },
-            &mut out.active_workbench,
-            &mut out.active_tool,
-            &mut out.commands,
-        );
+        if !settings.hide_toolbars {
+            toolbar::draw_toolbars(
+                ui,
+                toolbar::ToolbarInputs {
+                    collapse_labels: settings.collapse_toolbar_labels,
+                    density: settings.ui_density,
+                    registry: inputs.registry,
+                    ctx: &ctx,
+                    keymap: &f.keymap,
+                    layout: &settings.toolbars.rows,
+                    workbench_tabs: settings.workbench_tabs,
+                    workbench_order: &settings.workbench_order,
+                    panels: settings.tabbed_tool_ribbon,
+                    expanded_tooltips: settings.expanded_tooltips,
+                    pins: &settings.tool_panel_pins,
+                },
+                &mut out.active_workbench,
+                &mut out.active_tool,
+                &mut out.commands,
+            );
+        }
 
         if open_palette {
             self.palette.open();
@@ -690,13 +735,25 @@ impl UiLayer {
         );
     }
 
+    fn task_panel_open(&self, inputs: &UiFrameInputs<'_>) -> bool {
+        inputs.similar.is_some()
+            || inputs.repair.is_some()
+            || inputs.task.is_some()
+            || self.host_task.is_some()
+    }
+
     /// The tree and the property panel, and the edits they ask for.
     fn draw_combo(&mut self, ui: &mut Ui, f: &mut FrameIn<'_>, out: &mut FrameOut) {
         let inputs = &mut f.inputs;
-        if (inputs.similar.is_some() || inputs.repair.is_some())
-            && ui.available_width() < 2.0 * task_panel::TASK_PANEL_WIDTH + 240.0
-        {
-            return;
+        let task = self.task_panel_open(inputs);
+        let reserve = if task {
+            task_panel::TASK_PANEL_WIDTH + 240.
+        } else {
+            240.
+        };
+        let narrow = ui.available_width() < reserve + 420.;
+        if !narrow {
+            self.narrow_tree_open = false;
         }
         let combo = combo_view::draw_combo_view(
             ui,
@@ -724,11 +781,12 @@ impl UiLayer {
                 keymap: &f.keymap,
                 read_only: inputs.file.read_only,
                 read_only_links: inputs.file.read_only_links,
-                folded: inputs.settings.left_panel_folded,
+                folded: inputs.settings.left_panel_folded || (narrow && !self.narrow_tree_open),
             },
         );
         let commands = &mut out.commands;
         if let Some(folded) = combo.fold {
+            self.narrow_tree_open = narrow && !folded;
             commands.push(UiCommand::EditSettings(SettingsEdit::set(
                 |s| &mut s.left_panel_folded,
                 folded,
@@ -802,10 +860,12 @@ impl UiLayer {
             self.bench_chat_typed = true;
             self.assistant.type_into(ui.ctx(), &chat.id, "@");
         }
+        let task = self.task_panel_open(inputs);
         let assistant = assistant::draw_assistant(
             ui,
             &mut self.assistant,
             assistant::AssistantInputs {
+                task_open: task,
                 chats: inputs.chats,
                 approvals: inputs.approvals,
                 agents: inputs
@@ -971,7 +1031,7 @@ impl UiLayer {
     /// What the benches lay over the viewport, its HUD and legend, the
     /// context menu, the hover card and the view toolbar.
     fn draw_viewport_overlays(&mut self, ui: &mut Ui, f: &mut FrameIn<'_>, out: &mut FrameOut) {
-        let inputs = &f.inputs;
+        let inputs = &mut f.inputs;
         let ctx = ui.ctx();
         let viewport = out.viewport;
         overlays::draw_screen_space_images(
@@ -992,12 +1052,17 @@ impl UiLayer {
             },
             "Shaded + edges".to_string(),
         ];
+        let status = inputs
+            .task
+            .as_ref()
+            .and_then(|_| bench_panel::bench_ui(inputs.registry, &inputs.active_workbench.0));
         match hud::draw_viewport_hud(
             ctx,
             viewport,
             inputs.viewport_hud.as_ref(),
             &footer,
             &inputs.settings.tool_hint,
+            status.as_deref().and_then(|b| b.status_action()),
         ) {
             Some(hud::ToolCardAnswer::Moved(offset)) => {
                 out.commands.push(UiCommand::EditSettings(SettingsEdit::set(
@@ -1010,6 +1075,12 @@ impl UiLayer {
                     SettingsEdit::set(|s| &mut s.tool_hint.show, false)
                         .noting("Tool card hidden; Preferences, General, Tool card shows it again"),
                 ));
+            }
+            Some(hud::ToolCardAnswer::Status) => {
+                if let Some(bench) = status {
+                    bench.toggle_status();
+                    ctx.request_repaint();
+                }
             }
             None => {}
         }
@@ -1030,15 +1101,7 @@ impl UiLayer {
         }
         if let Some(menu) = &inputs.viewport_menu {
             let mut local = None;
-            context_menu::draw(
-                ctx,
-                menu,
-                inputs.document,
-                inputs.registry,
-                &f.keymap,
-                &mut out.commands,
-                &mut local,
-            );
+            context_menu::draw(ctx, menu, inputs, &f.keymap, &mut out.commands, &mut local);
             if let Some(local) = local {
                 out.locals.push(local);
             }
@@ -1074,11 +1137,17 @@ impl UiLayer {
     fn draw_viewport_cards(&mut self, ui: &mut Ui, f: &mut FrameIn<'_>, out: &mut FrameOut) {
         let inputs = &mut f.inputs;
         let viewport = out.viewport;
+        let drawn = floating_card::Drawn {
+            lines: inputs.screen_space_overlays,
+            marks: inputs.screen_space_marks,
+            labels: inputs.screen_space_labels,
+        };
         match &inputs.note_card {
             Some(view) => note_card::draw(
                 ui.ctx(),
                 viewport,
                 ui.ctx().pixels_per_point(),
+                drawn,
                 view,
                 &mut self.note_draft,
                 &mut out.commands,
@@ -1088,11 +1157,7 @@ impl UiLayer {
         out.card = floating_card::draw(
             ui.ctx(),
             viewport,
-            floating_card::Drawn {
-                lines: inputs.screen_space_overlays,
-                marks: inputs.screen_space_marks,
-                labels: inputs.screen_space_labels,
-            },
+            drawn,
             &mut self.card,
             inputs
                 .viewport_hud
