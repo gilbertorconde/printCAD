@@ -32,6 +32,7 @@ mod note_card;
 mod orientations;
 mod overlays;
 mod preferences;
+mod print_check;
 mod property_panel;
 mod radial;
 mod release_notes;

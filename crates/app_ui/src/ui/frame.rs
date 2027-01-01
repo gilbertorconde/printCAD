@@ -195,6 +195,14 @@ impl UiLayer {
         self.draw_combo(ui, f, out);
         self.draw_assistant(ui, f, out);
         self.draw_task(ui, f, out);
+        if let Some(report) = f.inputs.print_report {
+            print_check::draw(
+                ui,
+                report,
+                &f.inputs.settings.printing.active.name,
+                &mut out.commands,
+            );
+        }
         self.draw_preferences(ui, f, out);
         if let Some(writeback) = task_panel::draw_viewport_strip(
             ui,
