@@ -544,6 +544,16 @@ pub fn draw_menu_bar(
                             }
                             if item_needing_document(
                                 ui,
+                                "Compare orientations…",
+                                None,
+                                have_document,
+                            ) {
+                                commands.push(UiCommand::Orientations(
+                                    crate::contract::OrientationAction::Compare,
+                                ));
+                            }
+                            if item_needing_document(
+                                ui,
                                 "Print layout…",
                                 key("file.print_layout"),
                                 have_document,
