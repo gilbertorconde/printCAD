@@ -61,6 +61,7 @@ pub use measure::{
 pub use orientations::{OrientationAction, OrientationView};
 pub use print_check::{PrintAction, PrintCheck, PrintFinding, PrintReport};
 pub use repair::{RepairAction, RepairView};
+pub use settings::SelectionTip;
 pub use similar::{SimilarAction, SimilarKind, SimilarRow, SimilarSeed, SimilarView};
 pub use view::{
     BenchMenu, Example, HostCtxParams, InertiaReference, MarkArm, MarkEdit, MarkTool, MenuLocal,

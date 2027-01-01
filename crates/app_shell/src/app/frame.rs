@@ -494,6 +494,12 @@ impl PrintCadApp {
         let hover_card = self.hover_card();
         let picks = self.session.selection.summary();
         let picked_faces = self.picked_face_ids();
+        let selection_tip = self.session.selection.manual_picks.visible(
+            self.session.selection.body,
+            self.session.selection.edges.len(),
+            picked_faces.len(),
+            &self.user_settings,
+        );
         let selection_bounds = self.selection_bounds();
         let quick_measure = self.drive_quick_measure();
         self.follow_section_formula();
@@ -726,6 +732,7 @@ impl PrintCadApp {
                         ),
                         viewport_menu: self.session.viewport_menu.clone(),
                         bench_menu: self.session.bench_menu.clone(),
+                        selection_tip,
                         picked_faces,
                         picked_edges: self
                             .session

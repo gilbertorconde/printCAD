@@ -50,6 +50,7 @@ pub struct ComboViewResult {
     pub local: Option<super::MenuLocal>,
     /// The panel asked to fold (`true`) or unfold.
     pub fold: Option<bool>,
+    pub dismiss: Option<settings::SelectionTip>,
     pub parameter: Option<(
         core_document::FeatureId,
         core_document::Parameter,
@@ -98,6 +99,7 @@ pub struct ComboViewInputs<'a> {
     pub read_only_links: &'a [core_document::BodyId],
     /// Folded to the bar of icons.
     pub folded: bool,
+    pub tip: Option<settings::SelectionTip>,
 }
 
 pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboViewResult {
@@ -126,6 +128,7 @@ pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboV
         read_only,
         read_only_links,
         folded,
+        tip,
     } = inputs;
     let mut result = ComboViewResult::default();
     let fold_keys = keymap
@@ -260,6 +263,28 @@ pub fn draw_combo_view(ui: &mut egui::Ui, inputs: ComboViewInputs<'_>) -> ComboV
                         }
                     }
                 });
+                if let Some(tip) = tip {
+                    ui.horizontal_wrapped(|ui| {
+                        let text = match tip {
+                            settings::SelectionTip::TangentEdges => {
+                                "Double-click an edge to select its tangent chain."
+                            }
+                            settings::SelectionTip::SimilarFaces => {
+                                "Right-click a face and choose Select similar to preview matches."
+                            }
+                        };
+                        ui.label(RichText::new(text).font(sans(FONT_XS)).color(TEXT2));
+                        let dismiss = ui_kit::widgets::small_secondary_button(ui, "Dismiss");
+                        super::widget_map::note(
+                            ui.ctx(),
+                            || "dismiss-selection-tip".into(),
+                            dismiss.rect,
+                        );
+                        if dismiss.clicked() {
+                            result.dismiss = Some(tip);
+                        }
+                    });
+                }
                 let scope = feature_tree::organize::controls(
                     ui,
                     document,

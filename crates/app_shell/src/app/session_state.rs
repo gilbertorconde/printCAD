@@ -83,6 +83,7 @@ pub(crate) struct Hover {
 /// What is picked in the view and the tree.
 #[derive(Default)]
 pub(crate) struct Selection {
+    pub(super) manual_picks: super::tips::Picks,
     pub body: Option<Uuid>,
     /// Face under the most recent body selection click (surface point +
     /// normal derived from the picked mesh triangle).
@@ -525,6 +526,7 @@ impl Hover {
 impl Selection {
     /// Drop what is picked in the view: the body, its faces and its edges.
     pub(crate) fn clear_view(&mut self) {
+        self.manual_picks = Default::default();
         self.body = None;
         self.last_face_hit = None;
         self.earlier_faces.clear();

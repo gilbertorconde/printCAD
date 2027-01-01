@@ -1356,6 +1356,7 @@ impl PrintCadApp {
                     .derived()
                     .imported_geometry(core_document::BodyId(hit.body))
             {
+                self.session.selection.manual_picks = Default::default();
                 let mesh = &geometry.mesh;
                 let chain: Vec<crate::app::edges::EdgeHit> =
                     crate::app::edges::tangent_chain(&self.session.document, hit.body, hit.edge)
@@ -1506,6 +1507,7 @@ impl PrintCadApp {
             self.session.selection.last_face_hit = None;
         }
         self.session.selection.body = Some(hit.body);
+        self.manual_pick(hit.body, true, self.session.selection.edges.len());
         app_log::info(format!(
             "Selected {} edge(s)",
             self.session.selection.edges.len()
@@ -1541,6 +1543,7 @@ impl PrintCadApp {
         self.session.selection.reveal_face_maker =
             !self.registry.is_modal(&self.session.active_workbench.0);
         let picked = self.session.selection.face_refs().len();
+        self.manual_pick(hovered, false, picked);
         if picked > 1 {
             app_log::info(format!("Selected {picked} faces"));
         } else {

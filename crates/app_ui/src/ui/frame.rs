@@ -793,6 +793,12 @@ impl UiLayer {
                 tree_also: inputs.tree_also,
                 active_document_object: inputs.active_document_object,
                 editing_feature: inputs.editing_feature,
+                tip: inputs.selection_tip.filter(|_| {
+                    inputs.task.is_none()
+                        && inputs.editing_feature.is_none()
+                        && !inputs.measuring
+                        && inputs.similar.is_none()
+                }),
                 filter: &mut self.tree_filter,
                 property_tab: &mut self.property_tab,
                 rename_buffer: &mut self.rename_buffer,
@@ -809,6 +815,14 @@ impl UiLayer {
             },
         );
         let commands = &mut out.commands;
+        if let Some(tip) = combo.dismiss {
+            let mut dismissed = inputs.settings.dismissed_tips.clone();
+            dismissed.push(tip);
+            commands.push(UiCommand::EditSettings(SettingsEdit::set(
+                |s| &mut s.dismissed_tips,
+                dismissed,
+            )));
+        }
         if let Some(folded) = combo.fold {
             self.narrow_tree_open = narrow && !folded;
             commands.push(UiCommand::EditSettings(SettingsEdit::set(
