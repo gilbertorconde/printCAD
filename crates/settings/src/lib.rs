@@ -23,6 +23,12 @@ const APPLICATION: &str = "printcad";
 const SETTINGS_FILE: &str = "settings.json";
 const RECENT_FILE_INFO: &str = "recent.json";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SelectionTip {
+    TangentEdges,
+    SimilarFaces,
+}
+
 #[derive(Debug, Error)]
 pub enum SettingsError {
     #[error("unable to resolve platform config directory")]
@@ -35,12 +41,6 @@ pub enum SettingsError {
     Io(#[from] std::io::Error),
     #[error("invalid settings file: {0}")]
     Json(#[from] serde_json::Error),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SelectionTip {
-    TangentEdges,
-    SimilarFaces,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

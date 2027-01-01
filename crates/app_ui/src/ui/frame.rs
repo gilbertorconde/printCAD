@@ -749,6 +749,12 @@ impl UiLayer {
                 tree_also: inputs.tree_also,
                 active_document_object: inputs.active_document_object,
                 editing_feature: inputs.editing_feature,
+                tip: inputs.selection_tip.filter(|_| {
+                    inputs.task.is_none()
+                        && inputs.editing_feature.is_none()
+                        && !inputs.measuring
+                        && inputs.similar.is_none()
+                }),
                 filter: &mut self.tree_filter,
                 property_tab: &mut self.property_tab,
                 rename_buffer: &mut self.rename_buffer,
@@ -762,12 +768,6 @@ impl UiLayer {
                 read_only: inputs.file.read_only,
                 read_only_links: inputs.file.read_only_links,
                 folded: inputs.settings.left_panel_folded,
-                tip: inputs.selection_tip.filter(|_| {
-                    inputs.task.is_none()
-                        && inputs.editing_feature.is_none()
-                        && !inputs.measuring
-                        && inputs.similar.is_none()
-                }),
             },
         );
         let commands = &mut out.commands;
