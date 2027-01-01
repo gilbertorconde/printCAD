@@ -38,7 +38,7 @@ pub(crate) use constrain::{ConstraintFlags, remove_superseded, set_constraints};
 pub(crate) use constrain::{scaled_formula, switch_circle_dimension};
 pub(crate) use draw::paste;
 pub(crate) use edit::delete_items;
-pub(crate) use external::{add_external, set_external_defining};
+pub(crate) use external::{add_external, reference_sources, set_external_defining};
 pub(crate) use placement::{carbon_copy, merge, mirror_sketch};
 
 /// The commands in the order they are registered, which is the order the
