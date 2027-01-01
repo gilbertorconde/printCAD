@@ -11,6 +11,21 @@ How documents, bodies, sketches and features behave in the app.
   card then opens an XY sketch in it, and the example cards load a ready-made
   model.
 
+## Visual states
+
+Choose **Preferences › Display › Rendering › Visual states**. Standard
+uses your face and preview colours. **High contrast** and **Color vision
+friendly** override those paints without replacing the saved choices.
+
+Selected faces use dots. A striped candidate is not yet selected. Linked
+bodies have paired lines. In a sketch, a dashed hover differs from the
+solid selection; external guides are dashed and defining geometry stays
+solid. A failed feature keeps its error marker and explanation in the tree.
+
+**Show changes** marks added surfaces with plus signs and removed surfaces
+with minus signs. Unchanged surfaces stay plain. Analysis maps keep their
+own numerical scales; read the units and limits in the legend.
+
 ## Files and session
 
 - printCAD remembers each file's view, and opening the file again puts

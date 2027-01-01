@@ -625,6 +625,7 @@ fn reset_group(state: &mut PreferencesState) {
             state.draft.rendering.min_edge = defaults.rendering.min_edge;
             state.draft.rendering.max_edge = defaults.rendering.max_edge;
             state.draft.rendering.selection_color = defaults.rendering.selection_color;
+            state.draft.rendering.visual_mode = defaults.rendering.visual_mode;
             state.draft.rendering.selection_opacity = defaults.rendering.selection_opacity;
             state.draft.rendering.preview_color = defaults.rendering.preview_color;
             state.draft.rendering.preview_opacity = defaults.rendering.preview_opacity;

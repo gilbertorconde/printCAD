@@ -351,7 +351,7 @@ pub fn element_style(
     let (color, thickness, dash) = if selected.contains(&id) {
         (pal.selected, 2.5, None)
     } else if hovered == Some(id) {
-        (pal.preselect, 2.0, None)
+        (pal.preselect, 2.0, Some((6., 3.)))
     } else if let Some(source) = sketch.external.get(&id) {
         if source.defining {
             (pal.external, 2.0, None)
