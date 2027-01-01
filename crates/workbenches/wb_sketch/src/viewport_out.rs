@@ -829,9 +829,11 @@ impl SketchWorkbench {
             let base = self.base_overlays(ctx, feature, proj, pal);
             let pointer = self.build_pointer(ctx, feature, proj, pal);
             #[cfg(feature = "egui")]
-            let pointer = if let Some(view) = self.current_conflicts(ctx) {
+            let pointer = if self.tab.motions.visible()
+                && let Some(preview) = self.tab.motions.selected(self.frame.content(feature).shape)
+            {
                 let mut drawn = pointer;
-                view.draw(&mut drawn, proj, pal, &feature.sketch);
+                overlay::freedom::show(&mut drawn, proj, &feature.sketch, preview, pal);
                 drawn
             } else {
                 pointer
