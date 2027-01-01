@@ -226,6 +226,11 @@ impl SketchWorkbench {
                     }
                 }
             }
+            "conflict.explain" => self.explain_conflict(ctx),
+            "conflict.deactivate" => self.try_constraint(ctx, false),
+            "conflict.remove" => self.try_constraint(ctx, true),
+            "conflict.apply" => self.accept_constraint(ctx),
+            "conflict.close" => self.tab.panel.conflicts = None,
             "solve_now" => self.solve_from_panel(ctx),
             "suggestion.cancel" => self.tab.suggestion = None,
             "suggestion.apply" => self.apply_suggestion(ctx),
@@ -642,6 +647,7 @@ impl SketchWorkbench {
                     self.solver_settings(ctx, serde_json::json!({"tolerance": 10f64.powi(-e)}));
                 }
             }
+            "conflict.target" => self.choose_conflict(ctx, index),
             _ => {
                 if let Some(field) = id.strip_prefix("text_draft.") {
                     let tab = &mut *self.tab;
