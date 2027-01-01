@@ -126,10 +126,20 @@ impl PrintCadApp {
         };
         let mut occupied = Vec::<glam::Vec2>::new();
         for target in &shown.targets {
-            if !s.document.imported_body_effective_visible(target.body) {
+            if !s.tools.temporary.shows(target.body)
+                || !s.document.imported_body_effective_visible(target.body)
+            {
                 continue;
             }
-            let Some((x, y)) = s.view.camera.world_to_viewport(target.point.into()) else {
+            let pose = super::display_placements::world_delta(
+                &s.document,
+                &s.drawn.display_placements,
+                target.body,
+            );
+            let point = pose
+                .as_ref()
+                .map_or(target.point, |delta| delta.point(target.point));
+            let Some((x, y)) = s.view.camera.world_to_viewport(point.into()) else {
                 continue;
             };
             let active = target.index == shown.view.focus;
@@ -149,7 +159,10 @@ impl PrintCadApp {
                     edge_color: target.edge.then_some(color),
                     front_only: true,
                     vertex_colors: false,
-                    instance: None,
+                    instance: pose.map(|delta| render_wgpu::MeshInstance {
+                        key: target.slot,
+                        transform: delta.matrix(),
+                    }),
                     section: Default::default(),
                 });
             }
