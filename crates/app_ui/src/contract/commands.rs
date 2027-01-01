@@ -124,6 +124,7 @@ impl std::fmt::Debug for SettingsEdit {
 #[derive(Debug, Clone)]
 pub enum UiCommand {
     File(FileCommand),
+    Compare(super::CompareAction),
     /// A change to the user's settings: one field, or a few that go
     /// together, with nothing else to do but save them.
     EditSettings(SettingsEdit),

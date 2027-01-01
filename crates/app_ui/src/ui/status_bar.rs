@@ -15,6 +15,8 @@ use crate::contract::ServerBadge;
 
 /// Everything the status bar reads this frame.
 pub struct StatusBarInputs<'a> {
+    pub workspace: bool,
+    pub comparison: Option<crate::contract::CompareView>,
     pub fps: Option<f32>,
     pub scene_redraws_per_s: u32,
     pub hovered_point: Option<[f32; 3]>,
@@ -71,6 +73,7 @@ pub struct Panels {
 /// What the status bar's buttons asked for.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct StatusBarResult {
+    pub compare: Option<crate::contract::CompareAction>,
     /// The mass's material was picked: its index in the list.
     pub mass_material: Option<usize>,
     /// Stop the running kernel job.
@@ -256,8 +259,51 @@ pub fn draw_status_bar(ui: &mut egui::Ui, inputs: &StatusBarInputs<'_>) -> Statu
     result
 }
 
+fn compare(
+    ui: &mut egui::Ui,
+    view: Option<crate::contract::CompareView>,
+) -> Option<crate::contract::CompareAction> {
+    use crate::contract::CompareAction;
+    let Some(view) = view else {
+        let capture = quiet_button(ui, "Compare")
+            .on_hover_text("Keep the visible geometry as the original before making changes");
+        super::widget_map::note(ui.ctx(), || "compare-capture".into(), capture.rect);
+        return capture.clicked().then_some(CompareAction::Capture);
+    };
+    let hold = quiet_button(ui, "Hold original")
+        .on_hover_text("Hold to see the captured geometry. Release to return.");
+    super::widget_map::note(ui.ctx(), || "compare-hold".into(), hold.rect);
+    let held = hold.is_pointer_button_down_on() && ui.input(|i| i.focused);
+    let mut action = (held != view.held).then_some(CompareAction::Hold(held));
+    let toggle=quiet_button(ui,if view.overlay {"Hide changes"}else{"Show changes"}).on_hover_text("Approximate surface comparison, not measured volume. Triangle centres within 0.01 mm count as unchanged.");
+    super::widget_map::note(ui.ctx(), || "compare-overlay".into(), toggle.rect);
+    if toggle.clicked() {
+        action = Some(CompareAction::Overlay);
+    }
+    let close =
+        quiet_button(ui, "End").on_hover_text("End comparison and release the captured geometry");
+    super::widget_map::note(ui.ctx(), || "compare-end".into(), close.rect);
+    if close.clicked() {
+        action = Some(CompareAction::Close);
+    }
+    if view.held {
+        text(ui, "Original", TEXT1);
+    } else if view.busy {
+        text(ui, "Comparing…", TEXT2);
+    } else if view.overlay {
+        text(ui, "Approx.", TEXT2);
+        text(ui, "+ Added", SUCCESS);
+        text(ui, "− Removed", DANGER);
+        text(ui, "Unchanged", TEXT2);
+    }
+    action
+}
+
 /// What is happening: the activity, a recording, a script, the selection.
 fn draw_left(ui: &mut egui::Ui, inputs: &StatusBarInputs<'_>, result: &mut StatusBarResult) {
+    if inputs.workspace {
+        result.compare = compare(ui, inputs.comparison);
+    }
     draw_activity(ui, inputs, &mut result.cancel_kernel);
     let shown = inputs.shown;
     if inputs.recording {
@@ -648,6 +694,8 @@ mod tests {
 
     fn inputs(server: &ServerBadge) -> StatusBarInputs<'_> {
         StatusBarInputs {
+            workspace: false,
+            comparison: None,
             fps: Some(60.0),
             scene_redraws_per_s: 0,
             hovered_point: None,
