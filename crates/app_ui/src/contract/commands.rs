@@ -341,6 +341,8 @@ pub enum UiCommand {
     /// mode, or leave the mode when it is on. No undo step, and no body's
     /// visibility changes.
     Isolate(Option<core_document::BodyId>),
+    FocusConnected,
+    FocusTouching,
     /// Leave the isolated view.
     LeaveIsolation,
     /// Show every hidden body.
