@@ -232,6 +232,8 @@ impl SketchWorkbench {
             "conflict.apply" => self.accept_constraint(ctx),
             "conflict.close" => self.tab.panel.conflicts = None,
             "solve_now" => self.solve_from_panel(ctx),
+            "suggestion.cancel" => self.tab.suggestion = None,
+            "suggestion.apply" => self.apply_suggestion(ctx),
             "picker.close" => self.tab.sketch_picker = None,
             "picker.merge" => self.merge_sketches(ctx),
             "array.make" => {

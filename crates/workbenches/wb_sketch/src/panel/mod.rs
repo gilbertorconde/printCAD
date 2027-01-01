@@ -362,6 +362,9 @@ impl SketchWorkbench {
         if self.tab.sketch_picker.is_some() {
             widgets.extend(self.picker_widgets(ctx, &plane));
         }
+        if let Some(trial) = self.current_suggestion(ctx) {
+            trial.widgets(&mut widgets);
+        }
         widgets.extend(self.tool_widgets(ctx));
         widgets.extend(self.array_widgets());
         widgets.extend(self.spline_widgets(sketch));
