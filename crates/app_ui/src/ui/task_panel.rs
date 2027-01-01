@@ -128,7 +128,7 @@ pub fn draw_task_panel(ui: &mut egui::Ui, inputs: TaskPanelInputs<'_>) -> TaskPa
         action: wb.as_deref().and_then(|b| b.status_action()),
         confirmable: info.confirmable,
     };
-    panel(ui, &header, controls, None, request, |ui, request| {
+    let clicked = panel(ui, &header, controls, None, request, |ui, request| {
         let mut ctx = panel_ctx(document, &host, active_document_object);
         let outcome = match wb.as_deref_mut() {
             Some(wb) => wb.ui_task_panel(ui, &mut ctx, request),
