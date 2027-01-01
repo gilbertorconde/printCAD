@@ -300,7 +300,11 @@ impl Preview {
                 revision: part.revision,
                 color,
                 opacity: if self.view.edge { 1.0 } else { 0.55 },
-                highlight: render_wgpu::HighlightState::None,
+                highlight: if id == slots[0] {
+                    render_wgpu::HighlightState::SelectedPaint
+                } else {
+                    render_wgpu::HighlightState::CandidatePaint
+                },
                 scalar: None,
                 is_wireframe: false,
                 pickable: false,

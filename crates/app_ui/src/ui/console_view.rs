@@ -171,6 +171,7 @@ pub fn draw_console(
         .resizable(true)
         .default_size(200.0)
         .min_size(100.0)
+        .max_size((ui.available_height() - 160.).max(100.))
         .frame(
             egui::Frame::new()
                 .fill(BG1)

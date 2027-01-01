@@ -394,22 +394,24 @@ pub fn draw_menu_bar(
             );
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 7.0;
-                    ui_kit::icon::draw(ui, "workbench-print", 16.0, ACCENT);
-                    ui.label(
-                        RichText::new("printCAD")
-                            .font(sans_semibold(FONT_SM))
-                            .color(TEXT1),
-                    );
-                });
-                ui.add_space(6.0);
-                ui_kit::widgets::vseparator(ui, MENU_BAR);
-                ui.add_space(4.0);
-                quick_buttons(ui, &inputs, have_document, commands);
-                ui.add_space(4.0);
-                ui_kit::widgets::vseparator(ui, MENU_BAR);
-                ui.add_space(4.0);
+                if ui.available_width() >= 740. {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 7.0;
+                        ui_kit::icon::draw(ui, "workbench-print", 16.0, ACCENT);
+                        ui.label(
+                            RichText::new("printCAD")
+                                .font(sans_semibold(FONT_SM))
+                                .color(TEXT1),
+                        );
+                    });
+                    ui.add_space(6.0);
+                    ui_kit::widgets::vseparator(ui, MENU_BAR);
+                    ui.add_space(4.0);
+                    quick_buttons(ui, &inputs, have_document, commands);
+                    ui.add_space(4.0);
+                    ui_kit::widgets::vseparator(ui, MENU_BAR);
+                    ui.add_space(4.0);
+                }
 
                 // The menu bar stretches to the row's end, so the room left
                 // for the right side is measured from its last menu.
@@ -418,6 +420,10 @@ pub fn draw_menu_bar(
                 egui::MenuBar::new().ui(ui, |ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_2;
                     ui.spacing_mut().button_padding = egui::vec2(SPACE_2, 4.0);
+                    if row.width() < 600. {
+                        ui.spacing_mut().item_spacing.x = 3.;
+                        ui.spacing_mut().button_padding.x = 4.;
+                    }
                     ui.menu_button(menu_title("File"), |ui| {
                         fitted_menu(ui, |ui| {
                             if item(ui, "New", key("file.new")) {
@@ -1045,6 +1051,9 @@ pub fn draw_menu_bar(
                     });
                     menus_end = help.response.rect.right();
                 });
+                if menus_end + SPACE_3 >= row.right() {
+                    return;
+                }
 
                 let right = egui::Rect::from_min_max(
                     egui::pos2(menus_end + SPACE_3, row.top()),

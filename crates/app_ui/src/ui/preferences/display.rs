@@ -287,6 +287,7 @@ pub(super) fn display_page(
                 ui,
                 "Selection",
                 vec![
+                    PrefRow::select("Visual states","visual_states",&mut draft.rendering.visual_mode,&[(settings::VisualMode::Standard,"Standard"),(settings::VisualMode::HighContrast,"High contrast"),(settings::VisualMode::ColorVision,"Color vision friendly")]).hint("Dots select, stripes mark candidates, paired lines show links. Alternate palettes override custom paints."),
                     PrefRow::new("Face colour", move |ui| {
                         let mut color = egui::Color32::from_rgb(
                             (selection_color[0] * 255.0) as u8,
