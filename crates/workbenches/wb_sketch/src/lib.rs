@@ -1029,9 +1029,9 @@ impl SketchWorkbench {
     fn clear_interaction_state(&mut self) {
         self.tab.tool_state = ToolState::Idle;
         self.tab.corner_task = None;
+        self.tab.suggestion = None;
         self.tab.node_edit = None;
         self.tab.selected.clear();
-        self.tab.suggestion = None;
         self.tab.hovered = None;
         self.tab.hover_from_panel = false;
         self.tab.hovered_constraint = None;
