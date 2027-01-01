@@ -519,7 +519,7 @@ impl PrintCadApp {
                     self.in_script_tab(|app| {
                         app.before_barrier(&label, move |app, event_loop, allowed| {
                             if allowed {
-                                app.answer_script_call(id, args, reply, event_loop);
+                                app.answer_script_call(id, args, reply, event_loop, agent);
                             } else {
                                 let _ = reply.send(Err(CommandError::failed(
                                     "Cancelled before clearing history",
@@ -528,7 +528,7 @@ impl PrintCadApp {
                         })
                     });
                 } else {
-                    self.answer_script_call(id, args, reply, event_loop);
+                    self.answer_script_call(id, args, reply, event_loop, agent);
                 }
             }
             Event::Finished { label, mut output } => {
@@ -595,10 +595,14 @@ impl PrintCadApp {
         args: CommandArgs,
         reply: std::sync::mpsc::Sender<CommandResult>,
         event_loop: &ActiveEventLoop,
+        agent: bool,
     ) {
         let kept = args.clone();
         let answer = self
             .in_script_tab(|app| {
+                if agent && !app.command_reads_only(&id) {
+                    app.begin_agent_checkpoint();
+                }
                 app.open_call();
                 let answer = app.execute_command(&id, args, event_loop);
                 app.close_call(&id);
