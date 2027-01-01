@@ -182,6 +182,14 @@ impl PrintCadApp {
     /// completion.
     fn async_work_pending(&self, capture_pending: bool) -> bool {
         capture_pending
+            || self.autosave.recovery.view.busy
+            || !self.autosave.recovery.writes.is_empty()
+            || self
+                .session
+                .tools
+                .repair
+                .as_ref()
+                .is_some_and(|p| p.view.busy)
             || self
                 .session
                 .tools
@@ -197,6 +205,12 @@ impl PrintCadApp {
                 .is_some_and(|c| c.view.busy)
             || self.texture_previews_pending()
             || self.session.jobs.mesh_histories.pending()
+            || self
+                .session
+                .builds
+                .impact
+                .as_ref()
+                .is_some_and(|impact| impact.busy())
             || self.files.picture.is_some()
             || self.kernel_worker.in_flight() > 0
             || self.any_tab_busy()
@@ -416,6 +430,7 @@ impl PrintCadApp {
         self.drive_chats();
         self.drive_picture();
         self.drive_autosave();
+        self.drive_checkpoints(event_loop);
         self.drive_session_keeping();
         self.drive_bench_settings_keeping();
         self.scripting.refresh_library();
@@ -431,6 +446,7 @@ impl PrintCadApp {
         // before the UI/render block takes its borrows on `gfx`.
         self.call_workbench_on_frame(dt_secs);
         self.drive_measurements();
+        self.drive_impact();
         let viewport_data = self.build_scene_submission(dt_secs);
         let (measure_bar, measure_dimensions) = self.measure_view();
         if self.session.screen == crate::contract::Screen::Start {
@@ -569,8 +585,11 @@ impl PrintCadApp {
                                 .iter()
                                 .any(|b| self.session.document.body_scan(b.id).is_some()),
                         split_linked: self.session.view.side_camera.is_none(),
+                        journal: &self.session.journal,
                         recent: &self.files.recent.files,
                         recoverable: &self.autosave.recoverable,
+                        checkpoints: &self.autosave.recovery.view,
+                        has_saved_file: self.session.file.path.is_some(),
                         unsaved_question,
                         active_tool: self.session.active_tool.clone(),
                         active_workbench: self.session.active_workbench.clone(),
@@ -597,6 +616,12 @@ impl PrintCadApp {
                         scalar_legend: scalar_maps.first(),
                         status_items,
                         task,
+                        edit_impact: self
+                            .session
+                            .builds
+                            .impact
+                            .as_ref()
+                            .map(|impact| impact.view()),
                         hover_card,
                         picks,
                         selection_bounds,
@@ -641,6 +666,7 @@ impl PrintCadApp {
                         },
                         tabs,
                         measuring: self.session.tools.measure.is_some(),
+                        repair: self.session.tools.repair.as_ref().map(|p| &p.view),
                         similar: self.session.tools.similar.as_ref().map(|p| &p.view),
                         open_selection_actions: std::mem::take(
                             &mut self.input.radial.open_selection_actions,
@@ -1144,6 +1170,7 @@ impl PrintCadApp {
         self.drive_print_layout();
 
         self.expire_candidates();
+        self.drive_repair();
         self.drive_similar();
         self.drive_comparison();
         let draw_style = self.user_settings.rendering.draw_style;
@@ -1279,11 +1306,19 @@ impl PrintCadApp {
         }
         self.overlay_handles(&mut data);
         self.annotation_overlays(&mut data);
+        if let Some(point) = self.session.tools.measurements.previous_pick()
+            && let Some((x, y)) = self.session.view.camera.world_to_viewport(point.into())
+        {
+            super::repair::ghost(&mut data.overlays, [x, y], self.pixels_per_point());
+        }
 
         let mut all_meshes = sketch_meshes;
         all_meshes.extend(imported_meshes);
         all_meshes.extend(region_meshes);
         let previews_from = all_meshes.len();
+        if let Some(preview) = &self.session.tools.repair {
+            preview.draw(self, &mut data.overlays, &mut all_meshes);
+        }
         // What the feature being edited adds or takes: its tool in the
         // preview colour, faces see-through and edges whole.
         let rendering = &self.user_settings.rendering;

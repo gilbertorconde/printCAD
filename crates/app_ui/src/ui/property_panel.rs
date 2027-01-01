@@ -470,7 +470,7 @@ fn flatten_field(
     }
 }
 
-fn format_created(created_at: i64) -> String {
+pub(super) fn format_created(created_at: i64) -> String {
     // Civil date from a Unix timestamp in milliseconds.
     let secs = created_at / 1000;
     let days = secs.div_euclid(86_400);

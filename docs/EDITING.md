@@ -50,6 +50,28 @@ How documents, bodies, sketches and features behave in the app.
   its own switch, Origin lines on its Preferences page, on by default;
   off, a sketch axis shows only while hovered or picked.
 
+## Checkpoints and recovery
+
+In **File › Checkpoints**, give the current document a name for this point
+and choose **Save checkpoint**. This keeps a local copy, not a save over
+the file. Checkpoints survive closing the tab and restarting. The list is
+shared by documents on this device. Delete a point only when you no longer
+need it.
+
+**Compare with last save** lists changes to editable bodies, features,
+variables and document settings relative to the file on disk. It does not
+compare mesh or asset bytes. **Open last save as copy** and a checkpoint's
+**Open copy** each open a separate, unsaved tab. Save it under a new name
+to keep both versions. The original tab keeps its edits and undo history.
+
+For example, show a hidden sketch, save a checkpoint, then delete its
+body. When warned that this clears history, choose **Save point and
+continue** to keep an automatic checkpoint before the deletion. **Cancel**
+leaves the body alone. If the write fails, the action waits; fix the
+storage problem and try again, cancel, or explicitly continue without a
+point. An autosave failure is reported too and the document stays eligible
+for the next autosave.
+
 ## Import
 
 File › Import, or a file dropped on the window, brings a file into the
@@ -388,6 +410,14 @@ by one, taken with their faces or all taken.
 
 Number fields in task panels step with the mouse wheel over them: a whole
 unit a notch, a tenth with Shift.
+
+**Edit impact.** While editing a solid feature, the task panel lists
+its affected features and bodies. It compares changed parameters and
+body bounds with the start of the edit and lists new build problems.
+**Pending** means the full history or its volume measurement is still
+running. Volumes come from the solid, not the coloured preview. An
+approximate volume is labelled, and a failed build or missing solid
+leaves the change unavailable. Use **Copy report** before closing the task.
 
 **Regions.** A sketch's curves may cross, meet three or more at a point,
 or leave a spur: every closed area between them is a region (two
@@ -901,6 +931,22 @@ pipe's path.
   the history marker by default, including when a file opens partway
   through a build. Hover a row to highlight the faces that feature made
   when the model identifies them.
+- To reconnect an input, right-click the **feature that uses it** and
+  choose **Repair reference…**. Choose the input in the task panel.
+  A dashed cross marks the previous pick when its position is known.
+  Pick one replacement in the view or select a source feature in the
+  tree. **Preview replacement** checks compatibility and rebuilds a
+  private copy. The replacement must resolve where the feature stands
+  in the history. Review the highlighted result and downstream errors.
+  **Done** commits that preview as one undo step. **Cancel** leaves the
+  model alone. Changing the pick invalidates the preview.
+  For example, if a pocket's sketch was deleted, choose its profile,
+  select a closed sketch earlier in the same body, and preview the cut.
+- For a saved reference dimension use the same tree menu. For a stale
+  reading in the Measure card, choose **Repair** instead. Replace the
+  indicated picks with matching geometry and snaps, check the result,
+  then choose **Reconnect**. **Undo repair** belongs to that history row;
+  these readings stay in the tab and are not edits to the file.
 - To add a feature in the middle, right-click its predecessor and choose
   **Insert here**. The body builds through that row. The next feature goes
   immediately after it. Right-click the marked row and choose **Return to
@@ -1031,9 +1077,12 @@ is in [AI agents](AI.md).
   lost, or a feature that adds or removes material and left the solid as
   it was: a pocket pointing away from the material, a pad buried inside
   it, a copy landing past it), **Broken shape** or **Stale link**. Hover the chip for
-  the whole reason; a click opens it in a window you can copy from. The
-  tree's header counts the problems, and a click on the count selects the
-  next one, opening the branches above it and scrolling to it.
+  the whole reason. Click it to open **Problems** at the cause, or click
+  the count in the Model header to see all problems. Steps blocked by a
+  failure appear under it. Click a name to reveal its row, or **Edit**
+  to change the failing feature's inputs. **Copy diagnostics** includes
+  the blocked steps. The list updates as the model rebuilds. **Close**
+  returns to the properties below the tree.
 - Recompute (Edit › Recompute, or its button on the status bar) rebuilds
   every body.
 - While the kernel works, the status bar shows the active body and feature
@@ -1061,6 +1110,13 @@ returns to the editable view. **End** releases the original without
 changing the document or its undo history.
 
 ## Undo
+
+Open the arrow next to **Undo** or **Redo** to see your recorded gestures,
+nearest first. Choose a row to include that step and all rows above it.
+For example, choosing the third row undoes three gestures. Redo lists
+them in the order they can be reapplied. An accepted task is one row;
+finish or cancel an open task before jumping. A new edit clears redo.
+Other people's edits are not entries in your history.
 
 Undo steps back through the recorded edits by applying their inverses. Each
 mouse gesture or command is one step, and the history keeps 64 steps. In a

@@ -38,6 +38,21 @@ use touches::Touches;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct JournalEntryId(uuid::Uuid);
 
+/// Which stack a step was selected from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Direction {
+    Undo,
+    Redo,
+}
+
+/// A choice made from one particular view of a tab's journal.
+#[derive(Debug, Clone, Copy)]
+pub struct HistoryJump {
+    pub direction: Direction,
+    pub first: JournalEntryId,
+    pub through: JournalEntryId,
+}
+
 /// One undoable user gesture.
 #[derive(Debug, Clone)]
 struct Entry {
@@ -646,6 +661,59 @@ impl OpJournal {
         self.run = None;
     }
 
+    /// Closed gestures, nearest first. Open tasks and runs own their edits.
+    pub fn steps(
+        &self,
+        direction: Direction,
+    ) -> impl ExactSizeIterator<Item = (JournalEntryId, &str)> {
+        let entries: &[Entry] = if self.task || self.run.is_some() {
+            &[]
+        } else {
+            match direction {
+                Direction::Undo => &self.undo,
+                Direction::Redo => &self.redo,
+            }
+        };
+        entries
+            .iter()
+            .rev()
+            .map(|entry| (entry.id, entry.label.as_str()))
+    }
+
+    /// Reject a stale menu before moving either stack. Each gesture keeps
+    /// its own identity on the opposite stack and replays as ordinary ops.
+    pub fn jump(&mut self, document: &mut Document, choice: HistoryJump) -> Option<usize> {
+        if !document.journal_pending().is_empty() {
+            return None;
+        }
+        let count = {
+            let mut steps = self.steps(choice.direction);
+            if steps.next()?.0 != choice.first {
+                return None;
+            }
+            if choice.first == choice.through {
+                1
+            } else {
+                steps.position(|(id, _)| id == choice.through)? + 2
+            }
+        };
+        for _ in 0..count {
+            match choice.direction {
+                Direction::Undo => {
+                    let entry = self.undo.pop()?;
+                    apply_back(document, &mut self.packer, &entry);
+                    self.redo.push(entry);
+                }
+                Direction::Redo => {
+                    let entry = self.redo.pop()?;
+                    apply_forward(document, &mut self.packer, &entry);
+                    self.undo.push(entry);
+                }
+            }
+        }
+        Some(count)
+    }
+
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }
@@ -750,6 +818,49 @@ mod tests {
             attachment: DatumAttachment::BasePlane(BasePlane::XY),
             offset: Default::default(),
         }
+    }
+
+    #[test]
+    fn named_jump_moves_whole_gestures_and_refuses_an_obsolete_menu() {
+        use Direction::{Redo, Undo};
+        let mut doc = Document::new("History");
+        let mut journal = OpJournal::new(8);
+        let body = doc.create_body(Some("Plate".into()));
+        journal.label_next("Create plate");
+        let create = journal.note(&mut doc).unwrap();
+        doc.rename_body(body, "Part");
+        doc.rename_body(body, "Bracket");
+        journal.label_next("Rename plate");
+        let rename = journal.note(&mut doc).unwrap();
+        assert_eq!(
+            journal.steps(Undo).collect::<Vec<_>>(),
+            [(rename, "Rename plate"), (create, "Create plate")]
+        );
+        let both = HistoryJump {
+            direction: Undo,
+            first: rename,
+            through: create,
+        };
+        assert_eq!(journal.jump(&mut doc, both), Some(2));
+        assert!(doc.body(body).is_none());
+        assert_eq!(
+            journal.jump(
+                &mut doc,
+                HistoryJump {
+                    direction: Redo,
+                    first: create,
+                    through: rename
+                }
+            ),
+            Some(2)
+        );
+        assert_eq!(doc.body(body).unwrap().name, "Bracket");
+        doc.rename_body(body, "Frame");
+        assert_eq!(journal.jump(&mut doc, both), None);
+        journal.note(&mut doc);
+        assert_eq!(journal.jump(&mut doc, both), None);
+        assert_eq!(doc.body(body).unwrap().name, "Frame");
+        assert!(!journal.can_redo());
     }
 
     #[test]
@@ -1447,6 +1558,7 @@ mod tests {
         doc.create_body(None);
         journal.note(&mut doc);
         assert!(journal.can_undo());
+        let first = journal.undo_entry_id().unwrap();
 
         doc.apply_import(
             crate::AssetReference::new(
@@ -1463,6 +1575,17 @@ mod tests {
         );
         journal.note(&mut doc);
         assert!(!journal.can_undo(), "imports clear undo history");
+        assert_eq!(
+            journal.jump(
+                &mut doc,
+                HistoryJump {
+                    direction: Direction::Undo,
+                    first,
+                    through: first
+                }
+            ),
+            None
+        );
     }
 
     /// A task holds what a tool made before it opened and every edit
