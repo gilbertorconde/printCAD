@@ -38,6 +38,7 @@ pub(crate) mod mesh_histories;
 pub(crate) mod note_tool;
 pub(crate) mod notify;
 pub(crate) mod packages;
+mod print_check;
 pub(crate) mod print_layout;
 pub(crate) mod radial;
 pub(crate) mod recompute;

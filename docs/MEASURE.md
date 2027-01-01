@@ -119,7 +119,9 @@ to ask for a particular result without picking again.
 ### Checking a print
 
 Use **Thickness** for a local reading through the material. A wall map
-samples the body at mesh vertices. Set the minimum wall in millimetres.
+samples the body at mesh vertices. Its threshold starts at the active printer's
+minimum wall. Adjust it here in millimetres for a local check. Changing the
+profile's wall limit replaces the local threshold and recalculates the map.
 Red is below 90% of the threshold, amber is at the threshold, and green
 is above 110%. Gray means no measurement, not zero thickness. A small
 thin spot between samples can be missed.

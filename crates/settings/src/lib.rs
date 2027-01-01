@@ -1,4 +1,6 @@
 pub mod json_file;
+mod printing;
+pub use printing::PrintProfile;
 pub mod recent;
 mod workspace;
 pub use workspace::{PanelLayout, PropertyTab, Workspace};
@@ -450,10 +452,10 @@ pub struct KeyboardSettings {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PrintingSettings {
-    /// Bed width, depth and build height in millimetres.
-    pub bed_mm: [f32; 3],
-    /// The bed's origin sits at its centre rather than a corner.
-    pub origin_center: bool,
+    /// Flattened so a single printer's saved dimensions and calibration load directly.
+    #[serde(flatten)]
+    pub active: PrintProfile,
+    pub others: Vec<PrintProfile>,
     /// The build volume is drawn in the scene.
     pub show_bed: bool,
     /// The command that opens a model in the slicer. `{file}` stands for
@@ -468,12 +470,6 @@ pub struct PrintingSettings {
     pub slicer_layout: bool,
     /// The gap the print layout leaves between parts, mm.
     pub layout_gap_mm: f32,
-    /// What the printer's prints come out at, made up for: the factors a
-    /// mesh export scales each body by per axis (from a scanned print,
-    /// Inspection's compensation), and where they came from.
-    pub compensation: Option<PrintCompensation>,
-    /// Mesh exports and Send to slicer apply `compensation`.
-    pub apply_compensation: bool,
 }
 
 /// Scale factors that make up for a printer's shrinkage.
@@ -505,15 +501,13 @@ pub enum SlicerFormat {
 impl Default for PrintingSettings {
     fn default() -> Self {
         Self {
-            bed_mm: [220.0, 220.0, 250.0],
-            origin_center: false,
+            active: PrintProfile::default(),
+            others: Vec::new(),
             show_bed: false,
             slicer_command: String::new(),
             slicer_format: SlicerFormat::default(),
             slicer_layout: false,
             layout_gap_mm: 5.0,
-            compensation: None,
-            apply_compensation: false,
         }
     }
 }

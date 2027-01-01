@@ -550,6 +550,13 @@ fn print_layout_widgets(
         title: Some(title.into()),
         text,
     };
+    let profile = &printing.active;
+    let [x, y, z] = profile.bed_mm;
+    form.push(card(
+        NoteKind::Info,
+        "Printer and material",
+        format!("{} · {x} × {y} × {z} mm", profile.name),
+    ));
     if layout.pieces.is_empty() {
         form.push(card(
             NoteKind::Info,

@@ -49,7 +49,7 @@ pub(super) fn table(t: &mut CommandTable<SketchWorkbench>) {
         .optional(
             "minimum",
             ParamKind::Number,
-            "The thinnest wall that prints, mm; the Sketcher preference when left out",
+            "The thinnest wall that prints, mm; the active printer profile when left out",
         )
         .returns(
             "{thinnest, where = {x, y}, minimum, thin, regions}: the thinnest wall in mm, \

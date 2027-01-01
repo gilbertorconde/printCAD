@@ -3718,13 +3718,13 @@ assert(found, "the lens sits between the centres")
 `pc.sketch.wall_thickness`: How thin the sketch's closed profile gets, for printing.
 
 - `sketch` (id): The sketch to draw in
-- `minimum` (number, optional): The thinnest wall that prints, mm; the Sketcher preference when left out
+- `minimum` (number, optional): The thinnest wall that prints, mm; the active printer profile when left out
 - Returns {thinnest, where = {x, y}, minimum, thin, regions}: the thinnest wall in mm, where it is, whether it is under the minimum, and each region's own
 
 Notes:
 
 - It reads the sketch's closed profile, and refuses a sketch with none ("profile is not closed").
-- `minimum` is the Sketcher preference when left out (0.8 mm unless changed); `thin` is true when the thinnest wall is under it.
+- `minimum` is the active printer profile’s limit when left out (0.8 mm unless changed); `thin` is true when the thinnest wall is under it.
 
 See also `pc.sketch.status`.
 
