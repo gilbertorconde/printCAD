@@ -298,12 +298,13 @@ See also `pc.doc.agent_rules`.
 
 `pc.doc.bodies`: List the bodies.
 
-- Returns a list of {id, name, visible, frozen, scan, selectable, material, array, features, face_colors}: face_colors a list of {face, color = {r, g, b}}, face as doc.faces numbered it when it was coloured
+- Returns a list of {id, name, visible, frozen, scan, selectable, print_on, material, array, features, face_colors}: face_colors a list of {face, color = {r, g, b}}, face as doc.faces numbered it when it was coloured
 
 Notes:
 
 - `scan` is nil for any body but a scan, whose `units` say what its file was read in (mm, cm, m or inch).
 - `features` are the body's feature ids in build order; `material` is nil until `pc.doc.set_body` gives it one; `array` is the array that owns a copy (`pc.doc.array`), nil for any other body.
+- `print_on` is `auto`, `as_modelled`, a face number, or `{down = {x, y, z}}` for a chosen orientation; it can be passed back to `pc.doc.set_body`.
 - A sketch made without a `body` starts a body of its own, so one sketch and its pad are one body.
 
 See also `pc.doc.features`, `pc.doc.set_body`.
@@ -487,7 +488,7 @@ assert(pc.doc.bodies()[1].name == "Bracket")
 - `shading` (string, optional): A mesh body's shading: as_meshed (the default), sharp (every triangle flat) or smooth (across triangles turning less than `crease`)
 - `crease` (number, optional): Smooth shading's crease angle, degrees (30)
 - `selectable` (boolean, optional): false lets clicks pass through it
-- `print_on` (any, optional): How the print layout lies it on the bed: a flat face's number from doc.faces turned down, as_modelled (unturned, its lowest point on the bed) or auto (the largest face it stands steady on)
+- `print_on` (any, optional): How the print layout lies it on the bed: a flat face's number from doc.faces turned down, {down = {x, y, z}} (a finite nonzero local direction turned down), as_modelled (unturned, its lowest point on the bed) or auto (the largest face it stands steady on)
 - `scan` (boolean, optional): A mesh body marked as a scan, the measured part that inspection and mesh editing work on; false makes it an ordinary mesh again
 - `face_colors` (list, optional): An empty list gives every face the body's colour again
 - `translation` (any, optional): {x, y, z}: where its origin goes; bodies moving as one with it follow
@@ -497,6 +498,7 @@ Notes:
 
 - Only what is given changes. `translation` and `rotation` set the placement outright, not added to the one it has; the turn is about the body's own origin, and either may be a list ({100, 0, 0}) as well as named parts.
 - Colour parts are kept between 0 and 1 and `opacity` between 0.05 and 1. A `material` without a density above 0 is refused; its name defaults to "Material".
+- `print_on = {down = {x, y, z}}` turns that outward direction in the part's local frame down towards the bed. It must be finite and nonzero; its length does not matter. The normalized direction is saved to millionths. This changes only the print orientation, never the body's design placement.
 - While `frozen`, edits to its features build nothing and `pc.doc.rebuild()` reports nothing for it; thawing builds what changed meanwhile.
 
 See also `pc.doc.set_face_color`, `pc.doc.measure`.

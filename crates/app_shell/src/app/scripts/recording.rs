@@ -27,6 +27,9 @@ pub(crate) fn body_edit_call(
                 crate::contract::PrintOn::Auto => json!("auto"),
                 crate::contract::PrintOn::AsModelled => json!("as_modelled"),
                 crate::contract::PrintOn::Face(face) => json!(face),
+                crate::contract::PrintOn::Direction(down) => {
+                    json!({"down": core_document::PrintRest::Direction(*down).down()})
+                }
             };
             ("doc.set_body", json!({"body": id, "print_on": on}))
         }
