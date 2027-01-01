@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 type Snapshot = HashMap<BodyId, Arc<TriMesh>>;
 
-struct Layer {
+pub(super) struct Layer {
     id: Uuid,
     mesh: Arc<TriMesh>,
     color: [f32; 3],
@@ -36,7 +36,7 @@ impl Layer {
             opacity,
         }
     }
-    fn draw(&self) -> BodySubmission {
+    pub(super) fn draw(&self) -> BodySubmission {
         BodySubmission {
             id: self.id,
             revision: 0,
@@ -185,7 +185,7 @@ fn snapshot(doc: &Document, builds: &Builds) -> Snapshot {
         .collect()
 }
 
-fn stamp(doc: &Document, builds: &Builds) -> u64 {
+pub(super) fn stamp(doc: &Document, builds: &Builds) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut key = std::collections::hash_map::DefaultHasher::new();
     doc.mutation_seq().hash(&mut key);
@@ -198,6 +198,15 @@ fn stamp(doc: &Document, builds: &Builds) -> u64 {
         }
     }
     key.finish()
+}
+
+pub(super) fn proposal_layers(
+    before: &Document,
+    after: &Document,
+    stop: &AtomicBool,
+) -> Result<Vec<Layer>, String> {
+    let builds = Builds::default();
+    difference(snapshot(before, &builds), snapshot(after, &builds), stop)
 }
 
 pub(super) struct Comparison {

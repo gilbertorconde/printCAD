@@ -445,6 +445,7 @@ pub(crate) struct Agents {
     pub mcp: Option<crate::app::mcp::McpServer>,
     /// Changes agents asked for, waiting for the user's OK.
     pub approvals: Vec<assistant::Approval>,
+    pub(super) proposal: Option<super::proposal::Proposal>,
     /// `screen` calls waiting for the next picture of the view.
     pub screen_waiting: Vec<std::sync::mpsc::Sender<agents::mcp::ToolAnswer>>,
     /// An agent needs the user: the assistant panel opens.
@@ -468,6 +469,7 @@ impl Agents {
         Self {
             mcp: None,
             approvals: Vec::new(),
+            proposal: None,
             screen_waiting: Vec::new(),
             assistant_attention: false,
             chats: Vec::new(),

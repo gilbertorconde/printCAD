@@ -36,6 +36,7 @@ pub(crate) mod note_tool;
 pub(crate) mod notify;
 pub(crate) mod packages;
 pub(crate) mod print_layout;
+mod proposal;
 pub(crate) mod radial;
 pub(crate) mod recompute;
 mod scalar_arrow;

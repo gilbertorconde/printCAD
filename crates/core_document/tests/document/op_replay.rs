@@ -124,6 +124,127 @@ fn replaying_captured_ops_reproduces_the_replicated_state() {
     assert_replays(&live, baseline, &ops);
 }
 
+/// A reviewed clone's exact edits become one local gesture, preserving the
+/// live outbox and sent batches; the gesture and its undo/redo replicate.
+#[test]
+fn reviewed_clone_edits_record_inverses_and_preserve_unconfirmed_ops() {
+    let mut live = Document::new("Reviewed");
+    let mut journal = core_document::history::OpJournal::new(16);
+    let body = live.create_body(Some("Base".into()));
+    let edited = live
+        .add_feature_in_body(datum(BasePlane::XY), "Edited".into(), Some(body))
+        .unwrap();
+    let removed = live
+        .add_feature_in_body(datum(BasePlane::XZ), "Removed".into(), Some(body))
+        .unwrap();
+    journal.note(&mut live);
+    live.take_pending_ops();
+    live.confirm_sent_ops();
+    let mut peer = live.clone();
+
+    live.set_name("Sent edit");
+    journal.note(&mut live);
+    let (sent_id, sent) = live.take_pending_batch().expect("a sent batch");
+    live.rename_body(body, "Pending edit");
+    journal.note(&mut live);
+    let before_review = live.replicated_projection();
+
+    let mut proposal = live.clone();
+    proposal
+        .update_feature_data(edited, serde_json::json!({"distance": 1, "keep": true}))
+        .unwrap();
+    let mut patch = core_document::patch::DataPatch::new();
+    patch.set(
+        vec![core_document::patch::PathStep::key("distance")],
+        serde_json::json!(3),
+    );
+    proposal.patch_feature_data(edited, patch).unwrap();
+    proposal.remove_feature(removed).unwrap();
+    let created_body = proposal.create_body(Some("Proposed body".into()));
+    let created = proposal
+        .add_feature_in_body(datum(BasePlane::YZ), "Created".into(), Some(created_body))
+        .unwrap();
+    proposal.rename_body(body, "Reviewed body");
+    let reviewed = proposal.take_pending_ops();
+    let captured = serde_json::to_value(&reviewed).unwrap();
+    let after_review = proposal.replicated_projection();
+    assert_eq!(live.replicated_projection(), before_review);
+
+    live.apply_reviewed_ops(reviewed);
+    assert_eq!(live.replicated_projection(), after_review);
+    assert!(live.get_feature_meta(removed).is_none());
+    assert!(live.dirty_features().contains(&edited));
+    assert!(live.dirty_features().contains(&created));
+    journal.note(&mut live);
+
+    let outgoing = live.take_pending_ops();
+    assert!(matches!(
+        &outgoing[0],
+        core_document::op::DocumentOp::RenameBody { id, name }
+            if *id == body && name == "Pending edit"
+    ));
+    assert_eq!(serde_json::to_value(&outgoing[1..]).unwrap(), captured);
+    let batches = live.sent_batches();
+    assert_eq!(batches.len(), 2);
+    assert_eq!(batches[0].0, sent_id);
+    assert_eq!(
+        serde_json::to_value(&batches[0].1).unwrap(),
+        serde_json::to_value(&sent).unwrap()
+    );
+    assert!(peer.apply_server_ops(&sent));
+    assert!(peer.apply_server_ops(&outgoing));
+    assert_eq!(peer.replicated_projection(), after_review);
+
+    assert!(journal.undo(&mut live).is_some());
+    assert_eq!(live.replicated_projection(), before_review);
+    assert!(peer.apply_server_ops(&live.take_pending_ops()));
+    assert_eq!(peer.replicated_projection(), before_review);
+    assert!(journal.redo(&mut live).is_some());
+    assert_eq!(live.replicated_projection(), after_review);
+    assert!(peer.apply_server_ops(&live.take_pending_ops()));
+    assert_eq!(peer.replicated_projection(), after_review);
+
+    assert!(journal.undo(&mut live).is_some());
+    assert!(journal.undo(&mut live).is_some());
+    assert_eq!(live.body(body).unwrap().name, "Base");
+    assert_eq!(live.name(), "Sent edit", "older local history stays intact");
+}
+
+/// Removing a populated body through review remains a history barrier,
+/// rather than acquiring a snapshot-based inverse from the proposal.
+#[test]
+fn reviewed_noninvertible_edits_keep_the_normal_history_barrier() {
+    let mut live = Document::new("Barrier");
+    let mut journal = core_document::history::OpJournal::new(16);
+    let body = live.create_body(Some("Populated".into()));
+    live.add_feature_in_body(datum(BasePlane::XY), "Datum".into(), Some(body))
+        .unwrap();
+    journal.note(&mut live);
+    live.take_pending_ops();
+    live.confirm_sent_ops();
+    let mut peer = live.clone();
+    assert!(journal.can_undo());
+
+    let mut proposal = live.clone();
+    assert!(proposal.remove_body(body));
+    live.apply_reviewed_ops(proposal.take_pending_ops());
+    journal.note(&mut live);
+    assert_eq!(
+        live.replicated_projection(),
+        proposal.replicated_projection()
+    );
+    assert!(!journal.can_undo());
+    assert!(journal.undo(&mut live).is_none());
+    assert!(peer.apply_server_ops(&live.take_pending_ops()));
+    assert_eq!(peer.replicated_projection(), live.replicated_projection());
+
+    live.set_name("After barrier");
+    journal.note(&mut live);
+    assert!(journal.undo(&mut live).is_some());
+    assert_eq!(live.name(), "Barrier");
+    assert!(live.body(body).is_none());
+}
+
 /// A drag burst must not flood the outbox: consecutive whole-payload writes
 /// to one feature coalesce to the final payload.
 #[test]

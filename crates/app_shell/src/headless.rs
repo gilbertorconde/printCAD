@@ -22,6 +22,9 @@ use serde_json::Value;
 
 use crate::app::scripts::{doc_commands, document_command, tree_item};
 
+mod proposal;
+pub(crate) use proposal::propose;
+
 /// What the command line asked for.
 #[derive(Debug, Default, PartialEq)]
 pub struct Invocation {
@@ -239,6 +242,7 @@ const DOC_COMMANDS: &[&str] = &[
     "config.leave_out",
     "config.activate",
     "doc.info",
+    "doc.agent_rules",
     "doc.bodies",
     "doc.features",
     "doc.feature",
