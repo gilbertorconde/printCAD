@@ -531,6 +531,7 @@ fn tidy_numbers(message: &str) -> String {
 /// goes on without it, names it in `size_limit_to_come` and leaves its
 /// reading in the cache ([`ChainCache::take_limit_reading`]).
 pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, ChainError> {
+    progress::chain_op(None);
     let crate::ChainRequest {
         ops: ops_list,
         tags,
@@ -690,6 +691,7 @@ pub fn execute(request: crate::ChainRequest<'_>) -> Result<SolidBuildResult, Cha
     let mut tail_started: Option<std::time::Instant> = None;
 
     for (index, solid_op) in ops_list.iter().enumerate().skip(start) {
+        progress::chain_op(Some(index));
         if keep_at == Some(index)
             && let (Some(cache), Some(prefix)) = (cache.as_deref_mut(), prefix.as_ref())
         {
