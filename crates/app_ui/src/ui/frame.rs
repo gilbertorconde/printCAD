@@ -992,7 +992,7 @@ impl UiLayer {
     /// What the benches lay over the viewport, its HUD and legend, the
     /// context menu, the hover card and the view toolbar.
     fn draw_viewport_overlays(&mut self, ui: &mut Ui, f: &mut FrameIn<'_>, out: &mut FrameOut) {
-        let inputs = &f.inputs;
+        let inputs = &mut f.inputs;
         let ctx = ui.ctx();
         let viewport = out.viewport;
         overlays::draw_screen_space_images(
@@ -1013,12 +1013,17 @@ impl UiLayer {
             },
             "Shaded + edges".to_string(),
         ];
+        let status = inputs
+            .task
+            .as_ref()
+            .and_then(|_| bench_panel::bench_ui(inputs.registry, &inputs.active_workbench.0));
         match hud::draw_viewport_hud(
             ctx,
             viewport,
             inputs.viewport_hud.as_ref(),
             &footer,
             &inputs.settings.tool_hint,
+            status.as_deref().and_then(|b| b.status_action()),
         ) {
             Some(hud::ToolCardAnswer::Moved(offset)) => {
                 out.commands.push(UiCommand::EditSettings(SettingsEdit::set(
@@ -1031,6 +1036,12 @@ impl UiLayer {
                     SettingsEdit::set(|s| &mut s.tool_hint.show, false)
                         .noting("Tool card hidden; Preferences, General, Tool card shows it again"),
                 ));
+            }
+            Some(hud::ToolCardAnswer::Status) => {
+                if let Some(bench) = status {
+                    bench.toggle_status();
+                    ctx.request_repaint();
+                }
             }
             None => {}
         }

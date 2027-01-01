@@ -978,6 +978,21 @@ impl BenchCommands for SketchWorkbench {
 
 #[cfg(feature = "egui")]
 impl bench_panel::BenchUi for SketchWorkbench {
+    fn status_action(&self) -> Option<&'static str> {
+        (self.tab.active_sketch_id.is_some()
+            && self.tab.pending_creation.is_none()
+            && self.tab.motions.available())
+        .then_some(if self.tab.motions.visible() {
+            "Hide motion preview"
+        } else {
+            "Preview movements the solver allows"
+        })
+    }
+
+    fn toggle_status(&mut self) {
+        self.tab.motions.toggle();
+    }
+
     /// The sketcher draws nothing under the tree: its UI lives in the
     /// task panel.
     fn ui_left_panel(&mut self, _ui: &mut egui::Ui, ctx: &mut WorkbenchRuntimeContext) {
