@@ -1463,7 +1463,14 @@ impl SketchWorkbench {
         ctx: &mut WorkbenchRuntimeContext,
         tool: Option<&str>,
     ) -> InputResult {
+        #[cfg(feature = "egui")]
+        if self.tab.panel.conflicts.take().is_some() {
+            return InputResult::consumed();
+        }
         if self.tab.suggestion.take().is_some() {
+            return InputResult::consumed();
+        }
+        if self.tab.health.take().is_some() {
             return InputResult::consumed();
         }
         // Escape is an open dimension card's Cancel.
@@ -1838,7 +1845,7 @@ impl SketchWorkbench {
                     return InputResult::consumed();
                 }
                 "sketch.validate" => return self.validate(ctx),
-                "sketch.repair" => return self.repair(ctx),
+                "sketch.repair" => return self.inspect_health(ctx),
                 "sketch.fit_scan" => return self.fit_scan(ctx),
                 "sketch.design_values" => return self.design_values(ctx),
                 "sketch.save_dxf" | "sketch.save_svg" | "sketch.save_csv" => {

@@ -11,20 +11,20 @@ How documents, bodies, sketches and features behave in the app.
   card then opens an XY sketch in it, and the example cards load a ready-made
   model.
 
-## Visual states
+## Workspaces
 
-Choose **Preferences › Display › Rendering › Visual states**. Standard
-uses your face and preview colours. **High contrast** and **Color vision
-friendly** override those paints without replacing the saved choices.
+Open **Windows › Workspaces** to switch between Modeling, Sketching,
+Assembly, Inspection, Printing and Focus. This changes the layout, not
+the workbench, camera or document. An open task stays open. Focus folds
+the tree and hides the toolbars; **Windows › Toolbars** brings them back.
+**Previous layout** swaps back to the arrangement you just left.
 
-Selected faces use dots. A striped candidate is not yet selected. Linked
-bodies have paired lines. In a sketch, a dashed hover differs from the
-solid selection; external guides are dashed and defining geometry stays
-solid. A failed feature keeps its error marker and explanation in the tree.
-
-**Show changes** marks added surfaces with plus signs and removed surfaces
-with minus signs. Unchanged surfaces stay plain. Analysis maps keep their
-own numerical scales; read the units and limits in the legend.
+Resize panels, move the divider between the tree and properties, choose a
+property page and arrange the tool groups. **Save layout as…** remembers
+these choices, the console, assistant and log, toolbar rows, tabs and
+pinned tools. Enter a new name or replace a saved layout, including one
+of the six presets. **Reset or delete** removes a saved arrangement; a
+built-in name then uses its original layout.
 
 ## Files and session
 

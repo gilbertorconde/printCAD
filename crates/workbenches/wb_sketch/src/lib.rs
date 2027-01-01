@@ -29,6 +29,7 @@ mod frame_memo;
 mod freedom;
 mod generator;
 mod glyphs;
+mod health;
 mod images;
 mod imported;
 mod input;
@@ -709,6 +710,7 @@ struct Tab {
     /// The edited sketch cuts the scene at its plane, refreshed each frame
     /// for the toolbar.
     section_view: bool,
+    health: Option<health::Inspection>,
     /// The shape being drawn, until it is recorded.
     draw_record: Option<DrawRecord>,
     /// A fillet or chamfer open in its card, its result previewed.
@@ -1041,6 +1043,7 @@ impl SketchWorkbench {
         self.tab.tool_state = ToolState::Idle;
         self.tab.corner_task = None;
         self.tab.suggestion = None;
+        self.tab.health = None;
         self.tab.node_edit = None;
         self.tab.selected.clear();
         self.tab.related_dimensions = false;
@@ -1053,6 +1056,10 @@ impl SketchWorkbench {
         self.tab.trim_stroke = None;
         self.tab.right_press = None;
         self.tab.last_diagnosis = None;
+        #[cfg(feature = "egui")]
+        {
+            self.tab.panel.conflicts = None;
+        }
         self.tab.pending_focus = None;
         self.tab.selected_constraints.clear();
         self.tab.label_drag = None;
