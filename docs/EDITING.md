@@ -395,6 +395,14 @@ by one, taken with their faces or all taken.
 Number fields in task panels step with the mouse wheel over them: a whole
 unit a notch, a tenth with Shift.
 
+**Edit impact.** While editing a solid feature, the task panel lists
+its affected features and bodies. It compares changed parameters and
+body bounds with the start of the edit and lists new build problems.
+**Pending** means the full history or its volume measurement is still
+running. Volumes come from the solid, not the coloured preview. An
+approximate volume is labelled, and a failed build or missing solid
+leaves the change unavailable. Use **Copy report** before closing the task.
+
 **Regions.** A sketch's curves may cross, meet three or more at a point,
 or leave a spur: every closed area between them is a region (two
 overlapping circles make three, the lens and two crescents). By default a
@@ -1053,9 +1061,12 @@ is in [AI agents](AI.md).
   lost, or a feature that adds or removes material and left the solid as
   it was: a pocket pointing away from the material, a pad buried inside
   it, a copy landing past it), **Broken shape** or **Stale link**. Hover the chip for
-  the whole reason; a click opens it in a window you can copy from. The
-  tree's header counts the problems, and a click on the count selects the
-  next one, opening the branches above it and scrolling to it.
+  the whole reason. Click it to open **Problems** at the cause, or click
+  the count in the Model header to see all problems. Steps blocked by a
+  failure appear under it. Click a name to reveal its row, or **Edit**
+  to change the failing feature's inputs. **Copy diagnostics** includes
+  the blocked steps. The list updates as the model rebuilds. **Close**
+  returns to the properties below the tree.
 - Recompute (Edit › Recompute, or its button on the status bar) rebuilds
   every body.
 

@@ -874,6 +874,7 @@ impl UiLayer {
                 host: inputs.host.clone(),
                 active_document_object: inputs.active_document_object,
                 task: inputs.task.as_ref(),
+                edit_impact: inputs.edit_impact,
                 host_task: self.host_task.as_mut().map(|(_, t)| t),
                 picked_faces: &inputs.picked_faces,
                 picked_edges: &inputs.picked_edges,
