@@ -417,6 +417,17 @@ enforces (a rectangle drawn onto another's wall leaves out the vertical
 the wall holds already), keeping what the sketch held before; typed
 values always stay.
 
+Choose **Explain conflict** to highlight the competing requirements. The
+panel shows each constraint by name, the geometry it controls and the
+requested and measured values. For example, a length of 20 mm cannot
+hold between two points fixed 25 mm apart.
+
+Choose the constraint to change. **Preview deactivation** keeps the
+constraint for later; **Preview removal** deletes it. Both solve a copy.
+Check the proposed measurements and dashed geometry before **Apply**.
+If the remaining constraints still conflict, try another choice. **Close**
+or Escape discards the preview. Undo reverses one accepted change.
+
 ## Modifying
 
 | Tool | Key | What it does |
