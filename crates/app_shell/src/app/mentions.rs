@@ -9,6 +9,8 @@ use uuid::Uuid;
 use crate::PrintCadApp;
 use crate::app::session::DocumentSession;
 
+pub(super) mod references;
+
 /// What a session's tab is called: its file's name, else its title.
 fn tab_name(session: &DocumentSession) -> String {
     session
@@ -20,43 +22,44 @@ fn tab_name(session: &DocumentSession) -> String {
         .unwrap_or_else(|| session.document.name().to_string())
 }
 
-/// What is selected in a session: faces, else edges, else whole bodies;
+/// What is selected in a session, retaining each face's owning body;
 /// and the features selected in the tree.
 struct Selection {
-    faces: Vec<core_document::FaceRef>,
-    face_body: Option<Uuid>,
+    faces: Vec<(Uuid, core_document::FaceRef)>,
     edges: Vec<core_document::EdgeRef>,
     bodies: Vec<Uuid>,
     features: Vec<core_document::FeatureId>,
 }
 
 impl Selection {
-    fn of(session: &DocumentSession) -> Self {
-        let faces = session.selection.face_refs();
-        let edges: Vec<core_document::EdgeRef> = session
-            .selection
+    fn of(selection: &crate::app::session::Selection) -> Self {
+        let faces: Vec<_> = selection
+            .earlier_faces
+            .iter()
+            .map(|p| (p.highlight.body, p.face))
+            .chain(selection.last_face_hit)
+            .collect();
+        let edges: Vec<core_document::EdgeRef> = selection
             .edges
             .iter()
             .map(crate::app::edges::EdgeHit::as_ref)
             .collect();
         let bodies = match faces.is_empty() && edges.is_empty() {
-            true => session
-                .selection
+            true => selection
                 .earlier_bodies
                 .iter()
                 .copied()
-                .chain(session.selection.body)
+                .chain(selection.body)
                 .collect(),
             false => Vec::new(),
         };
-        let mut features = session.selection.features();
+        let mut features = selection.features();
         if features.is_empty()
-            && let Some(crate::contract::TreeItemId::Feature(id)) = session.selection.tree
+            && let Some(crate::contract::TreeItemId::Feature(id)) = selection.tree
         {
             features.push(id);
         }
         Self {
-            face_body: session.selection.body.filter(|_| !faces.is_empty()),
             faces,
             edges,
             bodies,
@@ -160,7 +163,7 @@ impl PrintCadApp {
             })
             .collect();
         if let Some(session) = self.tab_session(tab) {
-            let selection = Selection::of(session);
+            let selection = Selection::of(&session.selection);
             if !selection.is_empty() {
                 options.push(MentionOption {
                     source: MentionSource::Selection(tab),
@@ -186,9 +189,12 @@ impl PrintCadApp {
             json!(session.file.path.as_ref().map(|f| f.display().to_string())),
         );
         body.insert("tab".into(), json!(tab_name(session)));
+        body.insert("document".into(), json!(session.document.id().to_string()));
         match source {
             MentionSource::File(_) => self.file_fields(session, &mut body),
-            MentionSource::Selection(_) => selection_fields(session, &mut body),
+            MentionSource::Selection(_) => {
+                selection_fields(&session.document, &session.selection, &mut body)
+            }
             MentionSource::Note(_, note) => note_fields(&session.document, note, &mut body)?,
         }
         Some(mention(token, source.kind(), body))
@@ -243,6 +249,19 @@ fn note_fields(
     if let Value::Object(fields) = crate::app::note_tool::note_json(document, on, note) {
         body.extend(fields);
     }
+    body.insert("note_id".into(), json!(note.id.0.to_string()));
+    body.insert(
+        "face_key".into(),
+        json!(note.face.map(|key| json!({
+            "name": key.name.to_string(), "index": key.index,
+        }))),
+    );
+    body.insert(
+        "edge_key".into(),
+        json!(note.edge.map(|key| json!({
+            "faces": key.faces.map(|name| name.to_string()), "index": key.index,
+        }))),
+    );
     if note.from_file {
         body.insert(
             "read_as".into(),
@@ -255,9 +274,12 @@ fn note_fields(
 /// A selection's block: the faces with their surfaces and the features
 /// that made them, the edges, whole bodies and tree features, in world
 /// coordinates.
-fn selection_fields(session: &DocumentSession, body: &mut Map<String, Value>) {
-    let document = &session.document;
-    let selection = Selection::of(session);
+fn selection_fields(
+    document: &core_document::Document,
+    selected: &crate::app::session::Selection,
+    body: &mut Map<String, Value>,
+) {
+    let selection = Selection::of(selected);
     let body_ref = |id: Uuid| {
         json!({
             "id": id.to_string(),
@@ -273,15 +295,17 @@ fn selection_fields(session: &DocumentSession, body: &mut Map<String, Value>) {
     let faces: Vec<Value> = selection
         .faces
         .iter()
-        .map(|face| {
-            let owner = selection.face_body;
+        .map(|(owner, face)| {
+            let owner = *owner;
             json!({
-                "body": owner.map(body_ref),
+                "body": body_ref(owner),
                 "point": face.point,
+                "local_point": document.body_placement(core_document::BodyId(owner)).inverse().point(face.point),
+                "name": face.name.to_string(),
                 "normal": face.normal,
                 "surface": face.surface.map(surface_json),
-                "feature": owner
-                    .and_then(|b| document.face_maker(core_document::BodyId(b), face.name))
+                "feature": document
+                    .face_maker(core_document::BodyId(owner), face.name)
                     .map(feature_ref),
             })
         })
@@ -293,6 +317,8 @@ fn selection_fields(session: &DocumentSession, body: &mut Map<String, Value>) {
             json!({
                 "body": body_ref(edge.body),
                 "point": edge.point,
+                "local_point": document.body_placement(core_document::BodyId(edge.body)).inverse().point(edge.point),
+                "faces": edge.faces.map(|name| name.to_string()),
                 "direction": edge.direction,
                 "length": edge.length_mm,
                 "circle": edge.circle.map(|c| json!({
@@ -421,5 +447,108 @@ mod tests {
         let mut fields = Map::new();
         note_fields(&doc, done.unwrap(), &mut fields).expect("there");
         assert_eq!(fields["done"], json!("Thickened"));
+    }
+
+    #[test]
+    fn captured_selection_keeps_every_faces_body_and_current_world_point() {
+        use core_document::{BodyId, BodyPlacement, Document, FaceRef};
+        use std::sync::Arc;
+
+        let mut doc = Document::new("Part");
+        let mut selected = crate::app::session::Selection::default();
+        let first = doc.create_body(Some("First".into()));
+        let second = doc.create_body(Some("Second".into()));
+        let mesh = Arc::new(kernel_api::TriMesh {
+            positions: vec![[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 2.0, 0.0]],
+            indices: vec![0, 1, 2],
+            faces: vec![0],
+            face_names: vec![10],
+            edges: vec![0, 1],
+            edge_ids: vec![0],
+            edge_faces: vec![[10, 20]],
+            ..Default::default()
+        });
+        for body in [first, second] {
+            doc.derived_mut()
+                .set_imported_geometry(body, crate::test_support::geometry(mesh.clone()));
+        }
+        let face = FaceRef {
+            point: [0.5, 0.5, 0.0],
+            normal: [0.0, 0.0, 1.0],
+            surface: None,
+            name: 10,
+        };
+        selected.earlier_faces.push(crate::app::input::PickedFace {
+            face,
+            highlight: crate::app::input::FaceHighlight {
+                body: first.0,
+                face: Some(0),
+                mesh,
+                revision: 0,
+            },
+        });
+        selected.last_face_hit = Some((second.0, face));
+        selected.body = Some(second.0);
+        let mut fields = Map::new();
+        fields.insert("document".into(), json!(doc.id()));
+        selection_fields(&doc, &selected, &mut fields);
+        assert_eq!(fields["faces"][0]["body"]["id"], json!(first.0));
+        assert_eq!(fields["faces"][1]["body"]["id"], json!(second.0));
+        let captured = mention("@selection", "selection", fields);
+        doc.set_body_placement(
+            first,
+            BodyPlacement {
+                translation: [3.0, 0.0, 0.0],
+                ..BodyPlacement::IDENTITY
+            },
+        );
+        let targets = references::resolve(&doc, &captured).unwrap();
+        assert_eq!(targets.len(), 2);
+        assert_eq!(targets[0].body, first);
+        assert_eq!(targets[0].point, [3.5, 0.5, 0.0]);
+        assert_eq!(targets[1].body, second);
+        assert_eq!(targets[1].point, [0.5, 0.5, 0.0]);
+
+        selected.earlier_faces.clear();
+        selected.last_face_hit = None;
+        for body in [first, second] {
+            selected.edges.push(crate::app::edges::EdgeHit {
+                body: body.0,
+                edge: 0,
+                point: doc.body_placement(body).point([0.5, 0.0, 0.0]),
+                direction: [1.0, 0.0, 0.0],
+                length_mm: 2.0,
+                circle: None,
+                faces: [10, 20],
+            });
+        }
+        let mut fields = Map::new();
+        fields.insert("document".into(), json!(doc.id()));
+        selection_fields(&doc, &selected, &mut fields);
+        let captured = mention("@selection", "selection", fields);
+        let targets = references::resolve(&doc, &captured).unwrap();
+        assert_eq!(targets.len(), 2);
+        assert_eq!(targets[0].point, [3.5, 0.0, 0.0]);
+        assert_eq!(targets[1].point, [0.5, 0.0, 0.0]);
+        assert!(
+            targets
+                .iter()
+                .all(|t| t.edge == Some(0) && t.face.is_none())
+        );
+
+        selected.edges.clear();
+        selected.earlier_bodies = vec![first.0];
+        let feature = crate::test_support::datum_points(&mut doc, second, &["Datum"])[0];
+        selected.tree = Some(crate::contract::TreeItemId::Feature(feature));
+        let mut fields = Map::new();
+        fields.insert("document".into(), json!(doc.id()));
+        selection_fields(&doc, &selected, &mut fields);
+        let captured = mention("@selection", "selection", fields);
+        let targets = references::resolve(&doc, &captured).unwrap();
+        let bodies: Vec<BodyId> = targets.iter().map(|t| t.body).collect();
+        assert_eq!(bodies, [first, second]);
+        assert!(targets.iter().all(|t| t.face.is_none() && t.edge.is_none()));
+        doc.remove_feature(feature).unwrap();
+        assert!(references::resolve(&doc, &captured).is_none());
     }
 }

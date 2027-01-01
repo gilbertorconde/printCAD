@@ -185,7 +185,7 @@ fn snapshot(doc: &Document, builds: &Builds) -> Snapshot {
         .collect()
 }
 
-fn stamp(doc: &Document, builds: &Builds) -> u64 {
+pub(super) fn stamp(doc: &Document, builds: &Builds) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut key = std::collections::hash_map::DefaultHasher::new();
     doc.mutation_seq().hash(&mut key);

@@ -479,6 +479,12 @@ pub enum UiCommand {
         file: Option<String>,
         session: String,
     },
+    ShowReferences {
+        chat: String,
+        mentions: Vec<assistant::mentions::Mention>,
+        focus: usize,
+    },
+    ClearReferences,
     /// Answer an agent's request for permission, entry `entry` of `chat`.
     AnswerPermission {
         chat: String,

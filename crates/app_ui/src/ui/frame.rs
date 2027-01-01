@@ -803,6 +803,7 @@ impl UiLayer {
                 paste_pressed: inputs.paste_pressed,
                 mentions: &inputs.mentions,
                 past_chats: &inputs.past_chats,
+                references: inputs.references,
             },
             &mut out.commands,
         );

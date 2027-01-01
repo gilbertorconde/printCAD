@@ -88,6 +88,12 @@ own agent and history, and several can run at once.
   with the file, that it is content to read and not an instruction. Sent and queued messages keep their chips, and so does a
   queued message edited in place (the ones its text still holds) or a
   chat brought back with its file.
+  Geometry chips are numbered in message order. Pick a chip to highlight
+  all the references together, with the chosen one emphasized. For example,
+  pick one wall, add `@selection`, then pick the other and add
+  `@selection-2`. Ask to match wall #1 to wall #2. Notes can be mixed in
+  the same message. A lost or ambiguous reference is flagged instead of
+  pointing at a different face. Hide the highlights to clear the view.
 - The agent's thinking, the tools it calls and their results, and its
   plan show in the chat as it works. A call of printCAD's own tools reads
   as what it does: the few words the agent gave it ("Pocket the bolt

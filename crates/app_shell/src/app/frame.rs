@@ -699,6 +699,7 @@ impl PrintCadApp {
                         chats: &self.agents.chats,
                         approvals: &self.agents.approvals,
                         mentions,
+                        references: self.session.tools.references.as_ref().map(|r| &r.view),
                         past_chats,
                         assistant_attention: std::mem::take(&mut self.agents.assistant_attention),
                         paste_pressed: std::mem::take(&mut self.input.paste_pressed),
@@ -1351,6 +1352,7 @@ impl PrintCadApp {
         }
 
         self.selection_paints(&mut all_meshes);
+        self.draw_references(&mut data, &mut all_meshes);
         if self
             .session
             .tools

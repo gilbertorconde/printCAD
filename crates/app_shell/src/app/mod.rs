@@ -32,6 +32,7 @@ pub(crate) mod mcp;
 pub(crate) mod measure;
 pub(crate) mod mentions;
 pub(crate) mod mesh_histories;
+mod message_references;
 pub(crate) mod note_tool;
 pub(crate) mod notify;
 pub(crate) mod packages;
