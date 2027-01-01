@@ -10,6 +10,7 @@ mod combo_view;
 mod command_palette;
 mod console_view;
 mod context_menu;
+mod density;
 mod details_modal;
 mod edge_limits;
 mod export_modal;
@@ -76,6 +77,8 @@ const RESIZABLE_PANELS: [(&str, bool); 5] = [
 pub struct UiLayer {
     ctx: Context,
     state: State,
+    display: density::Display,
+    narrow_tree_open: bool,
     preferences: preferences::PreferencesState,
     /// `PRINTCAD_BENCH_PREFS=<page>` (or `<page>/<tab>`) opened Preferences
     /// there once.
@@ -246,6 +249,8 @@ impl UiLayer {
         Self {
             ctx,
             state,
+            display: density::Display::default(),
+            narrow_tree_open: false,
             preferences: preferences::PreferencesState::default(),
             bench_prefs_opened: false,
             hooks,
