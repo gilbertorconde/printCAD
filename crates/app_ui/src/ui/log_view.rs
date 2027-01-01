@@ -18,6 +18,7 @@ pub fn draw_log_panel(ui: &mut egui::Ui, show: bool) {
         .resizable(true)
         .default_size(160.0)
         .min_size(80.0)
+        .max_size((ui.available_height() - 210.).max(80.))
         .frame(
             egui::Frame::new()
                 .fill(BG1)

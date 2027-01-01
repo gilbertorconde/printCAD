@@ -69,6 +69,28 @@ pub fn show(
     show_filtered(ui, id, widgets, document, "")
 }
 
+/// Edit a driving label using the task's own quantity and event IDs.
+pub fn edit_quantity(
+    ui: &mut Ui,
+    id: egui::Id,
+    q: &Quantity,
+    document: &Document,
+    opening: bool,
+    out: &mut PanelOutput,
+) {
+    if opening
+        && let Some(bind) = &q.bind
+        && let Ok(feature) = uuid::Uuid::parse_str(&bind.feature)
+    {
+        let text = document
+            .feature_formula(FeatureId(feature), &bind.key)
+            .map(str::to_owned)
+            .unwrap_or_else(|| q.value.to_string());
+        widgets::FormulaField::edit_source(ui, id.with(("quantity", &q.id)), text);
+    }
+    fields::quantity(ui, id, q, true, Some(document), out);
+}
+
 /// A field's width in a compact card when the widget gives none.
 const CARD_FIELD_WIDTH: f32 = 96.0;
 

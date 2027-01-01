@@ -36,8 +36,8 @@ pub use repair::{RepairAction, RepairView};
 pub use similar::{SimilarAction, SimilarKind, SimilarRow, SimilarSeed, SimilarView};
 pub use view::{
     BenchMenu, Example, HostCtxParams, InertiaReference, MarkArm, MarkEdit, MarkTool, MenuLocal,
-    NoteCardView, OpenTask, PickFilter, PropertyTab, RadialView, SelectionLevel, ServerBadge,
-    TabInfo, TreeFeatureCommand, TreeItemId, UiHooks, ViewportMenu,
+    NoteCardView, OpenTask, PickFilter, RadialView, SelectionLevel, ServerBadge, TabInfo,
+    TreeFeatureCommand, TreeItemId, UiHooks, ViewportFaceAction, ViewportFaceTarget, ViewportMenu,
 };
 
 use core_document::{ToolBehavior, ToolDescriptor, WorkbenchId};
@@ -70,19 +70,7 @@ pub enum CompareAction {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActiveWorkbench(pub WorkbenchId);
 
-/// The panels around the view as they were left: kept between runs.
-#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(default)]
-pub struct PanelLayout {
-    /// Each resizable panel's size across the window, by the panel's name.
-    pub sizes: std::collections::BTreeMap<String, f32>,
-    pub console_open: bool,
-    pub assistant_open: bool,
-    /// The property panel's page.
-    pub property_page: PropertyTab,
-    /// The tree's share of the left column.
-    pub tree_share: Option<f32>,
-}
+pub use settings::{PanelLayout, PropertyTab};
 
 #[derive(Debug, Clone, Default)]
 pub struct ActiveTool {

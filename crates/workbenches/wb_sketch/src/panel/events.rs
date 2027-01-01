@@ -211,6 +211,7 @@ impl SketchWorkbench {
 
     fn button_event(&mut self, ctx: &mut WorkbenchRuntimeContext, id: &str) {
         match id {
+            "motion.hide" => self.tab.motions.toggle(),
             "problems" => {
                 let Some(feature) = self.frame_sketch(ctx) else {
                     return;
@@ -225,9 +226,20 @@ impl SketchWorkbench {
                     }
                 }
             }
+            "conflict.explain" => self.explain_conflict(ctx),
+            "conflict.deactivate" => self.try_constraint(ctx, false),
+            "conflict.remove" => self.try_constraint(ctx, true),
+            "conflict.apply" => self.accept_constraint(ctx),
+            "conflict.close" => self.tab.panel.conflicts = None,
             "solve_now" => self.solve_from_panel(ctx),
+            "suggestion.cancel" => self.tab.suggestion = None,
+            "suggestion.apply" => self.apply_suggestion(ctx),
             "picker.close" => self.tab.sketch_picker = None,
             "picker.merge" => self.merge_sketches(ctx),
+            "health.close" => self.tab.health = None,
+            "health.preview" => self.preview_health(ctx),
+            "health.apply" => self.apply_health(ctx),
+            "health.show" => self.frame_finding(ctx),
             "array.make" => {
                 self.array_selection(ctx);
             }
@@ -583,6 +595,8 @@ impl SketchWorkbench {
             return;
         }
         match id {
+            "display.arrange_dimensions" => self.tab.arrange_dimensions = on,
+            "display.related_dimensions" => self.tab.related_dimensions = on,
             "display.snap" => self.tab.snap_off = !on,
             "calib.straighten" | "calib.centre" => {
                 if let Some(c) = self.tab.calibrating.as_mut() {
@@ -615,6 +629,7 @@ impl SketchWorkbench {
 
     fn choice_event(&mut self, ctx: &mut WorkbenchRuntimeContext, id: &str, index: usize) {
         match id {
+            "motion.show" => self.tab.motions.choose(index),
             "display.labels" => {
                 if let Some((v, _)) = crate::glyphs::DimensionLabels::ALL.get(index) {
                     self.options.dimension_labels = *v;
@@ -626,11 +641,13 @@ impl SketchWorkbench {
                 }
             }
             "display.render_order" => self.options.construction_on_top = index == 1,
+            "health.finding" => self.choose_finding(ctx, index),
             "solver.tolerance" => {
                 if let Some(e) = TOLERANCES.get(index) {
                     self.solver_settings(ctx, serde_json::json!({"tolerance": 10f64.powi(-e)}));
                 }
             }
+            "conflict.target" => self.choose_conflict(ctx, index),
             _ => {
                 if let Some(field) = id.strip_prefix("text_draft.") {
                     let tab = &mut *self.tab;

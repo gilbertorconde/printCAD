@@ -5,7 +5,7 @@
 //! task draws.
 
 use core_document::{StatusTone, TaskInfo, TaskOutcome, TaskRequest};
-use egui::{Key, Modifiers, RichText};
+use egui::RichText;
 use ui_kit::tokens::*;
 use ui_kit::widgets::{Note, primary_button, secondary_button, status_pill};
 use ui_kit::{sans, sans_semibold};
@@ -34,6 +34,7 @@ pub struct TaskPanelResult {
 }
 
 pub struct TaskPanelInputs<'a> {
+    pub(super) controls: Controls<'a>,
     pub active_workbench: ActiveWorkbench,
     pub document: &'a mut core_document::Document,
     pub registry: &'a mut core_document::DocumentService,
@@ -54,6 +55,7 @@ pub struct TaskPanelInputs<'a> {
 
 pub fn draw_task_panel(ui: &mut egui::Ui, inputs: TaskPanelInputs<'_>) -> TaskPanelResult {
     let TaskPanelInputs {
+        controls,
         active_workbench,
         document,
         registry,
@@ -70,7 +72,7 @@ pub fn draw_task_panel(ui: &mut egui::Ui, inputs: TaskPanelInputs<'_>) -> TaskPa
         marking,
     } = inputs;
     let mut result = TaskPanelResult::default();
-    let request = keyboard_request(ui);
+    let request = controls.request(ui);
 
     // A bench's task first; the application's own while none is open.
     let Some(info) = task else {
@@ -82,9 +84,10 @@ pub fn draw_task_panel(ui: &mut egui::Ui, inputs: TaskPanelInputs<'_>) -> TaskPa
             title: host_task.title(document),
             subtitle: String::new(),
             status: None,
+            action: None,
             confirmable: host_task.confirmable(),
         };
-        panel(ui, &header, request, |ui, request| {
+        panel(ui, &header, controls, None, request, |ui, request| {
             result.take_back = request.cancel;
             result.host_end = host_task.show(
                 ui,
@@ -115,18 +118,19 @@ pub fn draw_task_panel(ui: &mut egui::Ui, inputs: TaskPanelInputs<'_>) -> TaskPa
     if registry.workbench_mut(&active_workbench.0).is_err() {
         return result;
     }
-    let wb = bench_panel::bench_ui(registry, &active_workbench.0);
+    let mut wb = bench_panel::bench_ui(registry, &active_workbench.0);
     // A stepwise task leaves each edit its own undo step.
     result.open = !info.stepwise;
     let header = Header {
         title: info.title.clone(),
         subtitle: info.subtitle.clone(),
         status: info.status.clone(),
+        action: wb.as_deref().and_then(|b| b.status_action()),
         confirmable: info.confirmable,
     };
-    panel(ui, &header, request, |ui, request| {
+    let clicked = panel(ui, &header, controls, None, request, |ui, request| {
         let mut ctx = panel_ctx(document, &host, active_document_object);
-        let outcome = match wb {
+        let outcome = match wb.as_deref_mut() {
             Some(wb) => wb.ui_task_panel(ui, &mut ctx, request),
             None => TaskOutcome::Open,
         };
@@ -153,6 +157,13 @@ pub fn draw_task_panel(ui: &mut egui::Ui, inputs: TaskPanelInputs<'_>) -> TaskPa
             ui.label(report);
         }
     });
+    if clicked
+        && result.outcome.is_none()
+        && let Some(wb) = wb
+    {
+        wb.toggle_status();
+        ui.ctx().request_repaint();
+    }
     result
 }
 
@@ -201,6 +212,7 @@ pub fn draw_viewport_strip(
 pub(super) fn draw_repair(
     ui: &mut egui::Ui,
     view: &crate::contract::RepairView,
+    mut controls: Controls<'_>,
     commands: &mut Vec<crate::contract::UiCommand>,
 ) {
     use crate::contract::{RepairAction as Action, UiCommand};
@@ -208,66 +220,85 @@ pub(super) fn draw_repair(
         title: "Repair reference".into(),
         subtitle: view.name.clone(),
         status: None,
+        action: None,
         confirmable: true,
     };
-    panel(ui, &header, keyboard_request(ui), |ui, request| {
-        let mut send = |action| commands.push(UiCommand::Repair(action));
-        if request.cancel {
-            send(Action::Cancel);
-            return;
-        }
-        if request.accept && view.ready {
-            send(Action::Apply);
-            return;
-        }
-        ui.strong("Input to replace");
-        for (i, target) in view.targets.iter().enumerate() {
-            let button = ui.selectable_label(view.selected == Some(i), &target.label);
-            super::widget_map::note(ui.ctx(), || format!("repair-input-{i}"), button.rect);
-            if button.clicked() {
-                send(Action::Target(i));
-            }
-        }
-        ui.separator();
-        if let Some(target) = view.selected.and_then(|i| view.targets.get(i)) {
-            if let Some([x, y, z]) = target.previous {
-                ui.label(format!(
-                    "Dashed marker: previous pick at {x:.2}, {y:.2}, {z:.2} mm"
-                ));
-            } else {
-                ui.label("Previous position unavailable");
-            }
-            ui.label("Pick one replacement in the view or the tree. Preview checks it without editing the document.");
-            ui.strong(&view.selection);
-            let preview = ui.add_enabled(
-                !view.busy && !view.selection.is_empty(),
-                egui::Button::new("Preview replacement"),
-            );
-            super::widget_map::note(ui.ctx(), || "repair-preview".into(), preview.rect);
-            if preview.clicked() {
-                send(Action::Preview);
-            }
-            if view.busy {
-                ui.spinner();
-            }
-            if !view.report.is_empty() {
-                ui.separator();
-                ui.label(&view.report);
-            }
-            if view.ready {
-                ui.strong("Done reconnects this input. Cancel keeps the original.");
-            } else if request.accept {
-                ui.label("Preview a compatible replacement first.");
-            }
+    controls.step = if view.ready {
+        core_document::workbench::TaskStep::Ready
+    } else {
+        core_document::workbench::TaskStep::Waiting(if view.busy {
+            "Checking replacement"
         } else {
-            ui.label("Choose the input that lost its reference.");
-        }
-    });
+            "Preview a replacement first"
+        })
+    };
+    let request = controls.request(ui);
+    panel(
+        ui,
+        &header,
+        controls,
+        Some("Reconnect"),
+        request,
+        |ui, request| {
+            let mut send = |action| commands.push(UiCommand::Repair(action));
+            if request.cancel {
+                send(Action::Cancel);
+                return;
+            }
+            if request.accept && view.ready {
+                send(Action::Apply);
+                return;
+            }
+            ui.strong("Input to replace");
+            for (i, target) in view.targets.iter().enumerate() {
+                let button = ui.selectable_label(view.selected == Some(i), &target.label);
+                super::widget_map::note(ui.ctx(), || format!("repair-input-{i}"), button.rect);
+                if button.clicked() {
+                    send(Action::Target(i));
+                }
+            }
+            ui.separator();
+            if let Some(target) = view.selected.and_then(|i| view.targets.get(i)) {
+                if let Some([x, y, z]) = target.previous {
+                    ui.label(format!(
+                        "Dashed marker: previous pick at {x:.2}, {y:.2}, {z:.2} mm"
+                    ));
+                } else {
+                    ui.label("Previous position unavailable");
+                }
+                ui.label("Pick one replacement in the view or the tree. Preview checks it without editing the document.");
+                ui.strong(&view.selection);
+                let preview = ui.add_enabled(
+                    !view.busy && !view.selection.is_empty(),
+                    egui::Button::new("Preview replacement"),
+                );
+                super::widget_map::note(ui.ctx(), || "repair-preview".into(), preview.rect);
+                if preview.clicked() {
+                    send(Action::Preview);
+                }
+                if view.busy {
+                    ui.spinner();
+                }
+                if !view.report.is_empty() {
+                    ui.separator();
+                    ui.label(&view.report);
+                }
+                if view.ready {
+                    ui.strong("Done reconnects this input. Cancel keeps the original.");
+                } else if request.accept {
+                    ui.label("Preview a compatible replacement first.");
+                }
+            } else {
+                ui.label("Choose the input that lost its reference.");
+            }
+        },
+    );
 }
 
 pub(super) fn draw_similar(
     ui: &mut egui::Ui,
     view: &crate::contract::SimilarView,
+    controls: Controls<'_>,
     commands: &mut Vec<crate::contract::UiCommand>,
 ) {
     use crate::contract::{SimilarAction, UiCommand};
@@ -275,40 +306,90 @@ pub(super) fn draw_similar(
         title: "Select similar".into(),
         subtitle: String::new(),
         status: None,
+        action: None,
         confirmable: true,
     };
-    let request = keyboard_request(ui);
-    panel(ui, &header, request, |ui, request| {
-        if request.cancel {
-            commands.push(UiCommand::Similar(SimilarAction::Cancel));
-        } else if request.accept {
-            commands.push(UiCommand::Similar(SimilarAction::Apply));
-        } else {
-            super::similar::draw(ui, view, commands);
-            if view.busy {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label("Checking the solid…");
-                });
+    let request = controls.request(ui);
+    panel(
+        ui,
+        &header,
+        controls,
+        Some("Apply selection"),
+        request,
+        |ui, request| {
+            if request.cancel {
+                commands.push(UiCommand::Similar(SimilarAction::Cancel));
+            } else if request.accept {
+                commands.push(UiCommand::Similar(SimilarAction::Apply));
+            } else {
+                super::similar::draw(ui, view, commands);
+                if view.busy {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Checking the solid…");
+                    });
+                }
             }
-        }
-    });
+        },
+    );
 }
 
-/// Enter, when no text field owns it: a focused field keeps its own Enter
-/// and the next press arrives. Escape never ends a task: it stays with the
-/// bench, which puts away a tool, a pick or a selection with it.
-fn keyboard_request(ui: &egui::Ui) -> TaskRequest {
-    let no_focus = ui.ctx().memory(|m| m.focused()).is_none();
-    let mut request = TaskRequest::default();
-    if no_focus {
-        ui.ctx().input_mut(|i| {
-            if i.consume_key(Modifiers::NONE, Key::Enter) {
-                request.accept = true;
-            }
-        });
+#[derive(Clone, Copy)]
+pub(super) struct Controls<'a> {
+    pub map: &'a crate::keymap::Keymap,
+    pub active: &'a core_document::WorkbenchId,
+    pub confirm: bool,
+    pub step: core_document::workbench::TaskStep,
+}
+
+impl Controls<'_> {
+    fn request(self, ui: &egui::Ui) -> TaskRequest {
+        TaskRequest {
+            accept: self.confirm
+                && matches!(self.step, core_document::workbench::TaskStep::Ready)
+                && !ui.ctx().egui_wants_keyboard_input()
+                && !egui::Popup::is_any_open(ui.ctx()),
+            cancel: false,
+        }
     }
-    request
+    fn show(self, ui: &mut egui::Ui, preview: Option<&str>) {
+        use core_document::workbench::TaskStep;
+        let (accept, back) = match self.step {
+            TaskStep::Ready if preview.is_some() => (preview.unwrap_or("Done"), "Cancel preview"),
+            TaskStep::Ready => ("Done", "Keep task open"),
+            TaskStep::Inner { confirm, back } => (confirm, back),
+            TaskStep::Waiting(reason) => (
+                reason,
+                if preview.is_some() {
+                    "Cancel preview"
+                } else {
+                    "Back one step"
+                },
+            ),
+        };
+        let label = |id: &str, verb: &str| {
+            self.map
+                .task_label(id, self.active)
+                .map(|key| format!("{key}: {verb}"))
+        };
+        let enter = if matches!(self.step, TaskStep::Waiting(_)) {
+            Some(accept.to_owned())
+        } else {
+            label("task.confirm", accept)
+        };
+        let escape = label("task.back", back);
+        let hint = if ui.ctx().egui_wants_keyboard_input() {
+            "Enter: edit field · Escape: leave field".to_string()
+        } else {
+            match (enter, escape) {
+                (Some(a), Some(b)) => format!("{a} · {b}"),
+                (Some(a), None) | (None, Some(a)) => a,
+                _ => return,
+            }
+        };
+        let r = ui.label(RichText::new(&hint).font(sans(FONT_SM)).color(TEXT2));
+        super::widget_map::note(ui.ctx(), || format!("task-keys:{hint}"), r.rect);
+    }
 }
 
 /// What the panel's header shows.
@@ -316,6 +397,7 @@ struct Header {
     title: String,
     subtitle: String,
     status: Option<core_document::TaskStatus>,
+    action: Option<&'static str>,
     /// Cancel beside Done; otherwise Done alone.
     confirmable: bool,
 }
@@ -325,13 +407,16 @@ struct Header {
 fn panel(
     ui: &mut egui::Ui,
     header: &Header,
+    controls: Controls<'_>,
+    preview: Option<&str>,
     mut request: TaskRequest,
     body: impl FnOnce(&mut egui::Ui, TaskRequest),
-) {
+) -> bool {
+    let mut clicked = false;
     egui::Panel::right("task_panel")
         .resizable(true)
         .default_size(TASK_PANEL_WIDTH)
-        .size_range(260.0..=480.0)
+        .size_range(260.0..=(ui.available_width() - 180.).clamp(260., 480.))
         .frame(egui::Frame::new().fill(BG1))
         .show(ui, |ui| {
             super::panel_contents(ui, |ui| {
@@ -350,8 +435,15 @@ fn panel(
                         top: 12,
                         bottom: 10,
                     })
-                    .show(ui, |ui| header_row(ui, header))
+                    .show(ui, |ui| {
+                        let done = header_row(ui, header);
+                        ui.add_space(SPACE_1);
+                        controls.show(ui, preview);
+                        done
+                    })
                     .inner;
+                clicked = done.1;
+                let done = done.0;
                 request.accept |= done.accept;
                 request.cancel |= done.cancel;
                 let strip = ui.min_rect();
@@ -361,24 +453,26 @@ fn panel(
                     egui::Stroke::new(1.0, BORDER),
                 );
 
-                egui::ScrollArea::vertical()
+                egui::ScrollArea::both()
                     .id_salt("task_body")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         egui::Frame::new()
                             .inner_margin(egui::Margin::same(12))
                             .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
+                                ui.set_width(ui.available_width().max(236.));
                                 body(ui, request);
                             });
                     });
             })
         });
+    clicked
 }
 
 /// The header's row: the title, what it edits and the state on the left,
 /// Cancel and Done at the right. Which button was pressed.
-fn header_row(ui: &mut egui::Ui, header: &Header) -> TaskRequest {
+fn header_row(ui: &mut egui::Ui, header: &Header) -> (TaskRequest, bool) {
+    let mut clicked = false;
     let mut pressed = TaskRequest::default();
     let row = ui.available_rect_before_wrap();
     // The buttons first, from the right edge, so the text knows its room.
@@ -388,8 +482,7 @@ fn header_row(ui: &mut egui::Ui, header: &Header) -> TaskRequest {
             .layout(egui::Layout::right_to_left(egui::Align::Min)),
     );
     buttons.spacing_mut().item_spacing.x = SPACE_2;
-    let done =
-        primary_button(&mut buttons, "Done").on_hover_text("Keep the changes and close (Enter)");
+    let done = primary_button(&mut buttons, "Done").on_hover_text("Keep the changes and close");
     super::widget_map::note(ui.ctx(), || "task-done".into(), done.rect);
     if done.clicked() {
         pressed.accept = true;
@@ -438,12 +531,24 @@ fn header_row(ui: &mut egui::Ui, header: &Header) -> TaskRequest {
             StatusTone::Warning => Note::Warning,
             StatusTone::Bad => Note::Error,
         };
-        status_pill(&mut text, note, &status.text, &status.detail);
+        let pill = status_pill(
+            &mut text,
+            note,
+            &status.text,
+            header.action.unwrap_or(&status.detail),
+        );
+        if header.action.is_some() {
+            super::widget_map::note(ui.ctx(), || "task-status".into(), pill.rect);
+            clicked = pill
+                .interact(egui::Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked();
+        }
     }
     let used = text.min_rect().union(taken);
     ui.allocate_rect(
         egui::Rect::from_min_max(row.min, egui::pos2(row.right(), used.bottom())),
         egui::Sense::hover(),
     );
-    pressed
+    (pressed, clicked)
 }

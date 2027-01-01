@@ -765,7 +765,7 @@ impl SketchWorkbench {
         ));
         context.register_tool(check(
             "sketch.repair",
-            "Repair sketch: join near ends, drop empty and doubled curves",
+            "Sketch health: inspect and preview repairs",
             "sketch-validate",
         ));
         context.register_tool(check(

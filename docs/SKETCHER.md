@@ -222,6 +222,17 @@ Auto constraints on.
 Select elements, then pick a constraint. A plain letter picks a drawing
 tool; Shift and a letter picks a constraint.
 
+**Preview a constraint.** Select a sloping line and click **Horizontal**
+beside the document tabs. The dashed line shows the proposed position;
+**Apply** in the task panel commits the constraint. **Dismiss** or Escape
+leaves the sketch and selection alone. The toolbar and shortcuts still
+apply constraints directly.
+
+The suggestions follow the picks: try a circle for a radius, a point for
+Lock, two lines for Parallel or a point and a curve for Point on object.
+**More** (or **Actions** in a narrow window) lists additional choices.
+The panel flags conflicts or redundancy when the solver can identify them.
+
 | Constraint | Key | Variants |
 | --- | --- | --- |
 | Coincident | Shift+C | |
@@ -317,6 +328,17 @@ an angle between its rays. Constraint symbols keep their size to the
 labels, so a larger label size (Preferences › Sketch) or UI scale makes
 them, and the area that takes a click on them, larger alike.
 
+**Arrange dimensions.** In the sketch task, turn on **Arrange dimensions**
+above the element list. Linear dimensions on the same side of a profile
+line up outside it when there is room. Overlapping spans use separate rows,
+shorter ones nearest the profile. Dragging a label locks its position;
+arranging does not move it or change the sketch.
+
+Turn on **Selection only** to see the dimensions of selected geometry and
+its points, or those sharing a selected constraint's geometry. With nothing
+selected the dimensions are hidden. Constraint symbols stay available.
+Turn it off to show all dimensions on the current layer.
+
 **What is held.** Geometry draws white while it can still move. An
 element nothing left free can move (a point fixed in both directions, a
 line whose ends both are, a circle whose centre and size are) draws
@@ -363,6 +385,18 @@ away at the end, each with a one-line summary; **Labels show**, in
 Display, sets what a dimension's label reads: its value, its name, or
 both.
 
+**Preview remaining freedom.** Click the **DoF** count in the view or the
+freedom pill in the task header. Choose an example under **Motion** in the
+task panel. A straight arrow shows translation, a curved one shows rotation
+and a radial arrow shows a change of radius. The ghost shows where the
+geometry moves together. For example, give a line a length and fix just
+one end: the free end can swing about that point.
+
+Each example is solved on a copy. Examples can share a movement; their
+number is not a count of independent freedoms. If the solver cannot verify
+a movement, the panel says so. Click the count again to hide the preview.
+Editing the sketch dismisses it. Nothing is added to the undo history.
+
 The toolbar's constraint row also has Toggle driving / reference, Toggle
 active, Park / unpark constraints (parked glyphs draw only while Show
 parked constraints is on), Remove axis alignment, and selectors for
@@ -382,6 +416,17 @@ drawing tool makes drops those of its own constraints the sketch already
 enforces (a rectangle drawn onto another's wall leaves out the vertical
 the wall holds already), keeping what the sketch held before; typed
 values always stay.
+
+Choose **Explain conflict** to highlight the competing requirements. The
+panel shows each constraint by name, the geometry it controls and the
+requested and measured values. For example, a length of 20 mm cannot
+hold between two points fixed 25 mm apart.
+
+Choose the constraint to change. **Preview deactivation** keeps the
+constraint for later; **Preview removal** deletes it. Both solve a copy.
+Check the proposed measurements and dashed geometry before **Apply**.
+If the remaining constraints still conflict, try another choice. **Close**
+or Escape discards the preview. Undo reverses one accepted change.
 
 ## Modifying
 
@@ -504,7 +549,7 @@ out, has a red ring once no shape is being drawn.
 
 A Pad, Pocket, Revolution or Groove made from a sketch whose curves stop
 just short of each other (ends within half a percent of the sketch's size)
-joins those ends in the same step, as Repair sketch would, and its task
+joins those ends in the same step. Its task
 says what it joined, with Undo the join to put the sketch back. Cancel
 puts it back too. A sketch the join cannot close is left alone, and the
 feature names its loose ends.
@@ -533,13 +578,21 @@ Sketch › Minimum wall.
 
 ## Repair
 
-**Repair sketch** (the sketch row of the toolbar) puts right what stops an
-outline from closing or solving: ends that nearly meet (within the snap
-reach) become one point, curves of no length and doubled curves go, and
-constraints left naming nothing, or the same thing twice, go with them.
-An arc whose two ends meet becomes the circle it nearly was, keeping what
-named it. Drawn ends stay drawn. The log says what it did. Imported outlines need it
-most.
+**Sketch health** on the sketch toolbar checks a copy of the outline.
+The panel reports whether the sketch forms a profile. An open end can be
+left over even when another loop closes. Construction geometry is a guide,
+not part of the profile. A crossing can bound valid regions.
+The suggested join distance is half the snap tolerance when you start
+inspection. Smaller regions than the square of that distance are flagged.
+
+Choose a finding and click **Show** to zoom to its marker. Check the gap
+in millimetres, or the area of a small region in square millimetres. Where
+a single repair is available, **Preview** shows exactly which ends would
+join, which curve would be removed, or which arc would become a circle.
+**Apply** commits only that repair and checks the result again. Undo takes
+back one repair. **Close** or Escape discards an uncommitted preview.
+Partial overlaps and crossings need a decision about which pieces to keep;
+inspect them here and trim or edit them in the sketch.
 
 ## Reference pictures
 
