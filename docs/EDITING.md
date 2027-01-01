@@ -50,6 +50,28 @@ How documents, bodies, sketches and features behave in the app.
   its own switch, Origin lines on its Preferences page, on by default;
   off, a sketch axis shows only while hovered or picked.
 
+## Checkpoints and recovery
+
+In **File › Checkpoints**, give the current document a name for this point
+and choose **Save checkpoint**. This keeps a local copy, not a save over
+the file. Checkpoints survive closing the tab and restarting. The list is
+shared by documents on this device. Delete a point only when you no longer
+need it.
+
+**Compare with last save** lists changes to editable bodies, features,
+variables and document settings relative to the file on disk. It does not
+compare mesh or asset bytes. **Open last save as copy** and a checkpoint's
+**Open copy** each open a separate, unsaved tab. Save it under a new name
+to keep both versions. The original tab keeps its edits and undo history.
+
+For example, show a hidden sketch, save a checkpoint, then delete its
+body. When warned that this clears history, choose **Save point and
+continue** to keep an automatic checkpoint before the deletion. **Cancel**
+leaves the body alone. If the write fails, the action waits; fix the
+storage problem and try again, cancel, or explicitly continue without a
+point. An autosave failure is reported too and the document stays eligible
+for the next autosave.
+
 ## Import
 
 File › Import, or a file dropped on the window, brings a file into the
@@ -388,6 +410,14 @@ by one, taken with their faces or all taken.
 
 Number fields in task panels step with the mouse wheel over them: a whole
 unit a notch, a tenth with Shift.
+
+**Edit impact.** While editing a solid feature, the task panel lists
+its affected features and bodies. It compares changed parameters and
+body bounds with the start of the edit and lists new build problems.
+**Pending** means the full history or its volume measurement is still
+running. Volumes come from the solid, not the coloured preview. An
+approximate volume is labelled, and a failed build or missing solid
+leaves the change unavailable. Use **Copy report** before closing the task.
 
 **Regions.** A sketch's curves may cross, meet three or more at a point,
 or leave a spur: every closed area between them is a region (two
@@ -1072,6 +1102,13 @@ returns to the editable view. **End** releases the original without
 changing the document or its undo history.
 
 ## Undo
+
+Open the arrow next to **Undo** or **Redo** to see your recorded gestures,
+nearest first. Choose a row to include that step and all rows above it.
+For example, choosing the third row undoes three gestures. Redo lists
+them in the order they can be reapplied. An accepted task is one row;
+finish or cancel an open task before jumping. A new edit clears redo.
+Other people's edits are not entries in your history.
 
 Undo steps back through the recorded edits by applying their inverses. Each
 mouse gesture or command is one step, and the history keeps 64 steps. In a

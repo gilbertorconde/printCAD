@@ -211,9 +211,22 @@ impl UiLayer {
         if let Some((name, offered)) = &file.mesh_units {
             mesh_units_modal::draw(ui.ctx(), name, *offered, &mut out.commands);
         }
+        let checkpoints = f.inputs.checkpoints.open
+            && f.inputs.unsaved_question.is_none()
+            && file.save_over.is_none()
+            && file.mesh_units.is_none();
+        if checkpoints {
+            checkpoints::draw(
+                ui.ctx(),
+                f.inputs.checkpoints,
+                f.inputs.has_saved_file,
+                &mut out.commands,
+            );
+        }
         if f.inputs.unsaved_question.is_some()
             || file.save_over.is_some()
             || file.mesh_units.is_some()
+            || checkpoints
         {
             ui.input_mut(|i| {
                 i.events.retain(|event| {
@@ -301,6 +314,7 @@ impl UiLayer {
         let menu = menu_bar::draw_menu_bar(
             ui,
             menu_bar::MenuBarInputs {
+                journal: inputs.journal,
                 keymap: &f.keymap,
                 registry: inputs.registry,
                 ctx: &ctx,
@@ -855,6 +869,7 @@ impl UiLayer {
                 host: inputs.host.clone(),
                 active_document_object: inputs.active_document_object,
                 task: inputs.task.as_ref(),
+                edit_impact: inputs.edit_impact,
                 host_task: self.host_task.as_mut().map(|(_, t)| t),
                 picked_faces: &inputs.picked_faces,
                 picked_edges: &inputs.picked_edges,

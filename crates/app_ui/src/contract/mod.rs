@@ -14,6 +14,7 @@ pub struct AssistantCheckpoint {
 }
 
 mod actions;
+mod checkpoints;
 mod commands;
 mod inputs;
 mod measure;
@@ -22,6 +23,7 @@ mod similar;
 mod view;
 
 pub use actions::context_tools;
+pub use checkpoints::{CheckpointAction, Checkpoints};
 pub use commands::{
     BodyEdit, ConfigEdit, EditCommand, FileCommand, PrintOn, SavedSectionAction, SettingsEdit,
     StartKind, UiCommand,
