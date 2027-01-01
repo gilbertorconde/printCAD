@@ -33,6 +33,22 @@ impl PrintCadApp {
         }
     }
 
+    pub(crate) fn perform_history_jump(&mut self, choice: core_document::history::HistoryJump) {
+        if !self.history_jump_allowed() {
+            return;
+        }
+        if let Some(count) = self
+            .session
+            .journal
+            .jump(&mut self.session.document, choice)
+        {
+            app_log::info(format!("{:?}: {count} step(s)", choice.direction));
+            self.after_history_jump();
+        } else {
+            app_log::warn("History changed. Choose a step again.");
+        }
+    }
+
     /// Undo the step a bench's tool closed, only while it is the newest:
     /// what is still open closes first as any step does, so a newer edit
     /// refuses it.

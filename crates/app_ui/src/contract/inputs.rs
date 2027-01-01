@@ -28,6 +28,7 @@ pub struct UiFrameInputs<'a> {
     pub split_view: bool,
     /// The split view's panes share one camera (View › Link split cameras).
     pub split_linked: bool,
+    pub journal: &'a core_document::history::OpJournal,
     /// Recently opened documents, most recent first.
     pub recent: &'a [RecentEntry],
     /// Autosaved copies a crash left, which the start page offers back.
