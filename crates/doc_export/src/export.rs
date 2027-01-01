@@ -8,7 +8,8 @@ use std::sync::Arc;
 
 use kernel_api::{LinearDeflectionMode, TessellationSettings, TriMesh};
 use kernel_ogeom::export::{
-    ExportBody, ExportColors, ExportFormat, ExportNote, ExportPmi, export_with_metadata,
+    ExportBody, ExportColors, ExportFormat, ExportNote, ExportPmi, Exported, ReviewMesh,
+    export_for_review, export_with_metadata,
 };
 
 /// The export dialog's options.
@@ -286,48 +287,113 @@ pub fn per_body_paths(folder: &Path, names: &[&str], format: ExportFormat) -> Ve
         .collect()
 }
 
+/// A file held for review: its exact bytes and the meshes those bytes carry.
+/// Preparing it does not write to `path`; [`commit_files`] writes it unchanged.
+pub struct PreparedFile {
+    pub path: PathBuf,
+    pub output: Exported,
+    /// Each mesh's index names the original [`OwnedBody`] slice.
+    pub previews: Vec<ReviewMesh>,
+}
+
+/// Generate every file for review without creating or replacing any output.
+/// A generation failure discards the prepared files without writing them.
+pub fn prepare_files(
+    bodies: &[OwnedBody],
+    semantic: &[ExportPmi],
+    files: Vec<(PathBuf, Vec<usize>)>,
+    draft: &ExportDraft,
+    compensation: (Option<[f64; 3]>, Option<[f64; 2]>),
+) -> Result<Vec<PreparedFile>, String> {
+    generate_files(bodies, semantic, files, draft, compensation, true)
+        .map(|(path, result)| match result {
+            Ok((output, previews)) => Ok(PreparedFile {
+                path,
+                output,
+                previews,
+            }),
+            Err(e) if draft.per_body => Err(format!("{}: {e}", path.display())),
+            Err(e) => Err(e),
+        })
+        .collect()
+}
+
+/// Write the reviewed bytes without generating geometry again. Each file is
+/// replaced atomically, with its outcome returned in the prepared order.
+pub fn commit_files(files: Vec<PreparedFile>) -> Vec<(PathBuf, Result<Exported, String>)> {
+    files
+        .into_iter()
+        .map(|PreparedFile { path, output, .. }| {
+            let result = write_file(&path, output);
+            (path, result)
+        })
+        .collect()
+}
+
 /// Write each of `files` from `bodies` as `draft` says: its bodies, their
 /// notes and their annotations. Each file's outcome, in order; a file
-/// written goes in whole or not at all.
+/// written goes in whole or not at all. Files are generated and written
+/// one at a time, without retaining review meshes.
 pub fn write_files(
     bodies: &[OwnedBody],
     semantic: &[ExportPmi],
     files: Vec<(PathBuf, Vec<usize>)>,
     draft: &ExportDraft,
+    compensation: (Option<[f64; 3]>, Option<[f64; 2]>),
+) -> Vec<(PathBuf, Result<Exported, String>)> {
+    generate_files(bodies, semantic, files, draft, compensation, false)
+        .map(|(path, result)| {
+            let result = result.and_then(|(output, _)| write_file(&path, output));
+            (path, result)
+        })
+        .collect()
+}
+
+fn write_file(path: &Path, output: Exported) -> Result<Exported, String> {
+    app_platform::write(path, &output.bytes)
+        .map(|()| output)
+        .map_err(|e| format!("could not write the file: {e}"))
+}
+
+fn generate_files<'a>(
+    bodies: &'a [OwnedBody],
+    semantic: &'a [ExportPmi],
+    files: Vec<(PathBuf, Vec<usize>)>,
+    draft: &'a ExportDraft,
     (scale, rounds): (Option<[f64; 3]>, Option<[f64; 2]>),
-) -> Vec<(PathBuf, Result<kernel_ogeom::export::Exported, String>)> {
+    review: bool,
+) -> impl Iterator<Item = (PathBuf, Result<(Exported, Vec<ReviewMesh>), String>)> + 'a {
     let finishes: Vec<_> = bodies.iter().map(OwnedBody::finish).collect();
-    files
-        .into_iter()
-        .map(|(path, indices)| {
-            let borrowed = borrowed(bodies, &finishes, &indices, scale, rounds);
-            let notes = export_notes(bodies, &indices);
-            let semantic: Vec<ExportPmi> = semantic
-                .iter()
-                .filter_map(|p| {
-                    let at = indices.iter().position(|i| *i == p.body)?;
-                    Some(ExportPmi {
-                        body: at,
-                        annotations: p.annotations.clone(),
-                    })
+    files.into_iter().map(move |(path, indices)| {
+        let borrowed = borrowed(bodies, &finishes, &indices, scale, rounds);
+        let notes = export_notes(bodies, &indices);
+        let semantic: Vec<ExportPmi> = semantic
+            .iter()
+            .filter_map(|p| {
+                let at = indices.iter().position(|i| *i == p.body)?;
+                Some(ExportPmi {
+                    body: at,
+                    annotations: p.annotations.clone(),
                 })
-                .collect();
-            let application = match core_document::stamp::writer_version() {
-                "" => "printCAD".to_string(),
-                version => format!("printCAD {version}"),
-            };
-            // A file name may hold control characters, which XML cannot.
-            let title: Option<String> = path.file_stem().map(|s| {
-                s.to_string_lossy()
-                    .chars()
-                    .filter(|c| !c.is_control())
-                    .collect()
-            });
-            let mut metadata = vec![("Application", application.as_str())];
-            if let Some(title) = title.as_deref() {
-                metadata.push(("Title", title));
-            }
-            let result = export_with_metadata(
+            })
+            .collect();
+        let application = match core_document::stamp::writer_version() {
+            "" => "printCAD".to_string(),
+            version => format!("printCAD {version}"),
+        };
+        // A file name may hold control characters, which XML cannot.
+        let title: Option<String> = path.file_stem().map(|s| {
+            s.to_string_lossy()
+                .chars()
+                .filter(|c| !c.is_control())
+                .collect()
+        });
+        let mut metadata = vec![("Application", application.as_str())];
+        if let Some(title) = title.as_deref() {
+            metadata.push(("Title", title));
+        }
+        let result = if review {
+            export_for_review(
                 &borrowed,
                 &notes,
                 &semantic,
@@ -335,15 +401,26 @@ pub fn write_files(
                 draft.format,
                 &draft.detail,
             )
-            .map_err(|e| e.to_string())
-            .and_then(|exported| {
-                app_platform::write(&path, &exported.bytes)
-                    .map(|()| exported)
-                    .map_err(|e| format!("could not write the file: {e}"))
-            });
-            (path, result)
-        })
-        .collect()
+            .map(|(output, mut previews)| {
+                for preview in &mut previews {
+                    preview.index = indices[preview.index];
+                }
+                (output, previews)
+            })
+        } else {
+            export_with_metadata(
+                &borrowed,
+                &notes,
+                &semantic,
+                &metadata,
+                draft.format,
+                &draft.detail,
+            )
+            .map(|output| (output, Vec::new()))
+        }
+        .map_err(|e| e.to_string());
+        (path, result)
+    })
 }
 
 /// What the log says of an export thread that ended without an outcome.
@@ -486,59 +563,6 @@ pub fn layout_bodies(
             })
         })
         .collect()
-}
-
-/// The script that writes every configuration: `base-<name>.<ext>` each,
-/// as the export `draft` says, of `bodies` or of every body an export of
-/// everything takes when `None`.
-pub fn every_configuration_script(
-    base: &str,
-    draft: &ExportDraft,
-    bodies: Option<&[uuid::Uuid]>,
-) -> String {
-    let mut args = crate::export_args(draft);
-    if let Some(bodies) = bodies {
-        let ids = bodies.iter().map(|b| b.to_string().into()).collect();
-        args.insert("bodies".into(), serde_json::Value::Array(ids));
-    }
-    let options = lua_table(&args);
-    let ext = draft.format.extension();
-    format!(
-        r#"-- Export every configuration
-local base, ext, options = {base:?}, {ext:?}, {options}
-local table = pc.config.list()
-local was = table.active
-for _, row in ipairs(table.rows) do
-  pc.config.activate{{name = row.name}}
-  pc.doc.rebuild()
-  local file = base .. "-" .. row.name:gsub("[^%w%-_. ]", "-") .. "." .. ext
-  options.path = file
-  pc.file.export(options)
-  print("Wrote " .. file)
-end
-pc.config.activate{{name = was}}
-"#
-    )
-}
-
-/// A command's arguments as a Lua table: strings, numbers, booleans and
-/// lists of them.
-pub fn lua_table(args: &core_document::CommandArgs) -> String {
-    fn lua(value: &serde_json::Value) -> String {
-        match value {
-            serde_json::Value::String(s) => format!("{s:?}"),
-            serde_json::Value::Array(items) => {
-                let items: Vec<String> = items.iter().map(lua).collect();
-                format!("{{{}}}", items.join(", "))
-            }
-            other => other.to_string(),
-        }
-    }
-    let fields: Vec<String> = args
-        .iter()
-        .map(|(k, v)| format!("{k} = {}", lua(v)))
-        .collect();
-    format!("{{{}}}", fields.join(", "))
 }
 
 /// A document name as a file name: letters, digits and a few marks kept,
@@ -900,6 +924,191 @@ mod tests {
         (count, lo, hi)
     }
 
+    fn tetra(x: f32) -> TriMesh {
+        TriMesh {
+            positions: vec![
+                [x, 0.0, 0.0],
+                [x + 10.0, 0.0, 0.0],
+                [x, 10.0, 0.0],
+                [x, 0.0, 10.0],
+            ],
+            indices: vec![0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn prepared_files_commit_reviewed_bytes_and_original_body_indices() {
+        let mut doc = core_document::Document::new("review");
+        for (name, x) in [("Left", 0.0), ("Middle", 20.0), ("Right", 40.0)] {
+            let body = doc.create_body(Some(name.into()));
+            doc.derived_mut()
+                .set_imported_geometry(body, crate::test_support::geometry(tetra(x)));
+        }
+        let bodies = bodies_to_export(&doc, |_| true, false);
+        let folder = std::env::temp_dir().join(format!("export-review-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&folder).unwrap();
+        let paths = [folder.join("Ends.stl"), folder.join("Middle.stl")];
+        let prepared = prepare_files(
+            &bodies,
+            &[],
+            vec![(paths[0].clone(), vec![2, 0]), (paths[1].clone(), vec![1])],
+            &ExportDraft {
+                format: ExportFormat::Stl,
+                ..Default::default()
+            },
+            (Some([1.2, 1.0, 1.0]), None),
+        )
+        .unwrap();
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
+        let indices: Vec<Vec<_>> = prepared
+            .iter()
+            .map(|file| file.previews.iter().map(|mesh| mesh.index).collect())
+            .collect();
+        assert_eq!(indices, [vec![2, 0], vec![1]]);
+        for file in &prepared {
+            let corners: Vec<_> = file
+                .previews
+                .iter()
+                .flat_map(|preview| {
+                    preview
+                        .mesh
+                        .indices
+                        .iter()
+                        .map(|&i| preview.mesh.positions[i as usize])
+                })
+                .collect();
+            let written: Vec<_> = stl_triangles(&file.output.bytes)
+                .into_iter()
+                .flatten()
+                .collect();
+            assert!(same_corners(&corners, &written));
+            assert!(file.previews.iter().all(|mesh| mesh.deviation_mm.is_none()));
+        }
+        let (_, lo, hi) = stl_bounds(&prepared[0].output.bytes);
+        // A 20% X compensation expands each 10 mm body by 1 mm at either end.
+        assert!((lo[0] + 1.0).abs() < 1e-4 && (hi[0] - 51.0).abs() < 1e-4);
+        let bytes: Vec<_> = prepared
+            .iter()
+            .map(|file| file.output.bytes.clone())
+            .collect();
+        drop(bodies);
+        drop(doc);
+        let committed = commit_files(prepared);
+        for (i, (path, result)) in committed.into_iter().enumerate() {
+            assert_eq!(path, paths[i]);
+            let output = result.unwrap();
+            assert_eq!(output.bytes, bytes[i]);
+            assert_eq!(std::fs::read(path).unwrap(), bytes[i]);
+        }
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_failed_preparation_leaves_existing_files_untouched() {
+        let doc = textured_box(false);
+        let bodies = bodies_to_export(&doc, |_| true, false);
+        let folder = std::env::temp_dir().join(format!("export-review-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&folder).unwrap();
+        let existing = folder.join("Existing.stl");
+        std::fs::write(&existing, b"existing output").unwrap();
+        let files = vec![
+            (existing.clone(), vec![0]),
+            (folder.join("Empty.stl"), vec![]),
+            (folder.join("After.stl"), vec![0]),
+        ];
+        let draft = ExportDraft {
+            format: ExportFormat::Stl,
+            ..Default::default()
+        };
+        let result = prepare_files(&bodies, &[], files.clone(), &draft, (None, None));
+        let error = result.err().expect("an empty mesh export is refused");
+        assert!(error.contains("no body has triangles to write"), "{error}");
+        assert_eq!(std::fs::read(&existing).unwrap(), b"existing output");
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+
+        // Direct exports retain writes on either side of a failed file.
+        let written = write_files(&bodies, &[], files, &draft, (None, None));
+        for i in [0, 2] {
+            let (path, result) = &written[i];
+            let output = result.as_ref().unwrap();
+            assert_eq!(std::fs::read(path).unwrap(), output.bytes);
+            assert_eq!(stl_bounds(&output.bytes).1, [0.0, 0.0, 0.0]);
+        }
+        let error = written[1].1.as_ref().unwrap_err();
+        assert!(error.contains("no body has triangles to write"), "{error}");
+        assert!(!folder.join("Empty.stl").exists());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn committing_prepared_files_reports_each_write_failure_and_continues() {
+        let doc = textured_box(false);
+        let bodies = bodies_to_export(&doc, |_| true, false);
+        let folder = std::env::temp_dir().join(format!("export-review-{}", uuid::Uuid::new_v4()));
+        let paths = [folder.join("blocked/Bad.stl"), folder.join("Good.stl")];
+        let prepared = prepare_files(
+            &bodies,
+            &[],
+            paths.iter().map(|path| (path.clone(), vec![0])).collect(),
+            &ExportDraft {
+                format: ExportFormat::Stl,
+                ..Default::default()
+            },
+            (None, None),
+        )
+        .unwrap();
+        assert!(
+            !folder.exists(),
+            "preparation creates no output directories"
+        );
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("blocked"), b"not a directory").unwrap();
+        let mut committed = commit_files(prepared).into_iter();
+        let (path, result) = committed.next().unwrap();
+        assert_eq!(path, paths[0]);
+        let error = result.unwrap_err();
+        assert!(error.starts_with("could not write the file:"), "{error}");
+        let (path, result) = committed.next().unwrap();
+        assert_eq!(path, paths[1]);
+        assert_eq!(std::fs::read(path).unwrap(), result.unwrap().bytes);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn prepared_textured_meshes_match_the_compensated_output() {
+        let doc = textured_box(true);
+        let bodies = bodies_to_export(&doc, |_| true, true);
+        let path = std::env::temp_dir().join(format!("export-review-{}.stl", uuid::Uuid::new_v4()));
+        let prepared = prepare_files(
+            &bodies,
+            &[],
+            vec![(path.clone(), vec![0])],
+            &ExportDraft {
+                format: ExportFormat::Stl,
+                ..Default::default()
+            },
+            (Some([1.2, 1.0, 1.0]), None),
+        )
+        .unwrap();
+        assert!(!path.exists());
+        let file = &prepared[0];
+        let mesh = &file.previews[0].mesh;
+        let corners: Vec<_> = mesh
+            .indices
+            .iter()
+            .map(|&i| mesh.positions[i as usize])
+            .collect();
+        let written: Vec<_> = stl_triangles(&file.output.bytes)
+            .into_iter()
+            .flatten()
+            .collect();
+        assert!(same_corners(&corners, &written));
+        let (_, lo, hi) = stl_bounds(&file.output.bytes);
+        assert!((lo[0] + 1.0).abs() < 1e-3 && (hi[0] - 11.0).abs() < 1e-3);
+        assert!(hi[2] > 10.3 && hi[2] <= 10.5 + 1e-3, "{hi:?}");
+    }
+
     /// An STL of a textured box carries the texture: many more triangles,
     /// and the top raised by up to the texture's depth.
     #[test]
@@ -1197,36 +1406,41 @@ mod tests {
             .find(|l| l.contains("COORDINATES_LIST('M6 thread'"))
             .expect("the leader is written");
         assert!(list.contains(&rim), "{list} starts at {rim}");
-    }
 
-    /// Every configuration is written by a script; its export reads back
-    /// every option the dialog was confirmed with, whatever the file's
-    /// extension says.
-    #[test]
-    fn the_every_configuration_script_carries_the_dialogs_options() {
-        let mut draft = ExportDraft {
-            format: ExportFormat::StepNurbs,
-            textures: false,
-            layout: true,
-            ..Default::default()
-        };
-        draft.detail.chord_tolerance = 0.05;
-        draft.detail.angular_tolerance_deg = 12.0;
-        draft.detail.min_edge = Some(0.02);
-        draft.detail.max_edge = Some(1.5);
-        let args = crate::export_args(&draft);
-        let back = crate::export_draft(&core_document::Args(&args), Path::new("a.step")).unwrap();
-        assert_eq!(back.format, ExportFormat::StepNurbs);
-        assert!(!back.textures && back.layout);
-        assert_eq!(back.detail.chord_tolerance, 0.05);
-        assert_eq!(back.detail.angular_tolerance_deg, 12.0);
-        assert_eq!(
-            (back.detail.min_edge, back.detail.max_edge),
-            (Some(0.02), Some(1.5))
+        let mesh_body = doc.create_body(Some("Mesh only".into()));
+        doc.derived_mut()
+            .set_imported_geometry(mesh_body, crate::test_support::geometry(tetra(200.0)));
+        let bodies = bodies_to_export(&doc, |_| true, false);
+        let semantic = export_pmi(&doc, &registry, &bodies, ExportFormat::Step);
+        let path =
+            std::env::temp_dir().join(format!("export-review-{}.step", uuid::Uuid::new_v4()));
+        let file = prepare_files(
+            &bodies,
+            &semantic,
+            vec![(path.clone(), vec![1, 0])],
+            &ExportDraft {
+                format: ExportFormat::Step,
+                ..Default::default()
+            },
+            (None, None),
+        )
+        .unwrap()
+        .remove(0);
+        assert!(!path.exists());
+        assert!(
+            file.previews.is_empty(),
+            "exact formats have no mesh review"
         );
-        let script = every_configuration_script("/t/a", &draft, None);
-        assert!(script.contains(&lua_table(&args)), "{script}");
-        assert!(script.contains("format = \"step_nurbs\""), "{script}");
+        assert_eq!(file.output.written, 1);
+        assert_eq!(file.output.skipped, ["Mesh only"]);
+        let text = String::from_utf8(file.output.bytes).unwrap();
+        assert!(text.contains("FLATNESS_TOLERANCE("));
+        assert!(text.contains("DRAUGHTING_CALLOUT('M6 thread'"), "{text}");
+        let list = text
+            .lines()
+            .find(|line| line.contains("COORDINATES_LIST('M6 thread'"))
+            .expect("the prepared leader is written");
+        assert!(list.contains(&rim), "{list} starts at {rim}");
     }
 
     /// A script's export of everything takes the bodies the dialog's does,
@@ -1351,16 +1565,6 @@ mod tests {
     #[test]
     fn an_export_of_a_file_per_body_writes_each_alone() {
         let mut doc = core_document::Document::new("t");
-        let tetra = |x: f32| TriMesh {
-            positions: vec![
-                [x, 0.0, 0.0],
-                [x + 10.0, 0.0, 0.0],
-                [x, 10.0, 0.0],
-                [x, 0.0, 10.0],
-            ],
-            indices: vec![0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3],
-            ..Default::default()
-        };
         for (name, x) in [("Left", 0.0), ("Right", 50.0)] {
             let body = doc.create_body(Some(name.into()));
             doc.derived_mut()

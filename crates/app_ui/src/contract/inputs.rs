@@ -179,6 +179,7 @@ pub struct UiFrameInputs<'a> {
     pub nav_buttons: u32,
     pub step_import_pending: Option<&'a mut (PathBuf, kernel_api::TessellationSettings)>,
     pub export_pending: Option<&'a mut doc_export::ExportDraft>,
+    pub export_review: Option<&'a super::ExportReview>,
     /// The scripts folder's scripts.
     pub scripts: &'a [crate::script_library::ScriptEntry],
     /// The workbench packages found when the app started, and since.

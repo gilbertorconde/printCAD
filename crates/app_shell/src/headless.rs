@@ -1470,7 +1470,6 @@ endsolid t
     #[test]
     fn the_export_of_every_configuration_writes_one_file_each_and_puts_back_the_active_one() {
         let dir = scratch("every");
-        let script = dir.join("every.lua");
         let setup = r#"
             pc.var.new{name = "Size"}
             pc.var.set{set = "Size", name = "height", formula = "5 mm"}
@@ -1490,16 +1489,26 @@ endsolid t
             format: kernel_ogeom::export::ExportFormat::StepNurbs,
             ..Default::default()
         };
-        let export = doc_export::every_configuration_script(
-            &dir.join("part").display().to_string(),
-            &draft,
+        let doc = run_in_empty_document(&mut registry(), setup, "every").unwrap();
+        let batch = crate::app::export::review::configurations(
+            doc.clone(),
+            dir.join("part.step"),
+            draft,
             None,
+            settings::UserSettings::default(),
+            Default::default(),
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .unwrap();
+        assert_eq!(
+            doc.configurations().unwrap().1.active.as_deref(),
+            Some("Small")
         );
-        let check = r#"
-            assert(pc.config.list().active == "Small", "the active one is back")
-        "#;
-        std::fs::write(&script, format!("{setup}\n{export}\n{check}")).unwrap();
-        assert!(run_file(script, None, Vec::new()), "the script runs");
+        assert!(!dir.join("part-Small.step").exists());
+        assert_eq!(batch.files.len(), 2);
+        for (_, result) in doc_export::commit_files(batch.files) {
+            result.unwrap();
+        }
         for name in ["part-Small.step", "part-Large two.step"] {
             let text = std::fs::read_to_string(dir.join(name)).unwrap();
             assert!(

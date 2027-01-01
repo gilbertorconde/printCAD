@@ -157,7 +157,7 @@ pub fn draw_export_modal(
                     ui.set_width(ui.available_width());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = SPACE_2;
-                        if primary_button(ui, "Export…").clicked() {
+                        if primary_button(ui, "Choose destination…").clicked() {
                             action = DialogAction::Confirmed;
                         }
                         if secondary_button(ui, "Cancel").clicked() {
