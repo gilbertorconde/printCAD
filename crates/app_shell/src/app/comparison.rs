@@ -18,7 +18,7 @@ use std::{
 };
 use uuid::Uuid;
 
-type Snapshot = HashMap<BodyId, Arc<TriMesh>>;
+pub(super) type Snapshot = HashMap<BodyId, Arc<TriMesh>>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Surface {
@@ -27,7 +27,7 @@ enum Surface {
     Removed,
 }
 
-struct Layer {
+pub(super) struct Layer {
     id: Uuid,
     mesh: Arc<TriMesh>,
     surface: Surface,
@@ -43,7 +43,7 @@ impl Layer {
             opacity,
         }
     }
-    fn draw(&self, mode: settings::VisualMode) -> BodySubmission {
+    pub(super) fn draw(&self, mode: settings::VisualMode) -> BodySubmission {
         let colors = mode.colors();
         let (color, highlight) = match self.surface {
             Surface::Common => (COMMON, HighlightState::None),
@@ -171,7 +171,7 @@ fn visible<'a>(doc: &'a Document, builds: &'a Builds) -> impl Iterator<Item = Bo
     })
 }
 
-fn snapshot(doc: &Document, builds: &Builds) -> Snapshot {
+pub(super) fn snapshot(doc: &Document, builds: &Builds) -> Snapshot {
     visible(doc, builds)
         .filter_map(|id| {
             let mesh = if let Some(p) = builds.previews.get(&id) {
@@ -200,7 +200,7 @@ fn snapshot(doc: &Document, builds: &Builds) -> Snapshot {
         .collect()
 }
 
-fn stamp(doc: &Document, builds: &Builds) -> u64 {
+pub(super) fn stamp(doc: &Document, builds: &Builds) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut key = std::collections::hash_map::DefaultHasher::new();
     doc.mutation_seq().hash(&mut key);
@@ -215,6 +215,15 @@ fn stamp(doc: &Document, builds: &Builds) -> u64 {
     key.finish()
 }
 
+pub(super) fn proposal_layers(
+    before: &Document,
+    after: &Document,
+    stop: &AtomicBool,
+) -> Result<Vec<Layer>, String> {
+    let builds = Builds::default();
+    difference(snapshot(before, &builds), snapshot(after, &builds), stop)
+}
+
 pub(super) struct Comparison {
     document: Uuid,
     original: Snapshot,
@@ -226,6 +235,24 @@ pub(super) struct Comparison {
 }
 
 impl Comparison {
+    pub(super) fn capture(document: &Document, builds: &Builds) -> Self {
+        Self::from_snapshot(document.id(), snapshot(document, builds))
+    }
+    pub(super) fn from_snapshot(document: Uuid, original: Snapshot) -> Self {
+        let before = original
+            .values()
+            .map(|mesh| Layer::new(mesh.clone(), Surface::Common, 1.))
+            .collect();
+        Self {
+            document,
+            original,
+            before,
+            view: CompareView::default(),
+            result: None,
+            pending: None,
+            key: None,
+        }
+    }
     pub(super) fn release(&mut self) {
         self.view.held = false;
     }
@@ -290,20 +317,8 @@ impl PrintCadApp {
         let tab = &mut self.session;
         match action {
             CompareAction::Capture => {
-                let original = snapshot(&tab.document, &tab.builds);
-                let before = original
-                    .values()
-                    .map(|m| Layer::new(m.clone(), Surface::Common, 1.))
-                    .collect();
-                tab.tools.comparison = Some(Box::new(Comparison {
-                    document: tab.document.id(),
-                    original,
-                    before,
-                    view: CompareView::default(),
-                    result: None,
-                    pending: None,
-                    key: None,
-                }));
+                tab.tools.comparison =
+                    Some(Box::new(Comparison::capture(&tab.document, &tab.builds)));
             }
             CompareAction::Close => tab.tools.comparison = None,
             CompareAction::Hold(held) => {

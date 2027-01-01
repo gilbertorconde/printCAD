@@ -377,6 +377,7 @@ impl Chat {
             mentions,
             ..
         } = self.queued.remove(0);
+        let mentions = mentions::numbered_in_text(&text, &mentions);
         self.choices_left.clear();
         self.entries.push(ChatEntry::User {
             text: text.clone(),
@@ -928,7 +929,9 @@ mod tests {
         let Some(ChatEntry::User { mentions, .. }) = c.entries.last() else {
             panic!("sent")
         };
-        assert_eq!(mentions, &[block("@selection")]);
+        assert_eq!(mentions.len(), 1);
+        assert_eq!(mentions[0].token, "@selection");
+        assert!(mentions[0].block.contains("\"reference\":1"));
 
         c.entries.clear();
         let whole = block("@selection").block;
@@ -940,6 +943,39 @@ mod tests {
             panic!("replayed")
         };
         assert_eq!(mentions, &[block("@selection")]);
+    }
+
+    #[test]
+    fn edited_queued_text_numbers_geometry_when_it_is_sent() {
+        let mut c = chat();
+        c.mentions = [
+            ("@selection", "selection"),
+            ("@#4", "note"),
+            ("@part.prtcad", "file"),
+        ]
+        .into_iter()
+        .map(|(token, kind)| mentions::mention(token, kind, serde_json::Map::new()))
+        .collect();
+        c.enqueue("@selection before @part.prtcad and @#4".into());
+        let id = c.queued[0].id;
+        c.edit_queued(
+            id,
+            "@part.prtcad then @#4 and @selection and @#4".into(),
+            &[],
+        );
+        end_turn(&mut c, "end_turn");
+        c.send_next(String::new());
+        let Some(ChatEntry::User { text, mentions, .. }) = c.entries.last() else {
+            panic!("sent")
+        };
+        assert_eq!(text, "@part.prtcad then @#4 and @selection and @#4");
+        assert_eq!(mentions.len(), 3);
+        assert_eq!(mentions[0].kind, "file");
+        assert!(!mentions[0].block.contains("\"reference\""));
+        assert_eq!(mentions[1].token, "@#4");
+        assert!(mentions[1].block.contains("\"reference\":1"));
+        assert_eq!(mentions[2].token, "@selection");
+        assert!(mentions[2].block.contains("\"reference\":2"));
     }
 
     /// Stop holds what is queued: the end of the stopped turn sends

@@ -288,8 +288,8 @@ pub enum UiCommand {
     /// A left drag on the orientation cube, orbiting the view.
     CubeDrag(CubeDrag),
     CameraRotate(RotateDelta),
-    /// Stop the kernel job that is running now.
-    CancelKernelJob,
+    /// Stop only the operation whose Cancel button was pressed.
+    CancelKernelJob(u64),
     /// The Preferences dialog applied its draft.
     CommitSettings {
         settings: Box<settings::UserSettings>,
@@ -493,6 +493,12 @@ pub enum UiCommand {
         file: Option<String>,
         session: String,
     },
+    ShowReferences {
+        chat: String,
+        mentions: Vec<assistant::mentions::Mention>,
+        focus: usize,
+    },
+    ClearReferences,
     /// Answer an agent's request for permission, entry `entry` of `chat`.
     AnswerPermission {
         chat: String,
@@ -574,10 +580,14 @@ pub enum UiCommand {
         id: String,
         value: serde_json::Value,
     },
-    /// Run the change held at `index`, or tell its agent no.
+    InspectProposal(uuid::Uuid),
     SettleApproval {
-        index: usize,
+        id: uuid::Uuid,
         allow: bool,
+    },
+    AgentCheckpoint {
+        id: uuid::Uuid,
+        compare: bool,
     },
     /// Make a new script in the scripts folder and open it for editing.
     NewScript,

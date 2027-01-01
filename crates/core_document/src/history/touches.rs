@@ -4,7 +4,7 @@
 //! inverse while the other stays. Where an op's reach is wide or hard to
 //! name (an import, an array of copies) it touches everything.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::op::DocumentOp;
 use crate::{ArrayId, BodyId, ComponentId, FeatureId};
@@ -163,6 +163,67 @@ impl Touches {
             false => (&other.set, &self.set),
         };
         small.iter().any(|touch| large.contains(touch))
+    }
+
+    pub(super) fn features(&self) -> impl Iterator<Item = FeatureId> + '_ {
+        self.set.iter().filter_map(|touch| match touch {
+            Touch::Feature(id) => Some(*id),
+            _ => None,
+        })
+    }
+
+    pub(super) fn bodies(&self) -> impl Iterator<Item = BodyId> + '_ {
+        self.set.iter().filter_map(|touch| match touch {
+            Touch::Body(id) => Some(*id),
+            _ => None,
+        })
+    }
+
+    /// Protect edits made on what these features and bodies feed, even
+    /// when a later payload write does not repeat its dependencies.
+    pub(super) fn include_dependents(&mut self, document: &crate::Document) {
+        let mut owned = HashMap::<BodyId, Vec<FeatureId>>::new();
+        for (id, node) in document.feature_tree().all_nodes() {
+            if let Some(body) = node.body {
+                owned.entry(body).or_default().push(*id);
+            }
+        }
+        let mut copies = HashMap::<BodyId, Vec<BodyId>>::new();
+        for body in document.bodies() {
+            if let Some(source) = body.copy_of {
+                copies.entry(source).or_default().push(body.id);
+            }
+        }
+        let mut pending: Vec<_> = self.set.iter().copied().collect();
+        let mut visited = HashSet::new();
+        while let Some(touch) = pending.pop() {
+            if !visited.insert(touch) {
+                continue;
+            }
+            self.set.insert(touch);
+            let body = match touch {
+                Touch::Feature(id) => {
+                    pending.extend(
+                        document
+                            .feature_tree()
+                            .dependents(id)
+                            .into_iter()
+                            .map(Touch::Feature),
+                    );
+                    document.get_feature_meta(id).and_then(|node| node.body)
+                }
+                Touch::Body(id) => {
+                    if let Some(features) = owned.get(&id) {
+                        pending.extend(features.iter().copied().map(Touch::Feature));
+                    }
+                    Some(id)
+                }
+                _ => None,
+            };
+            if let Some(children) = body.and_then(|body| copies.get(&body)) {
+                pending.extend(children.iter().copied().map(Touch::Body));
+            }
+        }
     }
 
     fn doc(&mut self, setting: &'static str) {

@@ -538,8 +538,8 @@ impl PrintCadApp {
                 return;
             }
             "call" | "lua" | "batch" => {
-                let elsewhere = match self.target_tab(request.chat.as_deref(), args) {
-                    Ok((_, elsewhere)) => elsewhere,
+                let (target, elsewhere) = match self.target_tab(request.chat.as_deref(), args) {
+                    Ok(target) => target,
                     Err(why) => {
                         let _ = request.reply.send(ToolAnswer::error(why));
                         return;
@@ -606,6 +606,10 @@ impl PrintCadApp {
                         &summary,
                     );
                     self.agents.approvals.push(Approval {
+                        id: uuid::Uuid::new_v4(),
+                        tab: target,
+                        review: assistant::Review::Uninspected,
+                        always_ask: access == core_document::AgentAccess::AlwaysAsk,
                         chat: request.chat.clone(),
                         summary,
                         request,
@@ -810,32 +814,7 @@ impl PrintCadApp {
                 return;
             }
         };
-        let job = match request.tool.as_str() {
-            "call" => scripting::Job::Command {
-                id: request
-                    .args
-                    .get("command")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string(),
-                args: request
-                    .args
-                    .get("args")
-                    .and_then(Value::as_object)
-                    .cloned()
-                    .unwrap_or_default(),
-            },
-            "batch" => scripting::Job::Batch(batch_calls(&request.args).unwrap_or_default()),
-            _ => scripting::Job::Script {
-                source: request
-                    .args
-                    .get("source")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string(),
-                name: "an agent's script".to_string(),
-            },
-        };
+        let job = agent_job(&request);
         let single = request.tool == "call";
         self.submit_script_in(
             job,
@@ -846,22 +825,6 @@ impl PrintCadApp {
             },
             tab,
         );
-    }
-
-    /// Settle a held change: run it, or tell the agent the user said no.
-    pub(crate) fn settle_approval(&mut self, index: usize, allow: bool) {
-        if index >= self.agents.approvals.len() {
-            return;
-        }
-        let approval = self.agents.approvals.remove(index);
-        if allow {
-            self.run_tool(approval.request);
-        } else {
-            let _ = approval
-                .request
-                .reply
-                .send(ToolAnswer::error("The user did not allow this change."));
-        }
     }
 
     /// The scene as the user sees it from the current view, as a PNG
@@ -927,6 +890,35 @@ pub(crate) fn changes_elsewhere(id: &str) -> String {
 }
 
 /// A `batch`'s calls, each a command id and its arguments.
+pub(super) fn agent_job(request: &ToolRequest) -> scripting::Job {
+    match request.tool.as_str() {
+        "call" => scripting::Job::Command {
+            id: request
+                .args
+                .get("command")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            args: request
+                .args
+                .get("args")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default(),
+        },
+        "batch" => scripting::Job::Batch(batch_calls(&request.args).unwrap_or_default()),
+        _ => scripting::Job::Script {
+            source: request
+                .args
+                .get("source")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            name: "an agent's script".to_string(),
+        },
+    }
+}
+
 fn batch_calls(args: &Value) -> Result<Vec<(String, core_document::CommandArgs)>, String> {
     let calls = args
         .get("calls")

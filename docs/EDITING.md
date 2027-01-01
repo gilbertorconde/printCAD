@@ -1183,6 +1183,14 @@ is in [AI agents](AI.md).
   returns to the properties below the tree.
 - Recompute (Edit › Recompute, or its button on the status bar) rebuilds
   every body.
+- While the kernel works, the status bar shows the active body and feature
+  when known, elapsed time, and a count or spinner for the current stage.
+  Queued edits count the latest waiting revision of each body, not every
+  intermediate drag position. The status distinguishes a previous preview
+  from a last valid shape while the next model or preview builds.
+  **Cancel** stops only the operation shown, at a safe checkpoint. Newer
+  queued edits still run. After cancelling a rebuild, use **Recompute**
+  to build again without making another edit.
 
 ## Visual states
 

@@ -692,9 +692,7 @@ impl UiLayer {
                 display_unit: inputs.document.display_unit(),
                 pending_imports: inputs.pending_imports,
                 pending_document_open: inputs.pending_document_open,
-                kernel_status: inputs.kernel_status.as_deref(),
-                kernel_cancellable: inputs.kernel_cancellable,
-                kernel_progress: inputs.kernel_progress,
+                operation: inputs.operation.as_ref(),
                 server: &inputs.server,
                 document_saving: inputs.document_saving,
                 export_waiting: inputs.export_waiting,
@@ -745,8 +743,8 @@ impl UiLayer {
         if status.stop_recording {
             out.commands.push(UiCommand::ToggleRecording);
         }
-        if status.cancel_kernel {
-            out.commands.push(UiCommand::CancelKernelJob);
+        if let Some(token) = status.cancel_kernel {
+            out.commands.push(UiCommand::CancelKernelJob(token));
         }
         if status.stop_script {
             out.commands.push(UiCommand::StopScript);
@@ -908,6 +906,7 @@ impl UiLayer {
                 task_open: task,
                 chats: inputs.chats,
                 approvals: inputs.approvals,
+                agent_checkpoints: &inputs.agent_checkpoints,
                 agents: inputs
                     .settings
                     .ai
@@ -920,6 +919,7 @@ impl UiLayer {
                 paste_pressed: inputs.paste_pressed,
                 mentions: &inputs.mentions,
                 past_chats: &inputs.past_chats,
+                references: inputs.references,
             },
             &mut out.commands,
         );

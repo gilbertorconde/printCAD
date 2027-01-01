@@ -213,6 +213,7 @@ impl PrintCadApp {
                 .comparison
                 .as_ref()
                 .is_some_and(|c| c.view.busy)
+            || self.agents.proposal.as_ref().is_some_and(|p| p.busy())
             || self.texture_previews_pending()
             || self.session.jobs.mesh_histories.pending()
             || self
@@ -443,6 +444,7 @@ impl PrintCadApp {
         self.drive_measurement();
         self.drive_scripts(event_loop);
         self.drive_agent_tools();
+        self.drive_proposal();
         self.drive_chats();
         self.drive_picture();
         self.drive_autosave();
@@ -506,6 +508,9 @@ impl PrintCadApp {
         let physical = self.panel_physical();
         let panel_bounds_mm = self.panel_body().and_then(|body| self.body_bounds(body));
         let inertia_references = self.inertia_references();
+        let operation = self.operation_status();
+        self.stats
+            .note_status(operation.as_ref().map_or(&None, |op| &op.stage));
         let host_params = contract::HostCtxParams {
             pixels_per_point: self.pixels_per_point(),
             sketch_palette: self.sketch_palette(),
@@ -552,6 +557,7 @@ impl PrintCadApp {
             let read_only_file = self.current_file_read_only();
             let marking = self.marking_counts();
             let note_card = self.note_card_view();
+            let checkpoint_document = self.session.document.id();
             let mut mentions: Vec<(Uuid, Vec<assistant::mentions::MentionOption>)> = Vec::new();
             for chat in &self.agents.chats {
                 if !mentions.iter().any(|(tab, _)| *tab == chat.tab) {
@@ -678,13 +684,7 @@ impl PrintCadApp {
                         pending_document_open: server_status.opens_in_flight
                             + server_status.saves_in_flight
                             + u32::from(self.session.file.open_rx.is_some()),
-                        kernel_status: {
-                            let status = self.kernel_worker.status();
-                            self.stats.note_status(&status);
-                            status
-                        },
-                        kernel_progress: self.kernel_worker.progress(),
-                        kernel_cancellable: self.kernel_worker.is_cancellable(),
+                        operation,
                         // Field reads, not `&self` methods: `gfx` is borrowed
                         // for the whole block.
                         temporary_view: self.session.tools.temporary.label(),
@@ -757,7 +757,17 @@ impl PrintCadApp {
                         recording: self.scripting.recording.is_some(),
                         chats: &self.agents.chats,
                         approvals: &self.agents.approvals,
+                        agent_checkpoints: self
+                            .session
+                            .tools
+                            .agent_points
+                            .saved
+                            .iter()
+                            .filter(|p| p.before_id() == checkpoint_document)
+                            .map(|p| &p.view)
+                            .collect(),
                         mentions,
+                        references: self.session.tools.references.as_ref().map(|r| &r.view),
                         past_chats,
                         assistant_attention: std::mem::take(&mut self.agents.assistant_attention),
                         paste_pressed: std::mem::take(&mut self.input.paste_pressed),
@@ -1448,12 +1458,18 @@ impl PrintCadApp {
         }
 
         self.selection_paints(&mut all_meshes);
+        let visual_mode = self.user_settings.rendering.visual_mode;
         if self
-            .session
-            .tools
-            .comparison
+            .agents
+            .proposal
             .as_ref()
-            .is_some_and(|c| c.draw(&mut all_meshes, self.user_settings.rendering.visual_mode))
+            .is_some_and(|p| p.draw(&self.session, &mut all_meshes, visual_mode))
+            || self
+                .session
+                .tools
+                .comparison
+                .as_ref()
+                .is_some_and(|c| c.draw(&mut all_meshes, visual_mode))
         {
             self.clip_to_include(&all_meshes);
             data.overlays.clear();
@@ -1461,6 +1477,8 @@ impl PrintCadApp {
             data.marks.clear();
             data.labels.clear();
             data.images.clear();
+        } else {
+            self.draw_references(&mut data, &mut all_meshes);
         }
 
         // The print layout's plates, each the build volume's outline.

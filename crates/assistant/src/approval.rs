@@ -17,8 +17,23 @@ pub struct ToolRequest {
 
 /// A change an agent asked for, waiting for the user's OK.
 pub struct Approval {
+    pub id: uuid::Uuid,
+    pub tab: uuid::Uuid,
+    pub review: Review,
+    pub always_ask: bool,
     pub chat: Option<String>,
     /// What it does, as a line of script.
     pub summary: String,
     pub request: ToolRequest,
+}
+
+/// Only Ready may commit a preview. An unsupported operation still
+/// requires a separate, explicit permission to run without one.
+pub enum Review {
+    Uninspected,
+    Working,
+    Ready(Vec<String>),
+    Incomplete(Vec<String>),
+    Stale(String),
+    Unavailable(String),
 }
