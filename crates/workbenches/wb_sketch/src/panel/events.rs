@@ -211,6 +211,7 @@ impl SketchWorkbench {
 
     fn button_event(&mut self, ctx: &mut WorkbenchRuntimeContext, id: &str) {
         match id {
+            "motion.hide" => self.tab.motions.toggle(),
             "problems" => {
                 let Some(feature) = self.frame_sketch(ctx) else {
                     return;
@@ -226,6 +227,8 @@ impl SketchWorkbench {
                 }
             }
             "solve_now" => self.solve_from_panel(ctx),
+            "suggestion.cancel" => self.tab.suggestion = None,
+            "suggestion.apply" => self.apply_suggestion(ctx),
             "picker.close" => self.tab.sketch_picker = None,
             "picker.merge" => self.merge_sketches(ctx),
             "array.make" => {
@@ -615,6 +618,7 @@ impl SketchWorkbench {
 
     fn choice_event(&mut self, ctx: &mut WorkbenchRuntimeContext, id: &str, index: usize) {
         match id {
+            "motion.show" => self.tab.motions.choose(index),
             "display.labels" => {
                 if let Some((v, _)) = crate::glyphs::DimensionLabels::ALL.get(index) {
                     self.options.dimension_labels = *v;

@@ -5,6 +5,9 @@
 //! sketches *not* being edited. Colors come from the runtime context's
 //! sketch palette.
 
+#[cfg(feature = "egui")]
+pub(crate) mod freedom;
+
 use std::collections::HashSet;
 
 use core_document::{ScreenSpaceMark, ScreenSpaceOverlay, SketchPalette, WorkbenchRuntimeContext};
@@ -615,7 +618,7 @@ fn push_snap_guide(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn push_element(
+pub(crate) fn push_element(
     out: &mut Overlays,
     proj: &SketchProjector,
     pal: &SketchPalette,
