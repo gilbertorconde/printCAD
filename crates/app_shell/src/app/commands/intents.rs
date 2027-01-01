@@ -26,6 +26,9 @@ impl PrintCadApp {
         self.apply_scene_intents(&mut intents);
         self.apply_file_intents(&mut intents, step_import);
         self.apply_switch_and_tabs(&mut intents, event_loop);
+        if let Some(action) = intents.checkpoint.take() {
+            self.checkpoint_action(action, event_loop);
+        }
     }
 
     /// Undo and redo first: they replace what every later intent acts on.
