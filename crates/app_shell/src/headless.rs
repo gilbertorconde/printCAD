@@ -97,7 +97,7 @@ pub fn run(
     };
     let mut host = Headless {
         registry,
-        printing,
+        printing: &printing,
         document,
         file: invocation.open.clone(),
         journal: Some(core_document::history::OpJournal::new(
@@ -203,7 +203,7 @@ fn run_sandboxed(
 ) {
     let mut host = Headless {
         registry: std::mem::take(registry),
-        printing: Default::default(),
+        printing: &Default::default(),
         document,
         file: None,
         journal,
@@ -218,9 +218,9 @@ fn run_sandboxed(
 }
 
 /// The document and the workbenches, with no window.
-struct Headless {
+struct Headless<'a> {
     registry: DocumentService,
-    printing: settings::PrintingSettings,
+    printing: &'a settings::PrintingSettings,
     document: Document,
     file: Option<PathBuf>,
     /// The run's history, each call a step as a run's calls are in the
@@ -330,7 +330,7 @@ fn file_commands() -> Vec<CommandSpec> {
     ]
 }
 
-impl scripting::Host for Headless {
+impl scripting::Host for Headless<'_> {
     fn commands(&self) -> Vec<CommandSpec> {
         let mut out: Vec<CommandSpec> = doc_commands()
             .into_iter()
@@ -356,7 +356,7 @@ impl scripting::Host for Headless {
     }
 }
 
-impl Headless {
+impl Headless<'_> {
     /// The spec of command `id`, found as in [`scripting::Host::commands`]
     /// without making the whole list.
     fn spec(&self, id: &str) -> Option<std::borrow::Cow<'_, CommandSpec>> {
@@ -503,7 +503,7 @@ impl Headless {
                     &args,
                     &self.document,
                     &self.registry,
-                    &self.printing,
+                    self.printing,
                 )
             }
             "file.export" => {
@@ -521,7 +521,7 @@ impl Headless {
                     lay_out(
                         &self.document,
                         &parts,
-                        &LayoutSettings::of(&self.printing),
+                        &LayoutSettings::of(self.printing),
                         &kernel_ogeom::QUERIES,
                         &mut doc_render::print_layout::RestCache::default(),
                     )
@@ -595,7 +595,7 @@ impl build_driver::ShapeReader for ShapeFiles {
     }
 }
 
-impl Headless {
+impl Headless<'_> {
     /// Build every solid that changed, here and now, until nothing is left
     /// to build. The failures, as `{feature, name, error}`.
     fn rebuild(&mut self) -> Vec<Value> {
@@ -692,7 +692,7 @@ mod tests {
         let body = Value::from(empty.create_body(Some("Body".into())).0.to_string());
         let mut host = Headless {
             registry: registry(),
-            printing: Default::default(),
+            printing: &Default::default(),
             document: empty.clone(),
             file: None,
             journal: None,

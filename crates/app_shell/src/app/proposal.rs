@@ -45,7 +45,7 @@ fn prepare(
     stop: &std::sync::atomic::AtomicBool,
 ) -> Result<Prepared, String> {
     let (mut after, registry, output, commands) =
-        crate::headless::propose(before.clone(), job, stop)?;
+        crate::headless::propose(before.clone(), &printing, job, stop)?;
     let mut report = report::report(&before, &after, &registry, &printing);
     if let Some(why) = &output.error {
         if report.is_empty() {

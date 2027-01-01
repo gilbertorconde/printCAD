@@ -333,7 +333,7 @@ fn mesh_bounds(mesh: &TriMesh, placement: core_document::BodyPlacement) -> Optio
 fn bed_finding(
     name: &str,
     bounds: Option<Bounds>,
-    printing: &PrintingSettings,
+    printing: &settings::PrintProfile,
     scale: [f64; 3],
     lines: &mut Vec<String>,
 ) {
@@ -451,14 +451,15 @@ fn print_findings(
     if visible.is_empty() {
         lines.push("Print finding: no visible bodies to assess.".into());
     }
-    if printing.bed_mm.iter().any(|v| !v.is_finite() || *v <= 0.0) {
+    let profile = &printing.active;
+    if profile.bed_mm.iter().any(|v| !v.is_finite() || *v <= 0.0) {
         lines.push("Print bed fit: unavailable: configured bed dimensions must be finite positive millimetres.".into());
         return;
     }
-    let compensation = printing
+    let compensation = profile
         .compensation
         .as_ref()
-        .filter(|_| printing.apply_compensation);
+        .filter(|_| profile.apply_compensation);
     let scale = compensation.map_or([1.0; 3], |c| c.scale);
     if scale.iter().any(|v| !v.is_finite() || *v <= 0.0) {
         lines.push("Print bed fit: unavailable: enabled compensation has a non-finite or non-positive scale.".into());
@@ -466,8 +467,8 @@ fn print_findings(
     }
     lines.push(format!(
         "Print settings: bed {:.3} × {:.3} × {:.3} mm; {} origin; {}; export scale [{:.6}, {:.6}, {:.6}].",
-        printing.bed_mm[0], printing.bed_mm[1], printing.bed_mm[2],
-        if printing.origin_center { "centred" } else { "corner" },
+        profile.bed_mm[0], profile.bed_mm[1], profile.bed_mm[2],
+        if profile.origin_center { "centred" } else { "corner" },
         if printing.slicer_layout { "slicer print layout" } else { "as-modelled positions" },
         scale[0], scale[1], scale[2],
     ));
@@ -521,7 +522,7 @@ fn print_findings(
             bed_finding(
                 &format!("{:?}, plate {}", piece.name, piece.plate + 1),
                 bounds,
-                printing,
+                profile,
                 scale,
                 lines,
             );
@@ -538,7 +539,7 @@ fn print_findings(
             bed_finding(
                 &format!("{:?} (as modelled)", body.name),
                 bounds,
-                printing,
+                profile,
                 scale,
                 lines,
             );
@@ -678,15 +679,18 @@ mod tests {
             .derived_mut()
             .set_imported_geometry(open, crate::test_support::geometry(mesh));
         let printing = PrintingSettings {
-            bed_mm: [100.0, 100.0, 100.0],
-            origin_center: true,
-            apply_compensation: true,
-            compensation: Some(settings::PrintCompensation {
-                scale: [2.0, 1.0, 1.0],
-                holes: 0.0,
-                bosses: 0.0,
-                from: "coupon".into(),
-            }),
+            active: settings::PrintProfile {
+                bed_mm: [100.0, 100.0, 100.0],
+                origin_center: true,
+                apply_compensation: true,
+                compensation: Some(settings::PrintCompensation {
+                    scale: [2.0, 1.0, 1.0],
+                    holes: 0.0,
+                    bosses: 0.0,
+                    from: "coupon".into(),
+                }),
+                ..Default::default()
+            },
             ..PrintingSettings::default()
         };
         let lines = report(&before, &after, &registry, &printing);
@@ -729,7 +733,10 @@ mod tests {
             .set_imported_geometry(mesh_body, crate::test_support::geometry(mesh.clone()));
         after.set_body_print_rest(mesh_body, Some(core_document::PrintRest::AsModelled));
         let printing = PrintingSettings {
-            bed_mm: [50.0, 50.0, 10.0],
+            active: settings::PrintProfile {
+                bed_mm: [50.0, 50.0, 10.0],
+                ..Default::default()
+            },
             slicer_layout: true,
             ..PrintingSettings::default()
         };
