@@ -386,7 +386,12 @@ pub fn draw_release_notice(
 /// The card saying the view is isolated to `shown` (body names), at the
 /// view's bottom middle, with the button that shows everything again.
 /// Whether that button was pressed.
-pub fn draw_isolation(ctx: &Context, viewport: egui::Rect, shown: &[&str]) -> bool {
+pub fn draw_isolation(
+    ctx: &Context,
+    viewport: egui::Rect,
+    shown: &[&str],
+    temporary: bool,
+) -> bool {
     let mut leave = false;
     let names = match shown {
         [one] => (*one).to_string(),
@@ -407,15 +412,22 @@ pub fn draw_isolation(ctx: &Context, viewport: egui::Rect, shown: &[&str]) -> bo
                         ui.spacing_mut().item_spacing.x = SPACE_2;
                         ui_kit::icon::draw(ui, "eye", 14.0, ACCENT);
                         ui.label(
-                            RichText::new(format!("Isolated: {names}"))
-                                .font(sans_medium(FONT_SM))
-                                .color(TEXT1),
+                            RichText::new(if temporary {
+                                names
+                            } else {
+                                format!("Isolated: {names}")
+                            })
+                            .font(sans_medium(FONT_SM))
+                            .color(TEXT1),
                         );
-                        leave = ui_kit::widgets::small_secondary_button(ui, "Show all")
-                            .on_hover_text(
-                                "Leave the isolated view (Escape): what was shown shows again",
-                            )
-                            .clicked();
+                        leave = ui_kit::widgets::small_secondary_button(
+                            ui,
+                            if temporary { "Restore" } else { "Show all" },
+                        )
+                        .on_hover_text(
+                            "Leave the isolated view (Escape): what was shown shows again",
+                        )
+                        .clicked();
                     });
                 });
         });

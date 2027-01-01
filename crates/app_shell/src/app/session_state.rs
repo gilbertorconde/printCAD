@@ -323,6 +323,7 @@ pub(crate) struct Connection {
 pub(crate) struct HostTools {
     pub(super) repair: Option<Box<super::repair::Preview>>,
     pub(super) similar: Option<Box<super::similar::Preview>>,
+    pub temporary: super::temporary_view::TemporaryView,
     /// The measure tool: armed with the points, edges, faces and datums
     /// picked so far, in the order picked.
     pub measure: Option<crate::app::measure::MeasureChain>,

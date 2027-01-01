@@ -200,6 +200,7 @@ impl PrintCadApp {
                 .as_ref()
                 .is_some_and(|c| c.view.pending)
             || self.session.tools.measurements.busy()
+            || self.session.tools.temporary.busy()
             || self
                 .session
                 .tools
@@ -464,6 +465,7 @@ impl PrintCadApp {
         self.call_workbench_on_frame(dt_secs);
         self.drive_orientations();
         self.drive_measurements();
+        self.drive_temporary_view();
         self.drive_impact();
         let viewport_data = self.build_scene_submission(dt_secs);
         self.drive_print_check();
@@ -681,6 +683,7 @@ impl PrintCadApp {
                         kernel_cancellable: self.kernel_worker.is_cancellable(),
                         // Field reads, not `&self` methods: `gfx` is borrowed
                         // for the whole block.
+                        temporary_view: self.session.tools.temporary.label(),
                         export_waiting: self.session.file.export_waiting.is_some(),
                         document_saving: !self.session.file.saves.is_empty()
                             || server_status.saves_in_flight > 0,
@@ -953,8 +956,20 @@ impl PrintCadApp {
                 || self.input.cursor_in_side.is_some())
                 && !ui_layer.pointer_over_floating_ui();
             let pick_result = renderer.latest_pick_result();
-            self.session.hover.body = pick_result.body_id.filter(|_| over_scene);
-            self.session.hover.world_pos = pick_result.world_position.filter(|_| over_scene);
+            let allowed = over_scene
+                && pick_result.body_id.is_none_or(|id| {
+                    self.session
+                        .tools
+                        .temporary
+                        .shows(core_document::BodyId(id))
+                        || self
+                            .session
+                            .document
+                            .body(core_document::BodyId(id))
+                            .is_none()
+                });
+            self.session.hover.body = pick_result.body_id.filter(|_| allowed);
+            self.session.hover.world_pos = pick_result.world_position.filter(|_| allowed);
             self.session.hover.triangle = pick_result
                 .triangle
                 .zip(self.session.hover.body)
@@ -1366,7 +1381,9 @@ impl PrintCadApp {
         // preview colour, faces see-through and edges whole.
         let rendering = &self.user_settings.rendering;
         for (body, preview) in &self.session.builds.previews {
-            if !self.session.document.imported_body_effective_visible(*body) {
+            if !self.session.tools.temporary.shows(*body)
+                || !self.session.document.imported_body_effective_visible(*body)
+            {
                 continue;
             }
             all_meshes.push(BodySubmission {
@@ -1399,6 +1416,7 @@ impl PrintCadApp {
         self.settle_marking();
         if let Some(marking) = &self.session.tools.marking
             && !marking.drawn.indices.is_empty()
+            && self.session.tools.temporary.shows(marking.body)
             && self
                 .session
                 .document
