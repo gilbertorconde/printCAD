@@ -11,19 +11,20 @@ How documents, bodies, sketches and features behave in the app.
   card then opens an XY sketch in it, and the example cards load a ready-made
   model.
 
-## Rendering styles
+## Workspaces
 
-Use **View › Draw style** to change the display without editing the model.
-**Technical illustration** simplifies shading and shows boundaries.
-**X-ray** shows interior geometry through translucent faces. Picking still
-takes the front surface; use the pick-through control to reach behind it.
-**Presentation** replaces the ordinary grid with a ground plane and soft
-shadows under the visible bodies. The floor is not selectable.
+Open **Windows › Workspaces** to switch between Modeling, Sketching,
+Assembly, Inspection, Printing and Focus. This changes the layout, not
+the workbench, camera or document. An open task stays open. Focus folds
+the tree and hides the toolbars; **Windows › Toolbars** brings them back.
+**Previous layout** swaps back to the arrangement you just left.
 
-In **Preferences › Display › Rendering**, adjust **Silhouette width** from
-0 to 4 pixels and turn on **Ambient occlusion** for contact shading. These
-effects start off and pause for wireframe, X-ray and analysis maps. For
-large scenes keep the width at zero, leave occlusion off and use Shaded.
+Resize panels, move the divider between the tree and properties, choose a
+property page and arrange the tool groups. **Save layout as…** remembers
+these choices, the console, assistant and log, toolbar rows, tabs and
+pinned tools. Enter a new name or replace a saved layout, including one
+of the six presets. **Reset or delete** removes a saved arrangement; a
+built-in name then uses its original layout.
 
 ## Files and session
 

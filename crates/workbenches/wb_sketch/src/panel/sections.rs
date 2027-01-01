@@ -146,6 +146,14 @@ impl SketchWorkbench {
                 }
                 .into(),
             );
+            if state.kind == crate::verdict::SolverKind::Conflicting {
+                widgets.push(panel::button(
+                    "conflict.explain",
+                    "Explain conflict",
+                    ButtonStyle::Small,
+                    true,
+                ));
+            }
         }
         if !self.options.auto_update {
             widgets.push(panel::hinted(

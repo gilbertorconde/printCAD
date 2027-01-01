@@ -1,5 +1,7 @@
 pub mod json_file;
 pub mod recent;
+mod workspace;
+pub use workspace::{PanelLayout, PropertyTab, Workspace};
 
 use axes::{AxisPreset, AxisSystem};
 use directories::ProjectDirs;
@@ -72,6 +74,12 @@ pub struct UserSettings {
     /// Where the toolbar groups sit, as the user dragged them.
     #[serde(default)]
     pub toolbars: ToolbarLayout,
+    #[serde(default)]
+    pub hide_toolbars: bool,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub workspaces: BTreeMap<String, Workspace>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_workspace: Option<Workspace>,
     /// The left panel folded to a bar of the history's icons.
     #[serde(default)]
     pub left_panel_folded: bool,
@@ -507,9 +515,6 @@ impl UserSettings {
     /// Where both an old and a new entry exist, the new one stays. A
     /// toolbar layout of another version goes back to the defaults.
     pub fn rename_ids(&mut self, renames: &Renames<'_>) {
-        if self.toolbars.version != TOOLBAR_LAYOUT_VERSION {
-            self.toolbars = ToolbarLayout::default();
-        }
         let workbenches = std::mem::take(&mut self.workbenches);
         let (renamed, kept): (Vec<_>, Vec<_>) = workbenches
             .into_iter()
@@ -531,8 +536,17 @@ impl UserSettings {
                 .entry((renames.command)(&id))
                 .or_insert(keys);
         }
-        for row in &mut self.toolbars.rows {
-            for group in row.iter_mut() {
+        for layout in std::iter::once(&mut self.toolbars).chain(
+            self.workspaces
+                .values_mut()
+                .chain(self.previous_workspace.iter_mut())
+                .map(|w| &mut w.toolbars),
+        ) {
+            if layout.version != TOOLBAR_LAYOUT_VERSION {
+                *layout = ToolbarLayout::default();
+                continue;
+            }
+            for group in layout.rows.iter_mut().flatten() {
                 *group = (renames.group)(group);
             }
         }
@@ -560,6 +574,9 @@ impl Default for UserSettings {
             ai: AiSettings::default(),
             packages: PackageSettings::default(),
             toolbars: ToolbarLayout::default(),
+            hide_toolbars: false,
+            workspaces: BTreeMap::new(),
+            previous_workspace: None,
             left_panel_folded: false,
             workbench_tabs: true,
             workbench_order: Vec::new(),
@@ -1543,6 +1560,10 @@ mod rename_tests {
             .bindings
             .insert("old.pocket".into(), vec!["W".into()]);
         s.toolbars.rows = vec![vec!["wb.old/Make".into(), "std.file".into()]];
+        s.workspaces.insert(
+            "Tools".into(),
+            Workspace::capture(PanelLayout::default(), &s),
+        );
         s.rename_ids(&Renames {
             workbench: &|id| id.replace("wb.old", "wb.new"),
             command: &|id| id.replace("old.", "new."),
@@ -1564,6 +1585,7 @@ mod rename_tests {
         );
         assert!(!s.keyboard.bindings.contains_key("old.pad"));
         assert_eq!(s.toolbars.rows, [vec!["wb.new/Make", "std.file"]]);
+        assert_eq!(s.workspaces["Tools"].toolbars, s.toolbars);
         // A layout saved before versions reads as the first; one of
         // another version is let go.
         let saved: ToolbarLayout = serde_json::from_str(r#"{"rows": [["std.file"]]}"#).unwrap();
