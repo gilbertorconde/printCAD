@@ -403,6 +403,14 @@ by one, taken with their faces or all taken.
 Number fields in task panels step with the mouse wheel over them: a whole
 unit a notch, a tenth with Shift.
 
+**Edit impact.** While editing a solid feature, the task panel lists
+its affected features and bodies. It compares changed parameters and
+body bounds with the start of the edit and lists new build problems.
+**Pending** means the full history or its volume measurement is still
+running. Volumes come from the solid, not the coloured preview. An
+approximate volume is labelled, and a failed build or missing solid
+leaves the change unavailable. Use **Copy report** before closing the task.
+
 **Regions.** A sketch's curves may cross, meet three or more at a point,
 or leave a spur: every closed area between them is a region (two
 overlapping circles make three, the lens and two crescents). By default a
@@ -1086,6 +1094,13 @@ returns to the editable view. **End** releases the original without
 changing the document or its undo history.
 
 ## Undo
+
+Open the arrow next to **Undo** or **Redo** to see your recorded gestures,
+nearest first. Choose a row to include that step and all rows above it.
+For example, choosing the third row undoes three gestures. Redo lists
+them in the order they can be reapplied. An accepted task is one row;
+finish or cancel an open task before jumping. A new edit clears redo.
+Other people's edits are not entries in your history.
 
 Undo steps back through the recorded edits by applying their inverses. Each
 mouse gesture or command is one step, and the history keeps 64 steps. In a

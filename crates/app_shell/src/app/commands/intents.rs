@@ -31,11 +31,15 @@ impl PrintCadApp {
     /// Undo and redo first: they replace what every later intent acts on.
     /// Then the display switches, each a settings change.
     fn apply_history_and_display(&mut self, intents: &mut FrameIntents) {
-        if intents.undo {
-            self.perform_undo();
-        }
-        if intents.redo {
-            self.perform_redo();
+        if let Some(choice) = intents.history_jump {
+            self.perform_history_jump(choice);
+        } else {
+            if intents.undo {
+                self.perform_undo();
+            }
+            if intents.redo {
+                self.perform_redo();
+            }
         }
         let shown = &mut self.user_settings;
         for (asked, switch) in [
