@@ -23,6 +23,7 @@ pub(crate) struct WbCtxParams {
     pub cam_target: [f32; 3],
     pub viewport: (u32, u32, u32, u32),
     pub pixels_per_point: f32,
+    pub sketch_palette: core_document::SketchPalette,
     pub view_proj: Option<[[f32; 4]; 4]>,
     pub min_wall_mm: Option<f64>,
     pub hovered_world_pos: Option<[f32; 3]>,
@@ -71,6 +72,7 @@ impl WbCtxParams {
             WorkbenchRuntimeContext::new(document, self.cam_pos, self.cam_target, self.viewport);
         ctx.view_proj = self.view_proj;
         ctx.pixels_per_point = self.pixels_per_point;
+        ctx.sketch_palette = self.sketch_palette;
         ctx.hovered_world_pos = self.hovered_world_pos;
         ctx.min_wall_mm = self.min_wall_mm;
         ctx.hovered_body_id = self.hovered_body_id;
@@ -111,6 +113,31 @@ pub(crate) enum HookSite {
 }
 
 impl PrintCadApp {
+    pub(crate) fn sketch_palette(&self) -> core_document::SketchPalette {
+        let mode = self.user_settings.rendering.visual_mode;
+        let mut palette = core_document::SketchPalette::default();
+        if mode != settings::VisualMode::Standard {
+            let ink = mode.colors();
+            palette.selected = ink.selected;
+            palette.preselect = ink.candidate;
+            palette.external = ink.external;
+            palette.preview = ink.valid;
+            palette.fully_constrained = ink.valid;
+            palette.conflict = ink.failed;
+            palette.trim = ink.failed;
+            palette.wall = ink.valid;
+            palette.wall_thin = ink.failed;
+            palette.analysis_low = ink.selected;
+            palette.analysis_mid = ink.candidate;
+            palette.analysis_high = ink.failed;
+            if mode == settings::VisualMode::HighContrast {
+                palette.geometry = [1.; 3];
+                palette.pill_fill = [0.; 3];
+            }
+        }
+        palette
+    }
+
     /// Physical pixels per logical UI pixel, with the UI's zoom applied.
     pub(crate) fn pixels_per_point(&self) -> f32 {
         self.gfx
@@ -153,6 +180,7 @@ impl PrintCadApp {
             cam_target: self.session.view.camera.target(),
             viewport: (vp.0 as u32, vp.1 as u32, vp.2, vp.3),
             pixels_per_point: self.pixels_per_point(),
+            sketch_palette: self.sketch_palette(),
             view_proj: Some(self.session.view.camera.view_projection()),
             min_wall_mm: Some(self.user_settings.printing.active.min_wall_mm),
             hovered_world_pos: self.session.hover.world_pos,
@@ -193,6 +221,7 @@ impl PrintCadApp {
             cam_target: self.session.view.camera.target(),
             viewport,
             pixels_per_point: self.pixels_per_point(),
+            sketch_palette: self.sketch_palette(),
             view_proj: Some(self.session.view.camera.view_projection()),
             min_wall_mm: Some(self.user_settings.printing.active.min_wall_mm),
             hovered_world_pos: self.session.hover.world_pos,
