@@ -596,6 +596,8 @@ impl UiLayer {
         let status = status_bar::draw_status_bar(
             ui,
             &status_bar::StatusBarInputs {
+                comparison: inputs.comparison,
+                workspace: inputs.screen == Screen::Workspace,
                 fps: inputs.fps,
                 scene_redraws_per_s: inputs.scene_redraws_per_s,
                 hovered_point: inputs.hovered_point,
@@ -629,6 +631,9 @@ impl UiLayer {
                 mass_material: self.mass_material,
             },
         );
+        if let Some(action) = status.compare {
+            out.commands.push(UiCommand::Compare(action));
+        }
         if let Some(material) = status.mass_material {
             self.mass_material = material;
         }

@@ -1043,6 +1043,21 @@ is in [AI agents](AI.md).
 - Recompute (Edit › Recompute, or its button on the status bar) rebuilds
   every body.
 
+## Compare geometry
+
+Click **Compare** in the status bar before making changes. It keeps the
+visible bodies in this tab. Edit a feature, repair a mesh, import or
+replace geometry, switch configurations or run an assistant edit. Hold
+**Hold original** to see the starting geometry and release to return.
+
+**Show changes** compares the displayed surfaces in both directions.
+Green shows added surfaces, red removed surfaces and grey unchanged ones.
+This is an approximate display comparison, not a volume measurement:
+it samples triangle centres with a 0.01 mm tolerance. Small details can
+fall between samples. Hidden bodies do not participate. **Hide changes**
+returns to the editable view. **End** releases the original without
+changing the document or its undo history.
+
 ## Undo
 
 Undo steps back through the recorded edits by applying their inverses. Each
