@@ -290,6 +290,8 @@ pub(crate) struct GlyphKey {
     pub parked: bool,
     pub lit: std::collections::HashSet<uuid::Uuid>,
     pub bound: std::collections::HashSet<uuid::Uuid>,
+    pub aligned: bool,
+    pub related: Option<std::collections::HashSet<uuid::Uuid>>,
 }
 
 /// What the view draws of the constraint glyphs.

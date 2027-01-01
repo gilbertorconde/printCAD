@@ -575,7 +575,7 @@ impl RowText {
 
 /// An element's size as its row shows it: a line's length, a round's
 /// radius, a point's place; else its kind.
-fn element_value(sketch: &Sketch, geom: &sketch::GeometryElement) -> String {
+pub(super) fn element_value(sketch: &Sketch, geom: &sketch::GeometryElement) -> String {
     use sketch::GeometryElement as G;
     let at = |id| sketch.point_position(id);
     match geom {

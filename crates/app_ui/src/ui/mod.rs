@@ -20,6 +20,7 @@ mod frame;
 mod host_ctx;
 mod hud;
 mod variables_view;
+mod workspaces;
 pub(crate) use hud::VIEW_LAYER;
 mod checkpoints;
 mod legend;
@@ -94,6 +95,7 @@ pub struct UiLayer {
     /// Substring filter over the model tree; UI-local.
     tree_filter: String,
     property_tab: PropertyTab,
+    workspace_save: Option<workspaces::Save>,
     rename_buffer: Option<(TreeItemId, String)>,
     /// What the Physical group takes the inertia about, by name; the
     /// centre of mass when unset or no longer offered.
@@ -257,6 +259,7 @@ impl UiLayer {
             orientation_cube_config: OrientationCubeConfig::default(),
             tree_filter: String::new(),
             property_tab: PropertyTab::default(),
+            workspace_save: None,
             rename_buffer: None,
             inertia_about: None,
             recent_search: String::new(),
