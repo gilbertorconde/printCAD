@@ -80,6 +80,7 @@ pub struct UiFrameInputs<'a> {
     pub status_items: Option<core_document::StatusItems>,
     /// The active workbench's open task, if any.
     pub task: Option<core_document::TaskInfo>,
+    pub edit_impact: Option<&'a str>,
     /// What sits under the cursor in the viewport.
     pub hover_card: Option<HoverCard>,
     /// What is picked in the view when it is more than one thing ("3
@@ -140,6 +141,7 @@ pub struct UiFrameInputs<'a> {
     pub tabs: Vec<super::TabInfo>,
     /// The measure tool is armed.
     pub measuring: bool,
+    pub repair: Option<&'a super::RepairView>,
     pub similar: Option<&'a super::SimilarView>,
     /// The radial menu while the initiating button or key is held.
     pub radial: Option<super::RadialView>,
