@@ -77,6 +77,7 @@ impl Workbench for SketchWorkbench {
             self.tab.armed = None;
         }
         self.take_armed_picks(ctx);
+        self.collect_health(ctx);
         self.drop_stale_wall_check(ctx);
         self.drop_stale_suggestion(ctx);
         self.collect_suggestion(ctx);
@@ -151,6 +152,11 @@ impl Workbench for SketchWorkbench {
                 .suggestion
                 .as_ref()
                 .is_some_and(suggestions::Trial::pending)
+            || self
+                .tab
+                .health
+                .as_ref()
+                .is_some_and(health::Inspection::busy)
     }
 }
 

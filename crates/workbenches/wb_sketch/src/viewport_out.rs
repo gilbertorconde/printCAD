@@ -1041,6 +1041,9 @@ impl SketchWorkbench {
         if let Some(trial) = self.current_suggestion(ctx) {
             trial.draw(&mut out, proj, pal);
         }
+        if let Some(inspection) = self.current_health(ctx) {
+            inspection.draw(&mut out, proj, pal, &feature.sketch);
+        }
         out
     }
 }

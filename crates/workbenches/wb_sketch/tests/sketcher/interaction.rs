@@ -6165,7 +6165,43 @@ fn repair_action_closes_an_imported_outline_and_drops_stale_construction() {
             serde_json::to_value(SketchFeature::new(sketch, plane)).unwrap(),
         )
         .unwrap();
+    h.frames_close = true;
+    h.frame();
+    let before = h.doc.mutation_seq();
     h.activate("sketch.repair");
+    let wait = |h: &mut Harness| {
+        let started = std::time::Instant::now();
+        while h.wb.busy() {
+            h.frame();
+            assert!(
+                started.elapsed().as_secs() < 10,
+                "inspection worker did not finish"
+            );
+            std::thread::yield_now();
+        }
+    };
+    let press = |h: &mut Harness, name: &str| {
+        h.panel_event(bench_api::PanelEvent::Button { id: name.into() })
+    };
+    wait(&mut h);
+    press(&mut h, "health.apply");
+    assert_eq!(h.doc.mutation_seq(), before, "no change without a preview");
+    let mut states = Vec::new();
+    for n in 0..3 {
+        states.push(h.sketch());
+        let seq = h.doc.mutation_seq();
+        press(&mut h, "health.preview");
+        wait(&mut h);
+        assert_eq!(h.doc.mutation_seq(), seq, "the preview is isolated");
+        press(&mut h, "health.apply");
+        h.frame();
+        wait(&mut h);
+        assert_eq!(
+            all_points(&h.sketch()).len(),
+            5 - n,
+            "one join per confirmation"
+        );
+    }
     let repaired = h.sketch();
     let wires = sketch_model::profile::extract_wires(&repaired).unwrap();
     assert_eq!(wires.len(), 1);
@@ -6175,6 +6211,16 @@ fn repair_action_closes_an_imported_outline_and_drops_stale_construction() {
         assert!(!repaired.is_construction(removed));
         assert!(!repaired.is_construction(kept), "a drawn end stays drawn");
     }
+    for expected in states.iter().rev() {
+        h.history(false);
+        assert_eq!(&h.sketch(), expected, "one undo per confirmed join");
+    }
+    assert!(sketch_model::profile::extract_wires(&h.sketch()).is_err());
+    for _ in &states {
+        h.history(true);
+    }
+    assert_eq!(h.sketch(), repaired);
+    assert!(sketch_model::profile::extract_wires(&h.sketch()).is_ok());
 }
 
 #[path = "recording.rs"]

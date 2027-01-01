@@ -236,6 +236,10 @@ impl SketchWorkbench {
             "suggestion.apply" => self.apply_suggestion(ctx),
             "picker.close" => self.tab.sketch_picker = None,
             "picker.merge" => self.merge_sketches(ctx),
+            "health.close" => self.tab.health = None,
+            "health.preview" => self.preview_health(ctx),
+            "health.apply" => self.apply_health(ctx),
+            "health.show" => self.frame_finding(ctx),
             "array.make" => {
                 self.array_selection(ctx);
             }
@@ -637,6 +641,7 @@ impl SketchWorkbench {
                 }
             }
             "display.render_order" => self.options.construction_on_top = index == 1,
+            "health.finding" => self.choose_finding(ctx, index),
             "solver.tolerance" => {
                 if let Some(e) = TOLERANCES.get(index) {
                     self.solver_settings(ctx, serde_json::json!({"tolerance": 10f64.powi(-e)}));
