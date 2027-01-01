@@ -387,7 +387,8 @@ impl PrintCadApp {
     /// press is the measure tool's or lands on a sketch, an edge or an
     /// origin plane.
     pub(crate) fn may_start_box(&self) -> bool {
-        self.session.tools.measure.is_none()
+        !self.display_placements_active()
+            && self.session.tools.measure.is_none()
             && self.session.hover.body.is_none()
             && self.session.hover.edge.is_none()
             && self.session.hover.base_plane.is_none()
@@ -400,6 +401,9 @@ impl PrintCadApp {
     /// (whole bodies unless it asks for faces or edges); Ctrl adds to what
     /// is picked, otherwise the box's catch replaces it.
     pub(crate) fn finish_box_select(&mut self, drag: BoxDrag) {
+        if self.display_placements_active() {
+            return;
+        }
         let target = match self.session.view.pick_filter {
             PickFilter::Faces => Target::Faces,
             PickFilter::Edges => Target::Edges,

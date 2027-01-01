@@ -16,6 +16,7 @@ pub(crate) mod commands;
 mod comparison;
 pub(crate) mod crash;
 pub(crate) mod discovery;
+mod display_placements;
 pub(crate) mod doc_io;
 pub(crate) mod edges;
 pub(crate) mod examples;

@@ -1,7 +1,6 @@
 //! Exploded views kept in the document: ordered steps, each moving some
 //! bodies (turned about an axis, pushed out from a centre, shifted),
-//! played from the assembly as it stands. Showing one moves nothing for
-//! good: the bodies go back when the view closes.
+//! played from the assembly as it stands, without moving any component.
 
 use core_document::{BodyId, BodyPlacement, Document, FeatureId, WorkbenchFeature, WorkbenchId};
 use glam::Vec3;
@@ -84,17 +83,28 @@ impl ExplodedView {
         start: &[(BodyId, BodyPlacement)],
         at: f32,
     ) -> Vec<(BodyId, BodyPlacement)> {
+        self.positions(document, start.iter().copied(), at)
+    }
+
+    pub(crate) fn positions(
+        &self,
+        document: &Document,
+        start: impl Iterator<Item = (BodyId, BodyPlacement)>,
+        at: f32,
+    ) -> Vec<(BodyId, BodyPlacement)> {
         start
-            .iter()
             .map(|(body, placement)| {
-                let mut placed = *placement;
+                let mut placed = placement;
                 for (i, step) in self.steps.iter().enumerate() {
                     let share = (at - i as f32).clamp(0.0, 1.0);
-                    if share > 0.0 && step.bodies.contains(body) {
-                        placed = step.applied(document, *body, placed, share);
+                    if share == 0.0 {
+                        break;
+                    }
+                    if step.bodies.contains(&body) {
+                        placed = step.applied(document, body, placed, share);
                     }
                 }
-                (*body, placed)
+                (body, placed)
             })
             .collect()
     }

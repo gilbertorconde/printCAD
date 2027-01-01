@@ -30,6 +30,15 @@ impl<'a> ToolState<'a> {
 /// What a bench does while it is active: its tools' buttons, the input
 /// it takes, and what it shows over and in the viewport.
 pub trait BenchTools {
+    /// Absolute poses for a viewport inspection. Empty outside a preview;
+    /// manufacturing, persistence and solvers read the model itself.
+    fn display_placements(
+        &self,
+        _document: &crate::Document,
+    ) -> Vec<(crate::BodyId, crate::BodyPlacement)> {
+        Vec::new()
+    }
+
     /// While this bench has an edit session open (`editing_feature` is
     /// `Some`) the view stays square to its plane: orbit off, pan, zoom
     /// and roll on.

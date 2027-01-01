@@ -2,7 +2,7 @@
 
 use crate::{
     AssemblyWorkbench, COUPLING_KIND, JointKind, JointTool, MotionStudy, Picking, Stepping,
-    Studying, Task, all_placements, commands, coupling, exploded, frames::explode, joints, states,
+    Studying, Task, all_placements, commands, coupling, joints, states,
 };
 use core_document::{
     BodyId, HostRequest, InputResult, WorkbenchInputEvent, WorkbenchRuntimeContext,
@@ -61,10 +61,8 @@ impl AssemblyWorkbench {
             Some("asm.couple") => self.make_coupling(ctx),
             Some("asm.explode") => {
                 self.tab.picking = None;
-                let placements = all_placements(ctx);
-                explode(ctx, &placements, 1.0);
+                self.tab.group_seen = ctx.selected_body_id;
                 self.tab.task = Some(Task::Explode {
-                    placements,
                     spread: 1.0,
                     steps: Box::new(Stepping {
                         shift: [0.0, 0.0, 20.0],
@@ -231,8 +229,7 @@ impl AssemblyWorkbench {
         if let Some(Task::Explode { steps, .. }) = &mut self.tab.task
             && steps.playing
             && let Some(count) = steps
-                .view
-                .and_then(|id| exploded::view_of(ctx.document, id))
+                .arrangement(ctx.document)
                 .map(|v| v.steps.len() as f32)
                 .filter(|n| *n > 0.0)
         {
@@ -241,7 +238,6 @@ impl AssemblyWorkbench {
             if steps.at > count {
                 steps.at = 0.0;
             }
-            self.show_steps(ctx);
         }
         #[cfg(feature = "egui")]
         if let Some(Task::Joint { id, .. }) = self.tab.task {

@@ -49,6 +49,9 @@ impl PrintCadApp {
     /// part, a new note waits on the card for its text, on the edge there
     /// or else the face; on nothing, the card goes. Whether to draw again.
     pub(crate) fn note_click(&mut self) -> bool {
+        if self.display_placements_active() {
+            return false;
+        }
         if let Some(id) = self.note_under_cursor() {
             self.open_note_card(id);
             return true;
@@ -305,11 +308,19 @@ impl PrintCadApp {
         let Some(geometry) = self.session.document.derived().imported_geometry(body) else {
             return false;
         };
+        let mut view = Mat4::from_cols_array_2d(&self.session.view.camera.view_projection());
+        if let Some(delta) = super::display_placements::world_delta(
+            &self.session.document,
+            &self.session.drawn.display_placements,
+            body,
+        ) {
+            view *= Mat4::from_cols_array_2d(&delta.matrix());
+        }
         self.session.drawn.note_occlusions.hidden(
             note,
             &geometry.mesh,
             geometry.revision,
-            self.session.view.camera.view_projection(),
+            view.to_cols_array_2d(),
             at,
         )
     }

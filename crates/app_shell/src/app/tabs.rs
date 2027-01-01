@@ -306,6 +306,9 @@ impl PrintCadApp {
             .view
             .camera
             .update_viewport((vp.0 as u32, vp.1 as u32), (vp.2, vp.3));
+        if !outgoing.drawn.display_placements.is_empty() || self.display_placements_active() {
+            self.invalidate_display_picks();
+        }
     }
 }
 
