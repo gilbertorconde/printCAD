@@ -362,6 +362,7 @@ impl UiLayer {
                     || !ctx.selected_parts.is_empty();
                 let busy = inputs.measuring
                     || inputs.similar.is_some()
+                    || inputs.repair.is_some()
                     || inputs.task.is_some()
                     || inputs.editing_feature.is_some()
                     || self.host_task.is_some()
@@ -392,6 +393,7 @@ impl UiLayer {
                 && inputs.task.is_none()
                 && self.host_task.is_none()
                 && inputs.similar.is_none()
+                && inputs.repair.is_none()
                 && !inputs.measuring
             {
                 inputs.selection_path
@@ -844,6 +846,14 @@ impl UiLayer {
     /// The task panel: a bench's task or the application's own.
     fn draw_task(&mut self, ui: &mut Ui, f: &mut FrameIn<'_>, out: &mut FrameOut) {
         let inputs = &mut f.inputs;
+        if let Some(view) = inputs.repair {
+            if inputs.task.is_none() && self.host_task.is_none() && inputs.similar.is_none() {
+                task_panel::draw_repair(ui, view, &mut out.commands);
+                return;
+            }
+            out.commands
+                .push(UiCommand::Repair(crate::contract::RepairAction::Cancel));
+        }
         if let Some(view) = inputs.similar {
             if inputs.task.is_none() && self.host_task.is_none() {
                 task_panel::draw_similar(ui, view, &mut out.commands);
