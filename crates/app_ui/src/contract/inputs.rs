@@ -32,6 +32,7 @@ pub struct UiFrameInputs<'a> {
     pub journal: &'a core_document::history::OpJournal,
     /// Recently opened documents, most recent first.
     pub recent: &'a [RecentEntry],
+    pub fit: Option<&'a super::FitView>,
     /// Autosaved copies a crash left, which the start page offers back.
     pub recoverable: &'a [file_session::recovery::Recoverable],
     pub checkpoints: &'a super::Checkpoints,

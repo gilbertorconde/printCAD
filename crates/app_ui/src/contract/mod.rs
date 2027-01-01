@@ -16,6 +16,8 @@ pub struct AssistantCheckpoint {
 mod actions;
 mod checkpoints;
 mod commands;
+mod fit;
+pub use fit::{FitAction, FitView};
 mod inputs;
 mod measure;
 mod print_check;
