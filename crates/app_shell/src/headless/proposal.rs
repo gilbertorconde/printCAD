@@ -23,7 +23,12 @@ type Proposal = (Document, DocumentService, RunOutput, Vec<String>);
 /// Execute a proposal without touching the live document or consuming its ops.
 /// Runtime and build failures stay in the output so the review can show them.
 /// Setup failures and a proposal cancelled before it starts return an error.
-pub(crate) fn propose(document: Document, job: Job, stop: &AtomicBool) -> Result<Proposal, String> {
+pub(crate) fn propose(
+    document: Document,
+    printing: &settings::PrintingSettings,
+    job: Job,
+    stop: &AtomicBool,
+) -> Result<Proposal, String> {
     if stop.load(Ordering::Relaxed) {
         return Err(scripting::STOPPED.into());
     }
@@ -37,6 +42,7 @@ pub(crate) fn propose(document: Document, job: Job, stop: &AtomicBool) -> Result
         headless: Headless {
             registry,
             document,
+            printing,
             file: None,
             journal: None,
         },
@@ -125,7 +131,7 @@ fn add_error(output: &mut RunOutput, error: &str) {
 }
 
 struct ProposalHost<'a> {
-    headless: Headless,
+    headless: Headless<'a>,
     specs: Vec<CommandSpec>,
     executed: Vec<String>,
     refusal: Option<String>,
@@ -572,6 +578,7 @@ mod tests {
         let original = Document::new("Live");
         let (mut preview, _, output, calls) = propose(
             original.clone(),
+            &Default::default(),
             script(
                 r#"
                 assert(io == nil and os == nil and package == nil and debug == nil)
@@ -629,6 +636,7 @@ mod tests {
         );
         let (mut preview, _, output, calls) = propose(
             Document::new("Live"),
+            &Default::default(),
             script(&source),
             &AtomicBool::new(false),
         )
@@ -647,6 +655,7 @@ mod tests {
         for id in ["doc.picture", "sketch.import_svg"] {
             let (_, _, output, calls) = propose(
                 Document::new("Live"),
+                &Default::default(),
                 Job::Command {
                     id: id.into(),
                     args: core_document::command::object(json!({"path": path})),
@@ -668,6 +677,7 @@ mod tests {
     fn batch_uses_actual_results_and_does_not_reexecute_calls() {
         let (mut preview, _, output, calls) = propose(
             Document::new("Live"),
+            &Default::default(),
             Job::Batch(vec![
                 (
                     "doc.new_body".into(),
@@ -694,6 +704,7 @@ mod tests {
     fn build_failures_and_lua_errors_keep_the_review_output() {
         let (preview, _, output, calls) = propose(
             Document::new("Live"),
+            &Default::default(),
             script(
                 r#"
             local s = pc.sketch.new{plane = "XY"}
@@ -718,6 +729,7 @@ mod tests {
     fn font_paths_are_refused_before_they_can_read_external_files() {
         let (_, _, output, calls) = propose(
             Document::new("Live"),
+            &Default::default(),
             script(
                 r#"
             local s = pc.sketch.new{plane = "XY"}
@@ -746,6 +758,7 @@ mod tests {
             });
             propose(
                 Document::new("Live"),
+                &Default::default(),
                 script("print('running'); while true do end"),
                 &stop,
             )
@@ -754,6 +767,14 @@ mod tests {
         assert_eq!(output.printed, ["running"]);
         assert!(output.error.unwrap().contains(scripting::STOPPED));
         assert!(calls.is_empty());
-        assert!(propose(Document::new("Live"), script("return 1"), &stop).is_err());
+        assert!(
+            propose(
+                Document::new("Live"),
+                &Default::default(),
+                script("return 1"),
+                &stop
+            )
+            .is_err()
+        );
     }
 }
