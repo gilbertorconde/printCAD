@@ -20,6 +20,7 @@ mod host_ctx;
 mod hud;
 mod variables_view;
 pub(crate) use hud::VIEW_LAYER;
+mod checkpoints;
 mod legend;
 mod log_view;
 mod measure;

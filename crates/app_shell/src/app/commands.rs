@@ -59,6 +59,7 @@ struct FrameIntents {
     close_others: Option<uuid::Uuid>,
     save_all: bool,
     revert_tab: Option<uuid::Uuid>,
+    checkpoint: Option<crate::contract::CheckpointAction>,
     /// The answer to the unsaved-edits question.
     unsaved_answer: Option<file_session::Unsaved>,
     /// A close or quit to go on with, the save it waited on written (over
@@ -67,6 +68,7 @@ struct FrameIntents {
     request_workbench: Option<ActiveWorkbench>,
     undo: bool,
     redo: bool,
+    history_jump: Option<core_document::history::HistoryJump>,
     toggle_log_panel: bool,
     set_projection: Option<settings::ProjectionMode>,
     recompute_all: bool,
@@ -132,11 +134,22 @@ impl PrintCadApp {
     ) {
         let mut intents = FrameIntents::default();
         for command in commands {
+            if let Some(label) = self.barrier_command(&command) {
+                self.before_barrier(label, move |app, event_loop, allowed| {
+                    if allowed {
+                        app.apply_ui_commands(vec![command], event_loop);
+                    }
+                });
+                continue;
+            }
             if let Some(call) = crate::app::scripts::recorded_of(&command) {
                 self.record_calls(vec![call]);
             }
             if self.scripting.recording.is_some()
-                && matches!(command, UiCommand::Undo | UiCommand::Redo)
+                && matches!(
+                    command,
+                    UiCommand::Undo | UiCommand::Redo | UiCommand::HistoryJump(_)
+                )
             {
                 app_log::warn(
                     "Undo and Redo are not in the recording: what they took back stays in it",
@@ -216,6 +229,7 @@ impl PrintCadApp {
                 self.session.select_level(level);
                 self.redraw_needed = true;
             }
+            UiCommand::Repair(action) => self.repair_action(action),
             UiCommand::Similar(action) => self.similar_action(action),
             UiCommand::CloseViewportMenu => {
                 self.session.viewport_menu = None;
@@ -333,6 +347,7 @@ impl PrintCadApp {
                 intents.workbench_switch = Some((from, to));
             }
             UiCommand::Undo => intents.undo = true,
+            UiCommand::HistoryJump(choice) => intents.history_jump = Some(choice),
             UiCommand::RunConsole(line) => self.run_console_line(&line),
             UiCommand::RunCommand { id, args } => self.run_palette_command(id, args),
             UiCommand::RunScriptFile(path) => self.run_script_file(&path),
@@ -453,6 +468,7 @@ impl PrintCadApp {
             UiCommand::OpenDropped(paths) => self.open_dropped(paths),
             UiCommand::RecoverDocument(copy) => self.recover_document(copy),
             UiCommand::DiscardRecovery(copy) => self.discard_recovery(copy),
+            UiCommand::Checkpoint(action) => intents.checkpoint = Some(action),
             UiCommand::CloseTab(tab) => intents.close_tab = Some(tab),
             UiCommand::CloseOtherTabs(tab) => intents.close_others = Some(tab),
             UiCommand::SaveAll => intents.save_all = true,
@@ -717,7 +733,13 @@ impl PrintCadApp {
 
     pub(crate) fn apply_tree_selection(&mut self, selection: TreeItemId) {
         self.session.tools.similar = None;
+        if self.session.tools.repair.is_some() {
+            self.session.selection.clear_view();
+        }
         self.session.select_row(selection);
+        if self.session.tools.repair.is_some() {
+            return;
+        }
         if self.user_settings.history_follows_selection
             && let TreeItemId::Feature(id) = selection
         {

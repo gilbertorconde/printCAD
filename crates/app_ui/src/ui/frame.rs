@@ -211,9 +211,22 @@ impl UiLayer {
         if let Some((name, offered)) = &file.mesh_units {
             mesh_units_modal::draw(ui.ctx(), name, *offered, &mut out.commands);
         }
+        let checkpoints = f.inputs.checkpoints.open
+            && f.inputs.unsaved_question.is_none()
+            && file.save_over.is_none()
+            && file.mesh_units.is_none();
+        if checkpoints {
+            checkpoints::draw(
+                ui.ctx(),
+                f.inputs.checkpoints,
+                f.inputs.has_saved_file,
+                &mut out.commands,
+            );
+        }
         if f.inputs.unsaved_question.is_some()
             || file.save_over.is_some()
             || file.mesh_units.is_some()
+            || checkpoints
         {
             ui.input_mut(|i| {
                 i.events.retain(|event| {
@@ -301,6 +314,7 @@ impl UiLayer {
         let menu = menu_bar::draw_menu_bar(
             ui,
             menu_bar::MenuBarInputs {
+                journal: inputs.journal,
                 keymap: &f.keymap,
                 registry: inputs.registry,
                 ctx: &ctx,
@@ -356,6 +370,7 @@ impl UiLayer {
                     || !ctx.selected_parts.is_empty();
                 let busy = inputs.measuring
                     || inputs.similar.is_some()
+                    || inputs.repair.is_some()
                     || inputs.task.is_some()
                     || inputs.editing_feature.is_some()
                     || self.host_task.is_some()
@@ -386,6 +401,7 @@ impl UiLayer {
                 && inputs.task.is_none()
                 && self.host_task.is_none()
                 && inputs.similar.is_none()
+                && inputs.repair.is_none()
                 && !inputs.measuring
             {
                 inputs.selection_path
@@ -681,7 +697,7 @@ impl UiLayer {
     /// The tree and the property panel, and the edits they ask for.
     fn draw_combo(&mut self, ui: &mut Ui, f: &mut FrameIn<'_>, out: &mut FrameOut) {
         let inputs = &mut f.inputs;
-        if inputs.similar.is_some()
+        if (inputs.similar.is_some() || inputs.repair.is_some())
             && ui.available_width() < 2.0 * task_panel::TASK_PANEL_WIDTH + 240.0
         {
             return;
@@ -833,6 +849,14 @@ impl UiLayer {
     /// The task panel: a bench's task or the application's own.
     fn draw_task(&mut self, ui: &mut Ui, f: &mut FrameIn<'_>, out: &mut FrameOut) {
         let inputs = &mut f.inputs;
+        if let Some(view) = inputs.repair {
+            if inputs.task.is_none() && self.host_task.is_none() && inputs.similar.is_none() {
+                task_panel::draw_repair(ui, view, &mut out.commands);
+                return;
+            }
+            out.commands
+                .push(UiCommand::Repair(crate::contract::RepairAction::Cancel));
+        }
         if let Some(view) = inputs.similar {
             if inputs.task.is_none() && self.host_task.is_none() {
                 task_panel::draw_similar(ui, view, &mut out.commands);
@@ -849,6 +873,7 @@ impl UiLayer {
                 host: inputs.host.clone(),
                 active_document_object: inputs.active_document_object,
                 task: inputs.task.as_ref(),
+                edit_impact: inputs.edit_impact,
                 host_task: self.host_task.as_mut().map(|(_, t)| t),
                 picked_faces: &inputs.picked_faces,
                 picked_edges: &inputs.picked_edges,

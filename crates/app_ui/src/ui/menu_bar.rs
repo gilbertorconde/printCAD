@@ -14,6 +14,7 @@ use orientation_cube::CameraSnapView;
 
 /// What the menu bar reads this frame.
 pub struct MenuBarInputs<'a> {
+    pub journal: &'a core_document::history::OpJournal,
     /// The keys each command answers to, shown beside its row.
     pub keymap: &'a super::keymap::Keymap,
     pub registry: &'a DocumentService,
@@ -171,6 +172,64 @@ fn choice_needing_document(
     clicked
 }
 
+fn history_menu(
+    ui: &mut egui::Ui,
+    inputs: &MenuBarInputs<'_>,
+    direction: core_document::history::Direction,
+    commands: &mut Vec<UiCommand>,
+) {
+    use core_document::history::{Direction, HistoryJump};
+    let mut steps = inputs.journal.steps(direction);
+    let first = steps.next().map(|s| s.0);
+    let verb = match direction {
+        Direction::Undo => "Undo",
+        Direction::Redo => "Redo",
+    };
+    let button = ui.add_enabled(
+        inputs.screen == Screen::Workspace && first.is_some(),
+        egui::Button::new("")
+            .frame(false)
+            .min_size(egui::vec2(14., QUICK_BUTTON)),
+    );
+    if let Some(icon) = ui_kit::icon::image(
+        ui.ctx(),
+        "chevron-down",
+        12.,
+        if first.is_some() { TEXT2 } else { TEXT3 },
+    ) {
+        icon.paint_at(
+            ui,
+            egui::Rect::from_center_size(button.rect.center(), egui::Vec2::splat(12.)),
+        );
+    }
+    super::widget_map::note(ui.ctx(), || format!("history:{verb}"), button.rect);
+    let button = button.on_hover_text(format!("{verb} through a recorded step"));
+    let Some(first) = first else { return };
+    egui::Popup::menu(&button).show(|ui| {
+        ui.strong(format!("{verb} through"));
+        egui::ScrollArea::vertical()
+            .max_height(330.)
+            .show(ui, |ui| {
+                for (i, (through, label)) in inputs.journal.steps(direction).enumerate() {
+                    let row = ui.button(format!("{} · {label}", i + 1));
+                    super::widget_map::note(
+                        ui.ctx(),
+                        || format!("history:{verb}:{}", i + 1),
+                        row.rect,
+                    );
+                    if row.clicked() {
+                        commands.push(UiCommand::HistoryJump(HistoryJump {
+                            direction,
+                            first,
+                            through,
+                        }));
+                        ui.close();
+                    }
+                }
+            });
+    });
+}
+
 /// New, Open and Save, then Undo and Redo, as small buttons beside the
 /// app mark; each names its key in its tooltip.
 fn quick_buttons(
@@ -226,6 +285,21 @@ fn quick_buttons(
             super::widget_map::note(ui.ctx(), || format!("button:{binding}"), response.rect);
             if response.clicked() {
                 commands.push(command);
+            }
+            match binding {
+                "edit.undo" => history_menu(
+                    ui,
+                    inputs,
+                    core_document::history::Direction::Undo,
+                    commands,
+                ),
+                "edit.redo" => history_menu(
+                    ui,
+                    inputs,
+                    core_document::history::Direction::Redo,
+                    commands,
+                ),
+                _ => {}
             }
         }
     });
@@ -394,6 +468,19 @@ pub fn draw_menu_bar(
                                 "no document has unsaved edits",
                             ) {
                                 commands.push(UiCommand::SaveAll);
+                            }
+                            let points =
+                                ui.button(RichText::new("Checkpoints…").font(sans(FONT_SM)));
+                            super::widget_map::note(
+                                ui.ctx(),
+                                || "checkpoint:menu".into(),
+                                points.rect,
+                            );
+                            if points.clicked() {
+                                commands.push(UiCommand::Checkpoint(
+                                    crate::contract::CheckpointAction::Show,
+                                ));
+                                ui.close();
                             }
                             if let Some(active) = inputs.active_tab
                                 && item_when(
