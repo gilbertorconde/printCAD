@@ -11,19 +11,20 @@ How documents, bodies, sketches and features behave in the app.
   card then opens an XY sketch in it, and the example cards load a ready-made
   model.
 
-## Interface size
+## Workspaces
 
-In **Preferences › General › Interface**, choose **Compact** for closer
-spacing, **Comfortable** for the standard layout or **Touch-friendly**
-for larger targets. **Interface scale** changes text and icons together
-from 75% to 175%. The window limits the scale when space is tight and
-restores the requested size when enlarged. **Collapse toolbar labels**
-keeps the tool names available on hover.
+Open **Windows › Workspaces** to switch between Modeling, Sketching,
+Assembly, Inspection, Printing and Focus. This changes the layout, not
+the workbench, camera or document. An open task stays open. Focus folds
+the tree and hides the toolbars; **Windows › Toolbars** brings them back.
+**Previous layout** swaps back to the arrangement you just left.
 
-On a narrow window the tree can fold to its icon rail to keep the task
-controls available. Scroll the task for fields that do not fit. Cards
-choose space clear of the drawing and dimensions where possible. Drag an
-editing card to keep it in a different position.
+Resize panels, move the divider between the tree and properties, choose a
+property page and arrange the tool groups. **Save layout as…** remembers
+these choices, the console, assistant and log, toolbar rows, tabs and
+pinned tools. Enter a new name or replace a saved layout, including one
+of the six presets. **Reset or delete** removes a saved arrangement; a
+built-in name then uses its original layout.
 
 ## Files and session
 

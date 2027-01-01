@@ -17,6 +17,7 @@ pub struct MenuBarInputs<'a> {
     pub journal: &'a core_document::history::OpJournal,
     /// The keys each command answers to, shown beside its row.
     pub keymap: &'a super::keymap::Keymap,
+    pub workspace_settings: &'a settings::UserSettings,
     pub registry: &'a DocumentService,
     pub ctx: &'a core_document::WorkbenchRuntimeContext<'a>,
     pub document_name: &'a str,
@@ -72,6 +73,7 @@ pub(super) const GUIDES: &str = "https://gilbertorconde.github.io/printCAD/docs/
 /// Menu-driven requests that are UI-local state rather than app commands.
 #[derive(Default)]
 pub struct MenuBarResult {
+    pub workspace: Option<super::workspaces::Request>,
     pub show_preferences: bool,
     pub show_about: bool,
     /// Help › Check for updates: the Updates page, looking now.
@@ -956,6 +958,66 @@ pub fn draw_menu_bar(
 
                     ui.menu_button(menu_title("Windows"), |ui| {
                         fitted_menu(ui, |ui| {
+                            ui.menu_button(RichText::new("Workspaces").font(sans(FONT_SM)), |ui| {
+                                fitted_menu(ui, |ui| {
+                                    let s = inputs.workspace_settings;
+                                    use super::workspaces::{PRESETS, Request};
+                                    if s.previous_workspace.is_some()
+                                        && item(ui, "Previous layout", None)
+                                    {
+                                        result.workspace = Some(Request::Previous);
+                                    }
+                                    for preset in PRESETS {
+                                        if item(ui, preset.name, None) {
+                                            result.workspace =
+                                                Some(Request::Load(preset.name.into()));
+                                        }
+                                    }
+                                    let mut custom = s
+                                        .workspaces
+                                        .keys()
+                                        .filter(|name| !PRESETS.iter().any(|p| p.name == *name))
+                                        .peekable();
+                                    if custom.peek().is_some() {
+                                        ui.separator();
+                                    }
+                                    for name in custom {
+                                        if item(ui, name, None) {
+                                            result.workspace = Some(Request::Load(name.clone()));
+                                        }
+                                    }
+                                    ui.separator();
+                                    if item(ui, "Save layout as…", None) {
+                                        result.workspace = Some(Request::Save);
+                                    }
+                                    if !s.workspaces.is_empty() {
+                                        ui.menu_button(
+                                            RichText::new("Reset or delete").font(sans(FONT_SM)),
+                                            |ui| {
+                                                fitted_menu(ui, |ui| {
+                                                    for name in s.workspaces.keys() {
+                                                        if item(ui, name, None) {
+                                                            result.workspace =
+                                                                Some(Request::Forget(name.clone()));
+                                                        }
+                                                    }
+                                                });
+                                            },
+                                        );
+                                    }
+                                });
+                            });
+                            if choice(
+                                ui,
+                                !inputs.workspace_settings.hide_toolbars,
+                                "Toolbars",
+                                None,
+                            ) {
+                                commands.push(UiCommand::EditSettings(super::SettingsEdit::set(
+                                    |s| &mut s.hide_toolbars,
+                                    !inputs.workspace_settings.hide_toolbars,
+                                )));
+                            }
                             if choice(ui, inputs.show_log_panel, "Log panel", key("app.log")) {
                                 commands.push(UiCommand::ToggleLogPanel);
                             }

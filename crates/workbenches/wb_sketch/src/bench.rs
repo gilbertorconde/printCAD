@@ -58,6 +58,8 @@ impl Workbench for SketchWorkbench {
         // The picker opens as the bench does, not at the next input.
         self.take_attach_request(ctx);
         self.sync_active_sketch_from_ctx(ctx);
+        #[cfg(feature = "egui")]
+        self.collect_conflict(ctx);
         if self.tab.active_sketch_id.is_some()
             && self.tab.external_refreshed != self.tab.active_sketch_id
         {
@@ -140,6 +142,10 @@ impl Workbench for SketchWorkbench {
 
     /// Background picture analysis or sketch inspection needs another frame.
     fn busy(&self) -> bool {
+        #[cfg(feature = "egui")]
+        if self.tab.panel.conflicts.as_ref().is_some_and(|v| v.busy()) {
+            return true;
+        }
         self.tab.picture_edges.running()
             || self
                 .tab
