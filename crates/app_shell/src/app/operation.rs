@@ -7,12 +7,15 @@ use kernel_worker::Operation;
 
 impl PrintCadApp {
     pub(super) fn operation_status(&self) -> Option<OperationStatus> {
-        let operation = self.kernel_worker.activity()?;
-        let owner = operation.body.and_then(|body| {
-            self.sessions().find(|s| match operation.serial {
-                Some(serial) => s.builds.serials.get(&body) == Some(&serial),
-                None => s.document.body(BodyId(body)).is_some(),
-            })
+        let mut operation = self.kernel_worker.activity()?;
+        let owner = operation.body.as_mut().and_then(|body| {
+            let session = self.session_at(self.tab_index_of_body(body)?)?;
+            if let Some(serial) = operation.serial
+                && session.builds.serials.get(body) != Some(&serial)
+            {
+                return None;
+            }
+            Some(session)
         });
         let queued = self.sessions().map(|s| s.builds.out.waiting_count()).sum();
         Some(describe(
