@@ -971,6 +971,20 @@ borrowed face is:
 A borrowed edge is an axis to turn about, a direction to pad along, or a
 pipe's path.
 
+## Rendering styles
+
+Use **View › Draw style** to change the display without editing the model.
+**Technical illustration** simplifies shading and shows boundaries.
+**X-ray** shows interior geometry through translucent faces. Picking still
+takes the front surface; use the pick-through control to reach behind it.
+**Presentation** replaces the ordinary grid with a ground plane and soft
+shadows under the visible bodies. The floor is not selectable.
+
+In **Preferences › Display › Rendering**, adjust **Silhouette width** from
+0 to 4 pixels and turn on **Ambient occlusion** for contact shading. These
+effects start off and pause for wireframe, X-ray and analysis maps. For
+large scenes keep the width at zero, leave occlusion off and use Shaded.
+
 ## The tree
 
 - Double clicking a feature opens it for editing in the workbench that owns
@@ -1160,6 +1174,21 @@ is in [AI agents](AI.md).
   returns to the properties below the tree.
 - Recompute (Edit › Recompute, or its button on the status bar) rebuilds
   every body.
+
+## Visual states
+
+Choose **Preferences › Display › Rendering › Visual states**. Standard
+uses your face and preview colours. **High contrast** and **Color vision
+friendly** override those paints without replacing the saved choices.
+
+Selected faces use dots. A striped candidate is not yet selected. Linked
+bodies have paired lines. In a sketch, a dashed hover differs from the
+solid selection; external guides are dashed and defining geometry stays
+solid. A failed feature keeps its error marker and explanation in the tree.
+
+**Show changes** marks added surfaces with plus signs and removed surfaces
+with minus signs. Unchanged surfaces stay plain. Analysis maps keep their
+own numerical scales; read the units and limits in the legend.
 
 ## Compare geometry
 
