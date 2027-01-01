@@ -45,6 +45,7 @@ pub enum HostAction {
     Copy,
     Paste,
     Radial,
+    Peek,
     FitAll,
     FitSelection,
     Isolate,
@@ -214,6 +215,13 @@ const HOST: &[HostSpec] = {
             &["Ctrl+,"],
         )),
         spec(Radial, "view.radial", "Radial menu", "View", &["Q"]),
+        spec(
+            Peek,
+            "view.peek",
+            "Peek through the hovered body (hold)",
+            "View",
+            &["Alt+H"],
+        ),
         spec(FitAll, "view.fit_all", "Fit all", "View", &["F"]),
         spec(
             FitSelection,
@@ -395,7 +403,7 @@ const HOST: &[HostSpec] = {
 pub fn host_actions() -> impl Iterator<Item = (&'static str, &'static str, HostAction)> {
     // A hold needs a pointer and a matching release, not a named command.
     HOST.iter()
-        .filter(|spec| spec.action != HostAction::Radial)
+        .filter(|spec| !matches!(spec.action, HostAction::Radial | HostAction::Peek))
         .map(|spec| (spec.id, spec.label, spec.action))
 }
 
@@ -598,27 +606,35 @@ impl Keymap {
             .map(ToString::to_string)
     }
 
-    /// Look up the translated press before the bench or a widget sees it.
-    pub(crate) fn radial_press(
+    /// Look up a translated hold before the bench or a widget sees it.
+    pub(crate) fn hold_press(
         &self,
         event: &egui::Event,
         active: &WorkbenchId,
         numeric: bool,
-    ) -> bool {
+    ) -> Option<HostAction> {
         let egui::Event::Key {
             key,
             modifiers,
             pressed: true,
+            repeat,
             ..
         } = event
         else {
-            return false;
+            return None;
         };
-        *key != egui::Key::Escape
-            && chord_of(*key, *modifiers)
-                .filter(|chord| !numeric || !types_number(*chord))
-                .and_then(|chord| self.lookup(chord, active))
-                .is_some_and(|b| b.target == Target::Host(HostAction::Radial))
+        if *key == egui::Key::Escape {
+            return None;
+        }
+        let chord = chord_of(*key, *modifiers)?;
+        if numeric && types_number(chord) {
+            return None;
+        }
+        match self.lookup(chord, active)?.target {
+            Target::Host(HostAction::Peek) => Some(HostAction::Peek),
+            Target::Host(HostAction::Radial) if !repeat => Some(HostAction::Radial),
+            _ => None,
+        }
     }
 
     /// The keys of every workbench tool and action that has one, by id,
@@ -867,7 +883,10 @@ pub fn take_pressed(
                 return true;
             };
             // Holds are handled at the window event, never a frame later.
-            if binding.target == Target::Host(HostAction::Radial) {
+            if matches!(
+                binding.target,
+                Target::Host(HostAction::Radial | HostAction::Peek)
+            ) {
                 return true;
             }
             if typing && (chord.types_text() || binding.text_owned) {
@@ -959,7 +978,7 @@ pub fn host_outcome(action: HostAction, state: &HostState<'_>) -> HostOutcome {
         Cut => C(UiCommand::Edit(EditCommand::Cut)),
         Copy => C(UiCommand::Edit(EditCommand::Copy)),
         Paste => C(UiCommand::Edit(EditCommand::Paste)),
-        Radial => HostOutcome::Nothing,
+        Radial | Peek => HostOutcome::Nothing,
         FitAll => C(UiCommand::FitView),
         FitSelection => C(UiCommand::FitSelection),
         Isolate => C(UiCommand::Isolate(None)),
@@ -1200,35 +1219,47 @@ mod tests {
     }
 
     #[test]
-    fn a_rebound_radial_hold_leaves_tools_and_typed_numbers_their_keys() {
-        let mut user = KeyboardSettings::default();
-        user.bindings
-            .insert("view.radial".into(), vec!["L".into(), "7".into()]);
-        let map = Keymap::build(&registry(), &user, &[]);
-        let event = |key| egui::Event::Key {
-            key,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        };
-        let one = WorkbenchId::from("wb.one");
-        let two = WorkbenchId::from("wb.two");
-        assert!(map.radial_press(&event(egui::Key::L), &one, false));
-        assert!(!map.radial_press(&event(egui::Key::L), &two, false));
-        assert!(map.radial_press(&event(egui::Key::Num7), &two, false));
-        assert!(!map.radial_press(&event(egui::Key::Num7), &two, true));
-        let focus = KeyFocus {
-            have_document: true,
-            ..KeyFocus::default()
-        };
-        let (hits, left) = press(
-            &map,
-            &[(egui::Key::Num7, egui::Modifiers::NONE, false)],
-            focus,
-        );
-        assert!(hits.is_empty());
-        assert_eq!(left, 1, "no delayed activation from the frame keymap");
+    fn rebound_holds_leave_tools_and_typed_numbers_their_keys() {
+        for (id, action) in [
+            ("view.radial", HostAction::Radial),
+            ("view.peek", HostAction::Peek),
+        ] {
+            let mut user = KeyboardSettings::default();
+            user.bindings
+                .insert(id.into(), vec!["L".into(), "7".into()]);
+            let map = Keymap::build(&registry(), &user, &[]);
+            let event = |key| egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            };
+            let one = WorkbenchId::from("wb.one");
+            let two = WorkbenchId::from("wb.two");
+            assert_eq!(
+                map.hold_press(&event(egui::Key::L), &one, false),
+                Some(action),
+                "{id}"
+            );
+            assert_eq!(map.hold_press(&event(egui::Key::L), &two, false), None);
+            assert_eq!(
+                map.hold_press(&event(egui::Key::Num7), &two, false),
+                Some(action)
+            );
+            assert_eq!(map.hold_press(&event(egui::Key::Num7), &two, true), None);
+            let focus = KeyFocus {
+                have_document: true,
+                ..KeyFocus::default()
+            };
+            let (hits, left) = press(
+                &map,
+                &[(egui::Key::Num7, egui::Modifiers::NONE, false)],
+                focus,
+            );
+            assert!(hits.is_empty());
+            assert_eq!(left, 1, "no delayed activation from the frame keymap");
+        }
     }
 
     #[test]

@@ -595,26 +595,180 @@ impl UiLayer {
         self.task_confirm = true;
     }
 
-    /// A radial shortcut owns both the translated key and any text it typed.
+    /// A hold owns both the translated key and any text it typed.
     /// Return its press immediately, paired by the host with the physical release.
     pub fn on_window_event(
         &mut self,
         window: &Window,
         event: &WindowEvent,
         radial: Option<(&WorkbenchId, bool)>,
-    ) -> (egui_winit::EventResponse, bool) {
+        peek: Option<(&WorkbenchId, bool)>,
+    ) -> (egui_winit::EventResponse, Option<keymap::HostAction>) {
         let start = self.state.egui_input().events.len();
         self.event_start = start;
         let response = self.state.on_window_event(window, event);
-        let held = radial.is_some_and(|(bench, numeric)| {
-            self.state.egui_input().events[start..]
-                .iter()
-                .any(|event| self.keymap.radial_press(event, bench, numeric))
-        });
-        if held {
-            self.state.egui_input_mut().events.truncate(start);
-        }
+        let held = take_hold_input(
+            self.state.egui_input_mut(),
+            start,
+            &self.keymap,
+            radial,
+            peek,
+        );
         (response, held)
+    }
+}
+
+/// Consume only the current window event's translated input, including text.
+fn take_hold_input(
+    input: &mut egui::RawInput,
+    start: usize,
+    keymap: &keymap::Keymap,
+    radial: Option<(&WorkbenchId, bool)>,
+    peek: Option<(&WorkbenchId, bool)>,
+) -> Option<keymap::HostAction> {
+    let held = input.events[start..].iter().find_map(|event| {
+        [
+            (radial, keymap::HostAction::Radial),
+            (peek, keymap::HostAction::Peek),
+        ]
+        .into_iter()
+        .find_map(|(focus, action)| {
+            let (bench, numeric) = focus?;
+            (keymap.hold_press(event, bench, numeric) == Some(action)).then_some(action)
+        })
+    });
+    if held.is_some() {
+        input.events.truncate(start);
+    }
+    held
+}
+
+#[cfg(test)]
+mod hold_input_tests {
+    use super::*;
+    use egui::{Event, Key, Modifiers};
+
+    #[test]
+    fn peek_takes_only_eligible_current_input_and_its_text() {
+        let mut settings = settings::KeyboardSettings::default();
+        settings.bindings.insert(
+            "view.peek".into(),
+            ["Alt+H", "7", "Escape", "Enter", "Ctrl+O"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+        );
+        let map = keymap::Keymap::build(&core_document::DocumentService::default(), &settings, &[]);
+        let bench = WorkbenchId::from("test");
+        let available = Some((&bench, false));
+        let numeric = Some((&bench, true));
+        let cases = [
+            (
+                "press",
+                Key::H,
+                Modifiers::ALT,
+                true,
+                false,
+                available,
+                true,
+            ),
+            (
+                "repeat",
+                Key::H,
+                Modifiers::ALT,
+                true,
+                true,
+                available,
+                true,
+            ),
+            (
+                "release",
+                Key::H,
+                Modifiers::ALT,
+                false,
+                false,
+                available,
+                false,
+            ),
+            (
+                "widget owns input",
+                Key::H,
+                Modifiers::ALT,
+                true,
+                false,
+                None,
+                false,
+            ),
+            (
+                "wrong modifiers",
+                Key::H,
+                Modifiers::NONE,
+                true,
+                false,
+                available,
+                false,
+            ),
+            (
+                "typed number",
+                Key::Num7,
+                Modifiers::NONE,
+                true,
+                false,
+                numeric,
+                false,
+            ),
+            (
+                "reserved escape",
+                Key::Escape,
+                Modifiers::NONE,
+                true,
+                false,
+                available,
+                false,
+            ),
+            (
+                "widget activation",
+                Key::Enter,
+                Modifiers::NONE,
+                true,
+                false,
+                available,
+                true,
+            ),
+            (
+                "another shortcut wins",
+                Key::O,
+                Modifiers::CTRL,
+                true,
+                false,
+                available,
+                false,
+            ),
+        ];
+        for (name, key, modifiers, pressed, repeat, focus, taken) in cases {
+            let mut input = egui::RawInput {
+                events: vec![
+                    Event::Text("earlier input".into()),
+                    Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed,
+                        repeat,
+                        modifiers,
+                    },
+                    Event::Text("h".into()),
+                ],
+                ..Default::default()
+            };
+            let original = input.events.clone();
+            assert_eq!(
+                take_hold_input(&mut input, 1, &map, None, focus),
+                taken.then_some(keymap::HostAction::Peek),
+                "{name}"
+            );
+            let expected = if taken { &original[..1] } else { &original[..] };
+            assert_eq!(input.events, expected, "{name}");
+        }
     }
 }
 
