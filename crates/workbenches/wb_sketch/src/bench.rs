@@ -139,7 +139,7 @@ impl Workbench for SketchWorkbench {
             .collect();
     }
 
-    /// Background analysis needs another frame.
+    /// Background picture analysis or sketch inspection needs another frame.
     fn busy(&self) -> bool {
         #[cfg(feature = "egui")]
         if self.tab.panel.conflicts.as_ref().is_some_and(|v| v.busy()) {
