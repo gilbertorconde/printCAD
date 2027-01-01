@@ -223,8 +223,17 @@ pub fn draw_assistant(
                 rename_row(ui, state, chats, commands);
                 rules_editor(ui, state, document_name, document_rules, commands);
                 ui.separator();
-                for (index, approval) in approvals.iter().enumerate() {
-                    approval_card(ui, index, approval, chats, commands);
+                if !approvals.is_empty() {
+                    egui::ScrollArea::vertical()
+                        .id_salt("approvals")
+                        .max_height((ui.available_height() * 0.65).max(145.))
+                        .show(ui, |ui| {
+                            for approval in approvals {
+                                ui.push_id(approval.id, |ui| {
+                                    approval_card(ui, approval, chats, commands)
+                                });
+                            }
+                        });
                 }
                 let Some(chat) = state
                     .active
@@ -786,7 +795,6 @@ fn empty(
 
 fn approval_card(
     ui: &mut egui::Ui,
-    index: usize,
     approval: &Approval,
     chats: &[Chat],
     commands: &mut Vec<UiCommand>,
@@ -815,7 +823,7 @@ fn approval_card(
             ui.label(RichText::new(description).font(sans(FONT_SM)).color(TEXT1));
         }
         egui::ScrollArea::vertical()
-            .id_salt(("approval", index))
+            .id_salt("request")
             .max_height(140.0)
             .show(ui, |ui| {
                 ui.add(
@@ -828,19 +836,77 @@ fn approval_card(
                     .wrap(),
                 );
             });
-        ui.horizontal(|ui| {
-            if primary_button(ui, "Allow").clicked() {
-                commands.push(UiCommand::SettleApproval { index, allow: true });
+        use assistant::Review;
+        let id = approval.id;
+        let button = |ui: &mut egui::Ui, label: &str, action: &str, primary: bool| {
+            let response = if primary {
+                primary_button(ui, label)
+            } else {
+                secondary_button(ui, label)
+            };
+            super::widget_map::note(
+                ui.ctx(),
+                || format!("proposal:{action}:{id}"),
+                response.rect,
+            );
+            response.clicked()
+        };
+        match &approval.review {
+            Review::Ready(rows) | Review::Incomplete(rows) => {
+                ui.label("Ghost: green added · red removed · gray shared");
+                egui::ScrollArea::vertical()
+                    .id_salt("changes")
+                    .max_height(190.)
+                    .show(ui, |ui| {
+                        for row in rows {
+                            ui.label(row);
+                        }
+                    });
             }
-            if secondary_button(ui, "Deny").clicked() {
-                commands.push(UiCommand::SettleApproval {
-                    index,
-                    allow: false,
+            Review::Stale(why) => {
+                ui.colored_label(WARNING, why);
+            }
+            Review::Unavailable(why) => {
+                ui.colored_label(WARNING, format!("No preview: {why}"));
+            }
+            Review::Working => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Rebuilding a private copy…");
                 });
             }
-            if let Some(chat) = &approval.chat
+            Review::Uninspected => {}
+        }
+        ui.horizontal_wrapped(|ui| {
+            if !matches!(approval.review, Review::Ready(_) | Review::Working)
+                && button(ui, "Inspect changes", "inspect", true)
+            {
+                commands.push(UiCommand::InspectProposal(id));
+            }
+            let label = match approval.review {
+                Review::Ready(_) => Some("Apply"),
+                Review::Uninspected => Some("Allow"),
+                Review::Unavailable(_) | Review::Incomplete(_) => Some("Allow without preview"),
+                _ => None,
+            };
+            if let Some(label) = label
+                && button(
+                    ui,
+                    label,
+                    "apply",
+                    matches!(approval.review, Review::Ready(_)),
+                )
+            {
+                commands.push(UiCommand::SettleApproval { id, allow: true });
+            }
+            if button(ui, "Reject", "reject", false) {
+                commands.push(UiCommand::SettleApproval { id, allow: false });
+            }
+            if !approval.always_ask
+                && matches!(approval.review, Review::Uninspected)
+                && let Some(chat) = &approval.chat
                 && small_secondary_button(ui, "Allow all in this chat")
-                    .on_hover_text("Turn off \"Ask before changes\" for this chat")
+                    .on_hover_text("Turn off Ask before changes for this chat")
                     .clicked()
             {
                 commands.push(UiCommand::SetChatAsk {

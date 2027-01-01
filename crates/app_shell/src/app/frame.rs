@@ -213,6 +213,7 @@ impl PrintCadApp {
                 .comparison
                 .as_ref()
                 .is_some_and(|c| c.view.busy)
+            || self.agents.proposal.as_ref().is_some_and(|p| p.busy())
             || self.texture_previews_pending()
             || self.session.jobs.mesh_histories.pending()
             || self
@@ -443,6 +444,7 @@ impl PrintCadApp {
         self.drive_measurement();
         self.drive_scripts(event_loop);
         self.drive_agent_tools();
+        self.drive_proposal();
         self.drive_chats();
         self.drive_picture();
         self.drive_autosave();
@@ -1438,12 +1440,18 @@ impl PrintCadApp {
         }
 
         self.selection_paints(&mut all_meshes);
+        let visual_mode = self.user_settings.rendering.visual_mode;
         if self
-            .session
-            .tools
-            .comparison
+            .agents
+            .proposal
             .as_ref()
-            .is_some_and(|c| c.draw(&mut all_meshes, self.user_settings.rendering.visual_mode))
+            .is_some_and(|p| p.draw(&self.session, &mut all_meshes, visual_mode))
+            || self
+                .session
+                .tools
+                .comparison
+                .as_ref()
+                .is_some_and(|c| c.draw(&mut all_meshes, visual_mode))
         {
             self.clip_to_include(&all_meshes);
             data.overlays.clear();

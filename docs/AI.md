@@ -244,8 +244,19 @@ tools for files follow its own settings.
 "Ask before changes" (on by default, in Preferences and per chat) holds
 every command that changes the document until you allow it. The held
 change shows at the top of the panel as what the agent says it is for
-and the call it makes, with Allow,
-Deny, and Allow all in this chat, which turns asking off for that chat.
+and the call it makes. **Inspect changes** runs supported modeling commands
+on a private copy. The ghost compares visible surfaces: green additions,
+red removals and translucent gray shared geometry. This is an approximate
+surface comparison, not a volume guarantee. Review the feature and dimension
+changes, measurements, rebuild issues and print findings. **Apply** commits
+the reviewed operations once. Normal undo rules apply: a destructive
+operation can clear history. **Reject** discards the proposal.
+If the tab or source changes, inspect again. Close active tasks first.
+
+**Allow** runs the request directly. Commands requiring external effects
+or window access cannot be previewed; **Allow without preview** runs them
+through the normal permissions. **Allow all in this chat** disables routine
+prompts for that chat, not commands that always require approval.
 Commands that only read (listing bodies, measuring, looking at the view)
 never wait when called on their own; a Lua script is held whatever it
 does.

@@ -27,7 +27,7 @@ enum Surface {
     Removed,
 }
 
-struct Layer {
+pub(super) struct Layer {
     id: Uuid,
     mesh: Arc<TriMesh>,
     surface: Surface,
@@ -43,7 +43,7 @@ impl Layer {
             opacity,
         }
     }
-    fn draw(&self, mode: settings::VisualMode) -> BodySubmission {
+    pub(super) fn draw(&self, mode: settings::VisualMode) -> BodySubmission {
         let colors = mode.colors();
         let (color, highlight) = match self.surface {
             Surface::Common => (COMMON, HighlightState::None),
@@ -200,7 +200,7 @@ fn snapshot(doc: &Document, builds: &Builds) -> Snapshot {
         .collect()
 }
 
-fn stamp(doc: &Document, builds: &Builds) -> u64 {
+pub(super) fn stamp(doc: &Document, builds: &Builds) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut key = std::collections::hash_map::DefaultHasher::new();
     doc.mutation_seq().hash(&mut key);
@@ -213,6 +213,15 @@ fn stamp(doc: &Document, builds: &Builds) -> u64 {
         }
     }
     key.finish()
+}
+
+pub(super) fn proposal_layers(
+    before: &Document,
+    after: &Document,
+    stop: &AtomicBool,
+) -> Result<Vec<Layer>, String> {
+    let builds = Builds::default();
+    difference(snapshot(before, &builds), snapshot(after, &builds), stop)
 }
 
 pub(super) struct Comparison {

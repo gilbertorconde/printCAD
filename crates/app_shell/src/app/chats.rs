@@ -610,14 +610,19 @@ impl PrintCadApp {
             chat.ask = ask;
         }
         if !ask {
-            let held: Vec<usize> = (0..self.agents.approvals.len())
-                .rev()
-                .filter(|i| self.agents.approvals[*i].chat.as_deref() == Some(id))
+            let held: Vec<_> = self
+                .agents
+                .approvals
+                .iter()
+                .filter(|a| {
+                    a.chat.as_deref() == Some(id)
+                        && !a.always_ask
+                        && matches!(a.review, assistant::Review::Uninspected)
+                })
+                .map(|a| a.id)
                 .collect();
-            for index in held.into_iter().rev() {
-                // Run oldest first; indices shift as each one goes.
-                let at = index.min(self.agents.approvals.len().saturating_sub(1));
-                self.settle_approval(at, true);
+            for key in held {
+                self.decide_proposal(key, true);
             }
         }
     }

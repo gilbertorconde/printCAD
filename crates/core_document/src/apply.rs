@@ -329,6 +329,36 @@ impl Document {
         })
     }
 
+    /// Apply reviewed edits captured by [`Self::take_pending_ops`] from a
+    /// clone of this document, as ordinary local edits.
+    ///
+    /// The caller must authorize the edits and verify that the source
+    /// document and tab are still the same and unchanged since cloning.
+    /// `ops` must be the clone's complete captured stream, in order, not
+    /// reconstructed intents or operations from a different baseline.
+    /// This method does not validate permissions or detect a stale source.
+    ///
+    /// Resolved ids, timestamps and payloads are replayed as captured;
+    /// inverses are computed against the live state and recorded through
+    /// the normal journal and outbox paths, including coalescing and
+    /// non-invertible history barriers. Existing pending and unconfirmed
+    /// ops stay in place. Build inputs are marked dirty for local recompute;
+    /// the clone's derived geometry and history are not copied.
+    ///
+    /// No journal boundary is closed here: the host closes the preceding
+    /// gesture and the reviewed gesture separately. This is not a general
+    /// transaction API; invalid patches follow the ordinary replay path
+    /// (warn and skip), without rolling back earlier operations.
+    pub fn apply_reviewed_ops(&mut self, ops: Vec<op::DocumentOp>) {
+        debug_assert!(!self.deriving, "derived state recorded an op");
+        for operation in ops {
+            match self.invert_and_apply_remote(&operation) {
+                Ok(inverse) => self.record_applied(operation, inverse),
+                Err(error) => tracing::warn!("a patch of feature data did not apply: {error}"),
+            }
+        }
+    }
+
     /// Ops captured since the last take. Drained once per frame by the host
     /// and handed to the document server as one batch, which stays
     /// unconfirmed until [`Self::confirm_sent_ops`].

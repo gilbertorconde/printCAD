@@ -574,9 +574,9 @@ pub enum UiCommand {
         id: String,
         value: serde_json::Value,
     },
-    /// Run the change held at `index`, or tell its agent no.
+    InspectProposal(uuid::Uuid),
     SettleApproval {
-        index: usize,
+        id: uuid::Uuid,
         allow: bool,
     },
     /// Make a new script in the scripts folder and open it for editing.
