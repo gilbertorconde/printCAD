@@ -240,6 +240,9 @@ pub(crate) fn document_command(
                             None => json!("auto"),
                             Some(core_document::PrintRest::AsModelled) => json!("as_modelled"),
                             Some(core_document::PrintRest::Face(face)) => json!(face.index),
+                            Some(rest @ core_document::PrintRest::Direction(_)) => {
+                                json!({"down": rest.down()})
+                            }
                         },
                         "material": b.material.as_ref().map(|m| json!({
                             "name": m.name,
@@ -1203,19 +1206,26 @@ pub(super) fn set_body(
 }
 
 /// What `doc.set_body`'s `print_on` asks for: `auto` (or nil) for the
-/// layout's own choice, `as_modelled`, or a flat face as `doc.faces`
-/// numbers it.
+/// layout's own choice, `as_modelled`, a flat face as `doc.faces` numbers
+/// it, or `{down = {x, y, z}}` in the part's local frame.
 fn print_rest_arg(
     document: &core_document::Document,
     body: BodyId,
     on: &Value,
 ) -> Result<Option<core_document::PrintRest>, CommandError> {
     use core_document::PrintRest;
-    const SAYS: &str = "is auto, as_modelled or a flat face's number from doc.faces";
+    const SAYS: &str =
+        "is auto, as_modelled, a flat face's number from doc.faces or {down = {x, y, z}}";
     match on {
         Value::Null => Ok(None),
         Value::String(s) if s == "auto" => Ok(None),
         Value::String(s) if s == "as_modelled" => Ok(Some(PrintRest::AsModelled)),
+        Value::Object(fields) if fields.contains_key("down") => {
+            let down = core_document::command::vec3_of(fields.get("down"), "print_on.down")?;
+            PrintRest::direction(down).map(Some).ok_or_else(|| {
+                CommandError::bad("print_on.down", "must be a finite nonzero direction")
+            })
+        }
         Value::Number(n) => {
             let index = n
                 .as_u64()
