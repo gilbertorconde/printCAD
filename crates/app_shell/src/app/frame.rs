@@ -1147,8 +1147,8 @@ impl PrintCadApp {
         self.drive_print_layout();
 
         self.expire_candidates();
-        self.drive_similar();
         self.drive_repair();
+        self.drive_similar();
         let draw_style = self.user_settings.rendering.draw_style;
         let wireframe = draw_style == settings::DrawStyle::Wireframe;
         let mut imported_meshes = self.body_submissions(wireframe);
