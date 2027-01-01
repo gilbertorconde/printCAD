@@ -915,6 +915,22 @@ pipe's path.
   the history marker by default, including when a file opens partway
   through a build. Hover a row to highlight the faces that feature made
   when the model identifies them.
+- To reconnect an input, right-click the **feature that uses it** and
+  choose **Repair reference…**. Choose the input in the task panel.
+  A dashed cross marks the previous pick when its position is known.
+  Pick one replacement in the view or select a source feature in the
+  tree. **Preview replacement** checks compatibility and rebuilds a
+  private copy. The replacement must resolve where the feature stands
+  in the history. Review the highlighted result and downstream errors.
+  **Done** commits that preview as one undo step. **Cancel** leaves the
+  model alone. Changing the pick invalidates the preview.
+  For example, if a pocket's sketch was deleted, choose its profile,
+  select a closed sketch earlier in the same body, and preview the cut.
+- For a saved reference dimension use the same tree menu. For a stale
+  reading in the Measure card, choose **Repair** instead. Replace the
+  indicated picks with matching geometry and snaps, check the result,
+  then choose **Reconnect**. **Undo repair** belongs to that history row;
+  these readings stay in the tab and are not edits to the file.
 - To add a feature in the middle, right-click its predecessor and choose
   **Insert here**. The body builds through that row. The next feature goes
   immediately after it. Right-click the marked row and choose **Return to

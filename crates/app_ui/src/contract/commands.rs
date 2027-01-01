@@ -213,6 +213,7 @@ pub enum UiCommand {
     },
     /// The viewport's context menu was dismissed or used.
     CloseViewportMenu,
+    Repair(super::RepairAction),
     Similar(super::SimilarAction),
     /// Highlight one Select other row without changing the selection.
     PreviewOther(Option<usize>),
