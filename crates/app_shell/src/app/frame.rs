@@ -197,6 +197,12 @@ impl PrintCadApp {
             || self
                 .session
                 .tools
+                .print_report
+                .as_ref()
+                .is_some_and(|report| report.busy())
+            || self
+                .session
+                .tools
                 .comparison
                 .as_ref()
                 .is_some_and(|c| c.view.busy)
@@ -445,6 +451,7 @@ impl PrintCadApp {
         self.drive_measurements();
         self.drive_impact();
         let viewport_data = self.build_scene_submission(dt_secs);
+        self.drive_print_check();
         let (measure_bar, measure_dimensions) = self.measure_view();
         if self.session.screen == crate::contract::Screen::Start {
             self.frame_submission.bodies.clear();
@@ -573,6 +580,7 @@ impl PrintCadApp {
                     contract::UiFrameInputs {
                         screen: self.session.screen,
                         comparison: self.session.tools.comparison.as_ref().map(|c| c.view),
+                        print_report: self.session.tools.print_report.as_ref().map(|r| &r.view),
                         split_view: self.session.view.split
                             && self
                                 .session

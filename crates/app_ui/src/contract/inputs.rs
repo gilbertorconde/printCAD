@@ -23,6 +23,7 @@ pub struct HoverCard {
 pub struct UiFrameInputs<'a> {
     pub screen: Screen,
     pub comparison: Option<super::CompareView>,
+    pub print_report: Option<&'a super::PrintReport>,
     /// The view is split: scans in the viewport, the other bodies in a
     /// pane beside it.
     pub split_view: bool,
