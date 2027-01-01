@@ -10,6 +10,8 @@
 mod actions;
 mod checkpoints;
 mod commands;
+mod fit;
+pub use fit::{FitAction, FitView};
 mod inputs;
 mod measure;
 mod orientations;

@@ -339,6 +339,7 @@ pub(crate) struct HostTools {
         std::cell::RefCell<std::collections::HashMap<(uuid::Uuid, u64, u32), Option<f64>>>,
     /// The note tool is armed: a click on a part puts a note there.
     pub note_tool: bool,
+    pub(super) fit: Option<Box<super::fit::Assistant>>,
     pub(super) comparison: Option<Box<super::comparison::Comparison>>,
     pub(super) print_report: Option<Box<super::print_check::Report>>,
     /// The note card, open on a new note or one in the document.
