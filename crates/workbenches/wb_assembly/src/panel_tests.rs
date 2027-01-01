@@ -4,7 +4,7 @@
 use super::*;
 use crate::test_support::{activate, context};
 use crate::tests::{face_up, frame, scene, task_frame};
-use core_document::{Document, Recorded, Workbench};
+use core_document::{BenchFeatures, BenchTools, Document, Recorded, Workbench};
 
 /// The bench with `task` open.
 fn with_task(task: Task) -> AssemblyWorkbench {
@@ -556,34 +556,42 @@ fn the_exploded_view_spreads_bodies_and_keeps_its_steps_as_asm_exploded_view() {
     let (mut doc, base, part) = scene();
     let placements = crate::all_placements(&context(&mut doc));
     let mut wb = with_task(Task::Explode {
-        placements: placements.clone(),
         spread: 0.0,
         steps: Box::default(),
     });
     draws(&mut wb, &mut doc);
-    let mut by_hand = doc.clone();
-    crate::explode(&mut context(&mut by_hand), &placements, 1.5);
+    let seq = doc.mutation_seq();
     send(&mut wb, &mut doc, number("spread", 1.5));
-    assert_eq!(doc.body_placement(part), by_hand.body_placement(part));
-    assert_eq!(doc.body_placement(base), by_hand.body_placement(base));
+    assert_eq!(
+        wb.display_placements(&doc)[1].1.translation,
+        [52.5, 0., 70.]
+    );
+    assert_eq!(doc.body_placement(part), placements[1].1);
+    assert_eq!(doc.body_placement(base), placements[0].1);
+    assert_eq!(doc.mutation_seq(), seq);
     assert_eq!(value_of(&widgets(&wb, &mut doc), "spread"), 1.5);
 
-    // Bodies clicked: the panel turns to the steps.
+    // Picking a body keeps the separation until the first custom step.
     if let Some(Task::Explode { steps, .. }) = &mut wb.tab.task {
         steps.picked = vec![part];
     }
     let panel = widgets(&wb, &mut doc);
-    assert!(field(&panel, "spread").is_none());
+    assert_eq!(value_of(&panel, "spread"), 1.5);
     assert!(field(&panel, "add_step").is_some());
     draws(&mut wb, &mut doc);
     send(&mut wb, &mut doc, number("shift_2", 10.0));
-    let (_, recorded) = send(&mut wb, &mut doc, button("add_step"));
+    send(&mut wb, &mut doc, button("add_step"));
+    send(&mut wb, &mut doc, text("name", "Service"));
+    assert_eq!(doc.mutation_seq(), seq);
+    assert_eq!(wb.display_placements(&doc)[1].1.translation, [30., 0., 50.]);
+    let (_, recorded) = send(&mut wb, &mut doc, button("save_view"));
     assert_eq!(recorded.len(), 1);
     assert_eq!(recorded[0].id, "asm.exploded_view");
     let Some(Task::Explode { steps, .. }) = &wb.tab.task else {
         panic!("still open");
     };
     let view = steps.view.expect("the view is kept");
+    assert_eq!(doc.get_feature_meta(view).unwrap().name, "Service");
     assert_eq!(recorded[0].result, serde_json::json!(view.0.to_string()));
     let kept = crate::exploded::view_of(&doc, view).unwrap();
     assert_eq!(kept.steps.len(), 1);
@@ -591,21 +599,33 @@ fn the_exploded_view_spreads_bodies_and_keeps_its_steps_as_asm_exploded_view() {
     assert_eq!(kept.steps[0].shift, [0.0, 0.0, 10.0]);
     // Played to its end: the part shifted, the base where it sat.
     assert!(close_to(
-        doc.body_placement(part).translation,
+        wb.display_placements(&doc)[1].1.translation,
         [30.0, 0.0, 50.0]
     ));
     assert_eq!(doc.body_placement(base), placements[0].1);
+    assert_eq!(doc.body_placement(part), placements[1].1);
     assert_eq!(value_of(&widgets(&wb, &mut doc), "at"), 1.0);
 
     send(&mut wb, &mut doc, number("at", 0.0));
     assert!(close_to(
-        doc.body_placement(part).translation,
+        wb.display_placements(&doc)[1].1.translation,
         [30.0, 0.0, 40.0]
     ));
     send(&mut wb, &mut doc, button("play"));
     assert!(matches!(&wb.tab.task, Some(Task::Explode { steps, .. }) if steps.playing));
 
-    let (_, recorded) = send(&mut wb, &mut doc, button("remove_step:0"));
+    send(&mut wb, &mut doc, button("play"));
+    send(&mut wb, &mut doc, button("edit_step:0"));
+    send(&mut wb, &mut doc, number("shift_0", -12.));
+    send(&mut wb, &mut doc, button("save_step"));
+    assert_eq!(crate::exploded::view_of(&doc, view).unwrap(), kept);
+    send(&mut wb, &mut doc, button("save_view"));
+    assert_eq!(
+        crate::exploded::view_of(&doc, view).unwrap().steps[0].shift,
+        [-12., 0., 10.]
+    );
+    send(&mut wb, &mut doc, button("remove_step:0"));
+    let (_, recorded) = send(&mut wb, &mut doc, button("save_view"));
     assert_eq!(recorded[0].args["steps"], serde_json::json!([]));
     assert!(
         crate::exploded::view_of(&doc, view)
@@ -653,9 +673,7 @@ fn drawn_texts(wb: &mut AssemblyWorkbench, doc: &mut Document, width: f32) -> Ve
 #[test]
 fn an_exploded_step_says_what_it_does_and_its_remove_button_keeps_one_line() {
     let (mut doc, base, part) = scene();
-    let placements = crate::all_placements(&context(&mut doc));
     let mut wb = with_task(Task::Explode {
-        placements,
         spread: 0.0,
         steps: Box::default(),
     });
@@ -1254,4 +1272,31 @@ fn a_motion_is_worked_out_kept_as_asm_motion_and_scrubbed() {
     assert!(!studying(&wb).playing);
     send(&mut wb, &mut doc, button("remove_drive:0"));
     assert!(studying(&wb).draft.drives.is_empty());
+}
+
+#[test]
+fn named_exploded_spread_reopens_at_the_saved_offsets_without_moving_parts() {
+    let (mut doc, base, part) = scene();
+    let mut wb = AssemblyWorkbench::default();
+    let original = [base, part].map(|id| doc.body_placement(id));
+    activate(&mut wb, &mut context(&mut doc), "asm.explode");
+    send(&mut wb, &mut doc, number("spread", 0.5));
+    let shown = wb.display_placements(&doc);
+    send(&mut wb, &mut doc, text("name", "Fasteners"));
+    let (_, recorded) = send(&mut wb, &mut doc, button("save_view"));
+    let id = FeatureId(uuid::Uuid::parse_str(recorded[0].result.as_str().unwrap()).unwrap());
+    wb.finish_editing(&mut context(&mut doc));
+    assert_eq!(doc.get_feature_meta(id).unwrap().name, "Fasteners");
+    let seq = doc.mutation_seq();
+    wb.open_task(&mut context(&mut doc), id);
+    assert_eq!(wb.display_placements(&doc), shown);
+    send(&mut wb, &mut doc, button("edit_step:0"));
+    send(&mut wb, &mut doc, number("shift_1", 100.));
+    send(&mut wb, &mut doc, button("save_step"));
+    assert_ne!(wb.display_placements(&doc), shown);
+    wb.finish_editing(&mut context(&mut doc));
+    wb.open_task(&mut context(&mut doc), id);
+    assert_eq!(wb.display_placements(&doc), shown);
+    assert_eq!(doc.mutation_seq(), seq);
+    assert_eq!([base, part].map(|id| doc.body_placement(id)), original);
 }

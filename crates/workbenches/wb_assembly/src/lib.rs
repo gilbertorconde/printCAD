@@ -71,8 +71,6 @@ pub use solve::{
 pub use states::{AssemblyState, STATE_KIND};
 pub use sweep_check::MotionClash;
 
-use frames::explode;
-
 /// A joint being made: the kind, and the first face once picked.
 #[derive(Debug, Clone)]
 struct Picking {
@@ -116,6 +114,10 @@ pub(crate) type Frames = Vec<(f32, Vec<(BodyId, BodyPlacement)>)>;
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Stepping {
     view: Option<FeatureId>,
+    name: String,
+    editing: Option<usize>,
+    draft: Option<ExplodedView>,
+    before: Option<ExplodedView>,
     at: f32,
     picked: Vec<BodyId>,
     shift: [f32; 3],
@@ -128,6 +130,18 @@ pub(crate) struct Stepping {
     /// mm; none at 0.
     radial: f32,
     playing: bool,
+}
+
+impl Stepping {
+    fn arrangement(
+        &self,
+        document: &core_document::Document,
+    ) -> Option<std::borrow::Cow<'_, ExplodedView>> {
+        if let Some(view) = &self.draft {
+            return Some(std::borrow::Cow::Borrowed(view));
+        }
+        exploded::view_of(document, self.view?).map(std::borrow::Cow::Owned)
+    }
 }
 
 /// An axis copies are turned about: a point on it, its direction, and
@@ -168,13 +182,8 @@ enum Task {
         around: Option<BodyId>,
         clearance: Option<f32>,
     },
-    /// The bodies spread apart to show how they go together; they go back
-    /// to `placements` when it closes.
-    Explode {
-        placements: Vec<(BodyId, BodyPlacement)>,
-        spread: f32,
-        steps: Box<Stepping>,
-    },
+    /// The spread or steps shown over the current assembly.
+    Explode { spread: f32, steps: Box<Stepping> },
     /// Every part and how many of it.
     Parts,
     /// A motion over time being set up or played.
@@ -583,7 +592,6 @@ impl Workbench for AssemblyWorkbench {
         self.tab.picking = None;
         self.tab.checking = None;
         self.tab.measuring = None;
-        self.put_back_explosion(ctx);
         self.tab.task = None;
     }
 }
@@ -694,12 +702,18 @@ impl BenchFeatures for AssemblyWorkbench {
         self.tab.picking = None;
         self.tab.checking = None;
         self.tab.measuring = None;
-        self.put_back_explosion(ctx);
         self.tab.task = None;
     }
 }
 
 impl BenchTools for AssemblyWorkbench {
+    fn display_placements(
+        &self,
+        document: &core_document::Document,
+    ) -> Vec<(BodyId, BodyPlacement)> {
+        self.preview_placements(document)
+    }
+
     fn viewport(&self, ctx: &WorkbenchRuntimeContext) -> core_document::ViewportOutput {
         core_document::ViewportOutput {
             meshes: self.overlay_meshes(ctx, ctx.active_document_object),
