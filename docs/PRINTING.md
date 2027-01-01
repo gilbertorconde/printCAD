@@ -273,6 +273,25 @@ folder it asks for; laid out for printing, each copy gets its own file
 ("Bracket 1", "Bracket 2"). Files of the same name already in the folder
 are replaced, each written whole or not at all, as every export is.
 
+After you choose the destination, **Export preview** shows what will be
+written. For **Send to slicer**, review the handoff before the slicer opens.
+Check the units, scale and compensation, copies and plates, texture settings,
+and any exclusions or incomplete builds. A task's translucent tool is not
+exported. Finish the task first if later features are missing.
+
+For STL and 3MF, the image shows the generated triangles, not the display
+mesh. File sizes are the encoded byte counts. When available, deviation is
+the largest distance sampled from up to 256 triangles per body to the
+source solid, not an upper bound. It is unavailable for mesh-only bodies,
+modified surfaces or incomplete distance evidence. STL coordinates are in
+millimetres but the format has no unit tag.
+
+Use **Next** to review multiple files. **Write files** or **Send to slicer**
+uses the reviewed bytes. Cancel to discard them. Each file is written
+atomically, not the batch as a whole. Configuration previews rebuild on a
+copy without changing the active configuration. Direct script exports to
+an explicit path do not open a dialog.
+
 For STL and 3MF, **Minimum edge** stops refinement before a split makes a
 shorter edge. It does not remove short trims. **Maximum edge** limits
 triangle edges in millimetres on exact bodies, including flat faces.
