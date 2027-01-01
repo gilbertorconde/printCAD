@@ -60,6 +60,7 @@ pub(crate) mod sixdof;
 pub(crate) mod step_import;
 pub(crate) mod tabs;
 pub(crate) mod task_step;
+mod temporary_view;
 pub(crate) mod textures;
 pub(crate) mod undo_host;
 pub(crate) mod unsaved;

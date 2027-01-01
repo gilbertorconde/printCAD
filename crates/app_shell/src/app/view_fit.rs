@@ -153,14 +153,24 @@ impl PrintCadApp {
             .previews
             .iter()
             .filter(|(body, _)| {
-                self.session
-                    .document
-                    .imported_body_effective_visible(**body)
+                self.session.tools.temporary.shows(**body)
+                    && self
+                        .session
+                        .document
+                        .imported_body_effective_visible(**body)
             })
             .filter_map(|(_, preview)| preview.tool.bounds())
             .map(|(lo, hi)| (Vec3::from_array(lo), Vec3::from_array(hi)));
-        document_imported_aabb(&self.session.document)
-            .into_iter()
+        self.session
+            .document
+            .derived()
+            .imported_geometries()
+            .filter(|(id, _)| {
+                self.session.tools.temporary.shows(**id)
+                    && self.session.document.imported_body_effective_visible(**id)
+            })
+            .filter_map(|(_, g)| g.bounds())
+            .map(|(a, b)| (Vec3::from_array(a), Vec3::from_array(b)))
             .chain(previews)
             .reduce(|(lo, hi), (a, b)| (lo.min(a), hi.max(b)))
     }
