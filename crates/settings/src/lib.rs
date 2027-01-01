@@ -898,6 +898,11 @@ pub struct RenderingSettings {
     /// How every body in the scene is drawn.
     #[serde(default)]
     pub draw_style: DrawStyle,
+    /// Width of silhouette emphasis in display pixels; zero disables it.
+    #[serde(default)]
+    pub silhouette_px: f32,
+    #[serde(default)]
+    pub ambient_occlusion: bool,
     /// Whether the annotations imported files carry (dimensions,
     /// tolerances, datums, notes) are drawn over the scene.
     #[serde(default = "default_show_annotations")]
@@ -972,13 +977,19 @@ pub enum DrawStyle {
     /// Face-boundary edges alone, nothing filled; a mesh with no such
     /// edges (a scan) shows its triangles.
     Wireframe,
+    Technical,
+    Xray,
+    Presentation,
 }
 
 impl DrawStyle {
-    pub const ALL: [DrawStyle; 3] = [
+    pub const ALL: [DrawStyle; 6] = [
         DrawStyle::ShadedEdges,
         DrawStyle::Shaded,
         DrawStyle::Wireframe,
+        DrawStyle::Technical,
+        DrawStyle::Xray,
+        DrawStyle::Presentation,
     ];
 
     pub fn label(self) -> &'static str {
@@ -986,6 +997,9 @@ impl DrawStyle {
             DrawStyle::ShadedEdges => "Shaded with edges",
             DrawStyle::Shaded => "Shaded",
             DrawStyle::Wireframe => "Wireframe",
+            DrawStyle::Technical => "Technical illustration",
+            DrawStyle::Xray => "X-ray",
+            DrawStyle::Presentation => "Presentation",
         }
     }
 }
@@ -1089,6 +1103,8 @@ impl Default for RenderingSettings {
             preview_color: default_preview_color(),
             preview_opacity: default_preview_opacity(),
             draw_style: DrawStyle::default(),
+            silhouette_px: 0.,
+            ambient_occlusion: false,
             show_annotations: default_show_annotations(),
             show_grid: false,
             grid_plane: GridPlane::default(),

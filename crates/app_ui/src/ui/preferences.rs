@@ -638,6 +638,8 @@ fn reset_group(state: &mut PreferencesState) {
             state.draft.rendering.show_origin_lines = defaults.rendering.show_origin_lines;
             state.draft.rendering.solid_section_caps = defaults.rendering.solid_section_caps;
             state.draft.rendering.msaa_samples = defaults.rendering.msaa_samples;
+            state.draft.rendering.silhouette_px = defaults.rendering.silhouette_px;
+            state.draft.rendering.ambient_occlusion = defaults.rendering.ambient_occlusion;
             state.draft.rendering.curve_step_deg = defaults.rendering.curve_step_deg;
             state.draft.rendering.min_edge = defaults.rendering.min_edge;
             state.draft.rendering.max_edge = defaults.rendering.max_edge;
