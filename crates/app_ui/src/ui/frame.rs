@@ -663,6 +663,7 @@ impl UiLayer {
             ui,
             &status_bar::StatusBarInputs {
                 comparison: inputs.comparison,
+                visual_mode: settings.rendering.visual_mode,
                 workspace: inputs.screen == Screen::Workspace,
                 fps: inputs.fps,
                 scene_redraws_per_s: inputs.scene_redraws_per_s,

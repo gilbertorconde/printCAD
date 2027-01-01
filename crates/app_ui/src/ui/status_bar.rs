@@ -17,6 +17,7 @@ use crate::contract::ServerBadge;
 pub struct StatusBarInputs<'a> {
     pub workspace: bool,
     pub comparison: Option<crate::contract::CompareView>,
+    pub visual_mode: settings::VisualMode,
     pub fps: Option<f32>,
     pub scene_redraws_per_s: u32,
     pub hovered_point: Option<[f32; 3]>,
@@ -262,6 +263,7 @@ pub fn draw_status_bar(ui: &mut egui::Ui, inputs: &StatusBarInputs<'_>) -> Statu
 fn compare(
     ui: &mut egui::Ui,
     view: Option<crate::contract::CompareView>,
+    mode: settings::VisualMode,
 ) -> Option<crate::contract::CompareAction> {
     use crate::contract::CompareAction;
     let Some(view) = view else {
@@ -292,8 +294,12 @@ fn compare(
         text(ui, "Comparing…", TEXT2);
     } else if view.overlay {
         text(ui, "Approx.", TEXT2);
-        text(ui, "+ Added", SUCCESS);
-        text(ui, "− Removed", DANGER);
+        let palette = mode.colors();
+        let color = |[r, g, b]: [f32; 3]| {
+            egui::Color32::from_rgb((255. * r) as u8, (255. * g) as u8, (255. * b) as u8)
+        };
+        text(ui, "+ Added", color(palette.valid));
+        text(ui, "− Removed", color(palette.failed));
         text(ui, "Unchanged", TEXT2);
     }
     action
@@ -302,7 +308,7 @@ fn compare(
 /// What is happening: the activity, a recording, a script, the selection.
 fn draw_left(ui: &mut egui::Ui, inputs: &StatusBarInputs<'_>, result: &mut StatusBarResult) {
     if inputs.workspace {
-        result.compare = compare(ui, inputs.comparison);
+        result.compare = compare(ui, inputs.comparison, inputs.visual_mode);
     }
     draw_activity(ui, inputs, &mut result.cancel_kernel);
     let shown = inputs.shown;
@@ -696,6 +702,7 @@ mod tests {
         StatusBarInputs {
             workspace: false,
             comparison: None,
+            visual_mode: Default::default(),
             fps: Some(60.0),
             scene_redraws_per_s: 0,
             hovered_point: None,
