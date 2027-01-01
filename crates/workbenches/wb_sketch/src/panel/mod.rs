@@ -349,6 +349,9 @@ impl SketchWorkbench {
                     shift: s.shift,
                     turn: s.turn,
                 });
+        if let Some(inspection) = self.current_health(ctx) {
+            return inspection.widgets();
+        }
         let on_datum = feature.support.is_some();
         let plane = feature.plane;
         let sketch = &feature.sketch;

@@ -538,7 +538,7 @@ out, has a red ring once no shape is being drawn.
 
 A Pad, Pocket, Revolution or Groove made from a sketch whose curves stop
 just short of each other (ends within half a percent of the sketch's size)
-joins those ends in the same step, as Repair sketch would, and its task
+joins those ends in the same step. Its task
 says what it joined, with Undo the join to put the sketch back. Cancel
 puts it back too. A sketch the join cannot close is left alone, and the
 feature names its loose ends.
@@ -567,13 +567,21 @@ Sketch › Minimum wall.
 
 ## Repair
 
-**Repair sketch** (the sketch row of the toolbar) puts right what stops an
-outline from closing or solving: ends that nearly meet (within the snap
-reach) become one point, curves of no length and doubled curves go, and
-constraints left naming nothing, or the same thing twice, go with them.
-An arc whose two ends meet becomes the circle it nearly was, keeping what
-named it. Drawn ends stay drawn. The log says what it did. Imported outlines need it
-most.
+**Sketch health** on the sketch toolbar checks a copy of the outline.
+The panel reports whether the sketch forms a profile. An open end can be
+left over even when another loop closes. Construction geometry is a guide,
+not part of the profile. A crossing can bound valid regions.
+The suggested join distance is half the snap tolerance when you start
+inspection. Smaller regions than the square of that distance are flagged.
+
+Choose a finding and click **Show** to zoom to its marker. Check the gap
+in millimetres, or the area of a small region in square millimetres. Where
+a single repair is available, **Preview** shows exactly which ends would
+join, which curve would be removed, or which arc would become a circle.
+**Apply** commits only that repair and checks the result again. Undo takes
+back one repair. **Close** or Escape discards an uncommitted preview.
+Partial overlaps and crossings need a decision about which pieces to keep;
+inspect them here and trim or edit them in the sketch.
 
 ## Reference pictures
 
