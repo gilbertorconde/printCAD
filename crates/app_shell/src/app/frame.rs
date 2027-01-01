@@ -502,6 +502,9 @@ impl PrintCadApp {
         let physical = self.panel_physical();
         let panel_bounds_mm = self.panel_body().and_then(|body| self.body_bounds(body));
         let inertia_references = self.inertia_references();
+        let operation = self.operation_status();
+        self.stats
+            .note_status(operation.as_ref().map_or(&None, |op| &op.stage));
         let host_params = contract::HostCtxParams {
             pixels_per_point: self.pixels_per_point(),
             sketch_palette: self.sketch_palette(),
@@ -674,13 +677,7 @@ impl PrintCadApp {
                         pending_document_open: server_status.opens_in_flight
                             + server_status.saves_in_flight
                             + u32::from(self.session.file.open_rx.is_some()),
-                        kernel_status: {
-                            let status = self.kernel_worker.status();
-                            self.stats.note_status(&status);
-                            status
-                        },
-                        kernel_progress: self.kernel_worker.progress(),
-                        kernel_cancellable: self.kernel_worker.is_cancellable(),
+                        operation,
                         // Field reads, not `&self` methods: `gfx` is borrowed
                         // for the whole block.
                         temporary_view: self.session.tools.temporary.label(),
