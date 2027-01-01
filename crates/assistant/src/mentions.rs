@@ -164,6 +164,46 @@ pub fn in_text(mentions: &[Mention], text: &str) -> Vec<Mention> {
     kept
 }
 
+/// Selection and note mentions, once per token, in first text occurrence
+/// order. File tokens participate in matching but never take a number.
+pub fn geometry_in_text<'a>(text: &str, mentions: &'a [Mention]) -> Vec<&'a Mention> {
+    let tokens: Vec<&str> = mentions.iter().map(|m| m.token.as_str()).collect();
+    let mut found: Vec<&Mention> = Vec::new();
+    for (_, i) in find_tokens(text, &tokens) {
+        let mention = &mentions[i];
+        if matches!(mention.kind.as_str(), "selection" | "note")
+            && !found.iter().any(|m| m.token == mention.token)
+        {
+            found.push(mention);
+        }
+    }
+    found
+}
+
+/// Blocks sent to the agent carry the same one-based geometry numbers as
+/// the message's chips. Number at send time, after any queued text edits.
+pub(crate) fn numbered_in_text(text: &str, mentions: &[Mention]) -> Vec<Mention> {
+    let geometry = geometry_in_text(text, mentions);
+    in_text(mentions, text)
+        .into_iter()
+        .map(|m| {
+            let Some(index) = geometry.iter().position(|g| g.token == m.token) else {
+                return m;
+            };
+            let Some(mut fields) = m
+                .block
+                .strip_prefix(OPEN)
+                .and_then(|s| s.strip_suffix(CLOSE))
+                .and_then(|s| serde_json::from_str::<Map<String, Value>>(s).ok())
+            else {
+                return m;
+            };
+            fields.insert("reference".into(), json!(index + 1));
+            mention(&m.token, &m.kind, fields)
+        })
+        .collect()
+}
+
 /// What the `@` list offers of a tab's notes: `@#3` with the start of
 /// what each shows, the open ones first, then the resolved; a lost note
 /// says so.
@@ -263,5 +303,40 @@ mod tests {
             found("@selections").is_empty(),
             "the start of a longer word"
         );
+    }
+
+    #[test]
+    fn geometry_numbers_follow_text_not_capture_order() {
+        let mentions = vec![
+            mention("@selection", "selection", Map::new()),
+            mention("@a.prtcad", "file", Map::new()),
+            mention("@#3", "note", Map::new()),
+            mention("@selection-2", "selection", Map::new()),
+        ];
+        let text = "@a.prtcad join @selection-2 to @#3 then @selection-2 and @selection";
+        let ordered: Vec<&str> = geometry_in_text(text, &mentions)
+            .iter()
+            .map(|m| m.token.as_str())
+            .collect();
+        assert_eq!(ordered, ["@selection-2", "@#3", "@selection"]);
+        let numbered = numbered_in_text(text, &mentions);
+        let fields = |m: &Mention| -> Value {
+            serde_json::from_str(
+                m.block
+                    .strip_prefix(OPEN)
+                    .unwrap()
+                    .strip_suffix(CLOSE)
+                    .unwrap(),
+            )
+            .unwrap()
+        };
+        assert!(fields(&numbered[0]).get("reference").is_none());
+        assert_eq!(fields(&numbered[1])["reference"], json!(1));
+        assert_eq!(fields(&numbered[2])["reference"], json!(2));
+        assert_eq!(fields(&numbered[3])["reference"], json!(3));
+        let reordered = numbered_in_text("@#3 then @selection-2", &numbered);
+        assert_eq!(fields(&reordered[0])["reference"], json!(1));
+        assert_eq!(fields(&reordered[1])["reference"], json!(2));
+        assert!(geometry_in_text("@selection-22 me@#3", &mentions).is_empty());
     }
 }

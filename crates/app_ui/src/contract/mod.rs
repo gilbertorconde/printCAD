@@ -7,6 +7,26 @@
 //! applies the commands, seeing nothing of the UI but `UiLayer`. Nothing
 //! here names the UI (`scripts/check-ui-boundary.mjs`).
 
+pub struct ReferenceView {
+    pub chat: String,
+    pub mentions: Vec<assistant::mentions::Mention>,
+    pub focus: usize,
+    pub lost: Vec<bool>,
+}
+
+/// Shared by numbered message chips and the corresponding model paint.
+pub fn reference_color(index: usize) -> [f32; 3] {
+    const PALETTE: [[f32; 3]; 6] = [
+        [0.30, 0.78, 1.0],
+        [1.0, 0.65, 0.23],
+        [0.4, 0.92, 0.6],
+        [0.88, 0.55, 1.0],
+        [1.0, 0.49, 0.59],
+        [0.92, 0.89, 0.4],
+    ];
+    PALETTE[index % PALETTE.len()]
+}
+
 mod actions;
 mod checkpoints;
 mod commands;
