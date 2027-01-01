@@ -191,6 +191,7 @@ impl PrintCadApp {
                     value: rows.first().map(|r| r.quantity),
                     pinned: saved.pinned,
                     stale: saved.stale,
+                    repaired: saved.before_repair.is_some(),
                 });
             }
         }
@@ -216,7 +217,7 @@ impl PrintCadApp {
                 .unwrap_or("");
             let notice = if let Some(message) = book.map_message() {
                 message.into()
-            } else if !book.notice.is_empty() && !preview {
+            } else if !book.notice.is_empty() && (!preview || book.repairing().is_some()) {
                 book.notice.clone()
             } else {
                 notice(
@@ -228,6 +229,7 @@ impl PrintCadApp {
                 )
             };
             MeasureBar {
+                repairing: book.repairing(),
                 unit: doc.measure_unit(),
                 document_unit: doc.display_unit(),
                 labels: chain.labels(doc),

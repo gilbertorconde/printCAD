@@ -60,7 +60,24 @@ pub(super) fn card(
                     .max_height(ui.available_height().max(0.0))
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
-                        controls(ui, bar, commands);
+                        if let Some(ready) = bar.repairing {
+                            ui.horizontal(|ui| {
+                                if ui.button("Cancel").clicked() {
+                                    commands.push(Measure(Action::CancelRepair));
+                                }
+                                if ui
+                                    .add_enabled(
+                                        ready && !bar.rows.is_empty(),
+                                        Button::new("Reconnect"),
+                                    )
+                                    .clicked()
+                                {
+                                    commands.push(Measure(Action::Reconnect));
+                                }
+                            });
+                        } else {
+                            controls(ui, bar, commands);
+                        }
                         if !bar.notice.is_empty() {
                             ui.label(text(&bar.notice, FONT_SM, WARNING));
                         }
@@ -68,8 +85,10 @@ pub(super) fn card(
                             ui.separator();
                             results(ui, bar, commands);
                         }
-                        picks(ui, bar, commands);
-                        history(ui, bar, commands);
+                        if bar.repairing.is_none() {
+                            picks(ui, bar, commands);
+                            history(ui, bar, commands);
+                        }
                     });
             });
         });
@@ -425,7 +444,15 @@ fn history(ui: &mut Ui, bar: &MeasureBar, commands: &mut Vec<UiCommand>) {
                         ui.ctx().copy_text(value.clone());
                     }
                     if entry.stale {
-                        badge(ui, "STALE", WARNING).on_hover_text("The measured geometry changed");
+                        if ui
+                            .button("Repair")
+                            .on_hover_text("Replace lost picks")
+                            .clicked()
+                        {
+                            commands.push(Measure(Action::Repair(entry.id)));
+                        }
+                    } else if entry.repaired && ui.button("Undo repair").clicked() {
+                        commands.push(Measure(Action::UndoRepair(entry.id)));
                     }
                     let title = match &value {
                         Some(value) => format!("{value} · {}", entry.title),

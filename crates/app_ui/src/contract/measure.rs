@@ -20,6 +20,10 @@ pub enum MeasureAction {
     Threshold(f32),
     Pin,
     TogglePins,
+    Repair(u64),
+    Reconnect,
+    CancelRepair,
+    UndoRepair(u64),
     Restore(u64),
     Delete(u64),
     TogglePin(u64),
@@ -43,6 +47,7 @@ pub struct MeasureEntry {
     pub value: Option<Quantity>,
     pub pinned: bool,
     pub stale: bool,
+    pub repaired: bool,
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct MeasureDimension {
@@ -56,6 +61,7 @@ pub struct MeasureDimension {
 #[derive(Debug, Clone, PartialEq)]
 pub struct MeasureBar {
     pub unit: Option<core_document::Unit>,
+    pub repairing: Option<bool>,
     pub document_unit: core_document::Unit,
     pub labels: Vec<String>,
     pub pair: Option<[(usize, String); 2]>,
