@@ -321,9 +321,15 @@ a model edge, a point coincident with a model vertex, a circle tangent to a
 round edge. That is one undo step. Enter applies the tool to a single item,
 Escape or a right click puts it away.
 
-**Finishing.** Done in the task panel's header, or Enter, ends the edit and returns
-to the workbench you came from. Escape in the view drops what is in
-progress first: a typed value, a half-drawn shape, the selection.
+**Finishing.** The task header shows the current shortcuts. Enter sets a
+typed value or finishes a chain before it can finish the sketch. A shape
+that still needs a point stays open. Escape backs out of the innermost
+step first: a typed value, a half-drawn shape, the tool, then the selection.
+Use **Cancel** to discard the edit, **Done** to keep it. Change **Confirm
+step or finish task** and **Back out of current step** under **Tasks** in
+Keyboard preferences. A focused field keeps its editing keys and Tab.
+In the view, Shift gives fine adjustment on handles; double-click an
+editable value to type, or right-click for context actions.
 
 ![The sketcher's task panel: what the solver says, its settings and the constraints](images/sketch-panel.png)
 
