@@ -179,7 +179,11 @@ impl PrintCadApp {
             UiCommand::File(FileCommand::ExportLaidOut) => self.open_export_laid_out(),
             UiCommand::File(FileCommand::SavePicture) => self.save_picture(),
             UiCommand::ConfirmExport => self.confirm_export(),
-            UiCommand::CancelExport => self.session.file.export_pending = None,
+            UiCommand::AcceptExport => self.accept_review(),
+            UiCommand::CancelExport => {
+                self.session.file.export_pending = None;
+                self.session.file.export_review = None;
+            }
             UiCommand::File(FileCommand::ImportStep) => {
                 intents.ask_dialog(FileDialogKind::ImportStep);
             }
