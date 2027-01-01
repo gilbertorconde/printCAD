@@ -122,7 +122,7 @@ fn main() -> Result<()> {
     registry.apply_settings(&user_settings.workbenches);
     match headless::parse(&words) {
         Ok(Some(invocation)) => {
-            let finished = headless::run(&invocation, registry);
+            let finished = headless::run(&invocation, registry, user_settings.printing);
             app_platform::remove_scratch_folder();
             let finished = finished?;
             #[cfg(all(feature = "profile", target_os = "linux"))]
@@ -215,6 +215,11 @@ fn loaded_settings(store: &SettingsStore) -> UserSettings {
         command: &|id| core_document::renamed::command(id).into_owned(),
         group: &|id| core_document::renamed::workbench_prefixed(id).into_owned(),
     });
+    if let Some(minimum) =
+        core_document::renamed::take_print_minimum(&mut user_settings.workbenches)
+    {
+        user_settings.printing.active.min_wall_mm = minimum;
+    }
     user_settings
 }
 

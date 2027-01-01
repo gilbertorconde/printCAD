@@ -50,6 +50,8 @@ pub struct WorkbenchRuntimeContext<'a> {
     /// coordinates and overlays use physical pixels; constant-size tools can
     /// divide their input by this scale and multiply their drawing by it.
     pub pixels_per_point: f32,
+    /// The active printer's minimum wall in mm, when a printer is configured.
+    pub min_wall_mm: Option<f64>,
 
     /// View-projection matrix for transforming 3D world coordinates to clip space.
     /// Used for projecting 3D points to screen coordinates.
@@ -574,6 +576,7 @@ impl<'a> WorkbenchRuntimeContext<'a> {
             camera_target,
             viewport,
             pixels_per_point: 1.0,
+            min_wall_mm: None,
             hovered_world_pos: None,
             hovered_body_id: None,
             hovered_base_plane: None,

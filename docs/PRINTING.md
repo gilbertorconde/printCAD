@@ -7,6 +7,27 @@ The bed itself (its size, where its origin is, whether it is drawn) and
 the slicer command are set in Preferences › 3D printing; Print bed on the
 view's pill, or View › Print bed, shows or hides it.
 
+## Printer and material profiles
+
+In **Preferences › 3D printing**, enter a unique name such as **Core 0.4 PLA**
+and choose **Rename**. To try a second material, enter another name and choose
+**Save as** *before* editing the copy. Switch with **Active profile**. **Apply**
+or **OK** saves all profiles. Cancel discards unapplied changes. Reset page
+resets the active profile and shared printing settings, not the other profiles.
+
+Each profile stores its bed dimensions and origin, nozzle, layer height,
+extrusion width, minimum wall and detail sizes, fit clearances and compensation.
+Enter press, sliding and loose clearances per side, negative for interference.
+These are reference values, not edits to the design. The slicer command,
+format, layout gap and bed visibility are shared.
+
+Print layout identifies the active profile and repacks when the bed changes.
+The wall limit updates open sketch checks and Measure wall maps. A new
+Inspection wall map records its threshold; saved inspections and explicit
+script limits keep theirs. Enter measured shrinkage as a percentage per axis:
+2% shrinkage scales by 1 / 0.98. Hole and boss corrections are radial.
+Enable **Make up for shrinkage** only if the slicer does not also compensate.
+
 ## Printing columns
 
 The Assembly's Parts list (B) carries three columns for printing beside
@@ -133,6 +154,29 @@ pocket through the wall after the Thickness as its drain. The walls go
 inward by default; **Inward** off puts them outside the solid, which
 becomes the cavity, and **Both sides** puts them on both.
 
+## Check for printing
+
+Choose **Inspect › Check for printing** to check visible bodies in their
+modelled positions (+Z up). The report uses the active printer profile, not
+the slicer's settings or the packed layout. Finish previews and close Print
+layout first. **Zoom** frames the reported region. **Close** stops a pending
+check. After editing a part, changing visibility or switching profile, use
+**Check again** to replace stale results.
+
+- **Build volume** compares each body's oriented spans to the printer's
+  three dimensions. This tests size, not packing or the final compensated export.
+- **Closure** and **self-intersections** check the displayed triangle meshes.
+- **Small holes** compares recognized bores in exact shapes to Minimum detail.
+- **Thin walls** samples the wall at mesh vertices. **Clearances** checks
+  pairs against the sliding-fit allowance. A single body gives no pair evidence.
+- **Overhangs** flags steep downward facets as possible support regions.
+  This is a geometric screen, not a simulation of bridges or slicing.
+
+**Failed** means there is a finding, even if other regions could not be
+checked. **Not checked** marks missing evidence. **Sampled** is limited to
+the points or facets tested: a narrow defect between samples can be missed.
+Neither a pending nor a stale report is a pass.
+
 ## Print layout
 
 The layout lays out bodies, not the pieces inside one: a body whose solid
@@ -255,11 +299,24 @@ gap is left everywhere else; see [Inspection](INSPECT.md#fit-check).
 
 ## Clearance
 
-A part that fits over or into another needs play between them. Design's
-**Offset solid** grows or shrinks a whole body by a distance: offset a
-copy of the inner part by the clearance (0.2 to 0.3 mm suits most FDM
-printers) and cut it from the outer one with **Boolean**, and the cavity
-keeps that gap all round (Editing › Design features).
+Open **Inspect › Fit and tolerance**. Select a face and click **Set A**.
+Select its mate, even on another body, and click **Set B**. Use Tab and
+Enter to reach a hidden face. Choose opposing, overlapping planes or a
+coaxial shaft and bore. Cylinder classification uses outward face normals;
+repair reversed surfaces first. A negative per-side gap means interference.
+
+Choose **Press**, **Snug**, **Sliding**, **Free-running** or **Print-in-place**.
+In **Preferences › 3D printing**, select the printer and material. Under the
+matching fit, enter the **Lower limit** and **Upper limit** in millimetres per
+side from your test prints, then enable **Use measured range** and apply.
+Nominal reference values are not calibration. Without a valid, enabled
+range the assistant measures the pair but suggests no adjustment.
+
+**Preview adjustment** shows face B at the midpoint of that range.
+**Hide adjustment** restores the original view. The preview does not change
+the document or check the rest of the part. To change a cavity, for example,
+offset a copy of the inner part by the chosen clearance with Design's
+**Offset solid** and cut the copy from the outer one with **Boolean**.
 
 ## Compensation from a scan
 
