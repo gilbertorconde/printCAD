@@ -6,6 +6,7 @@
 //! top.
 
 mod core;
+mod effects;
 mod grid;
 mod lines;
 mod mesh;
@@ -347,12 +348,32 @@ pub struct CapturedImage {
     pub rgba: Vec<u8>,
 }
 
+/// Optional display-only effects. Picking always uses the submitted geometry.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SceneEffects {
+    /// Contour width in physical pixels. Zero disables the pass.
+    pub silhouette: f32,
+    pub ambient_occlusion: bool,
+    pub technical: bool,
+    pub xray: bool,
+    pub ground: Option<GroundPlane>,
+}
+
+/// A presentation floor in world space, beneath the visible bodies.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GroundPlane {
+    pub center: [f32; 3],
+    pub normal: [f32; 3],
+    pub radius: f32,
+}
+
 /// Minimal scene data required to emit a frame.
 pub struct FrameSubmission {
     pub bodies: Vec<BodySubmission>,
     pub view_proj: [[f32; 4]; 4],
     pub camera_pos: [f32; 3],
     pub lighting: LightingData,
+    pub effects: SceneEffects,
     pub egui: Option<EguiSubmission>,
     /// The 3D viewport rect (area where mesh should be rendered)
     pub viewport_rect: Option<ViewportRect>,
@@ -461,6 +482,7 @@ impl Default for FrameSubmission {
             view_proj: identity_matrix(),
             camera_pos: [0.0, 0.0, 5.0],
             lighting: LightingData::default(),
+            effects: SceneEffects::default(),
             egui: None,
             viewport_rect: None,
             draw_edges: true,
@@ -478,6 +500,7 @@ impl fmt::Debug for FrameSubmission {
             .field("body_count", &self.bodies.len())
             .field("view_proj", &self.view_proj)
             .field("camera_pos", &self.camera_pos)
+            .field("effects", &self.effects)
             .field(
                 "egui",
                 if self.egui.is_some() {
