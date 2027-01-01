@@ -208,6 +208,7 @@ pub enum UiCommand {
     SelectLevel(super::SelectionLevel),
     /// The viewport's context menu was dismissed or used.
     CloseViewportMenu,
+    Repair(super::RepairAction),
     Similar(super::SimilarAction),
     /// Highlight one Select other row without changing the selection.
     PreviewOther(Option<usize>),
@@ -357,6 +358,7 @@ pub enum UiCommand {
     },
     Undo,
     Redo,
+    HistoryJump(core_document::history::HistoryJump),
     ToggleLogPanel,
     /// Orbit around the point on the focal plane under the cursor.
     PivotAtCursor,

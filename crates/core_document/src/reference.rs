@@ -414,6 +414,74 @@ pub fn parameter(doc: &mut Document, value: Quantity) -> Result<String, String> 
     doc.add_feature(set, set_name).map_err(|e| e.to_string())?;
     Ok(reference)
 }
+pub(crate) fn targets(doc: &Document, node: &FeatureNode) -> Vec<crate::repair::Target> {
+    let Some(dimension) = node.read::<Dimension>() else {
+        return Vec::new();
+    };
+    dimension
+        .sources
+        .iter()
+        .enumerate()
+        .map(|(i, source)| {
+            let kind = match source.anchor {
+                Anchor::Face(_) => "face",
+                Anchor::Edge(_) => "edge",
+            };
+            let lost = if source.resolve(doc, dimension.kind).is_err() {
+                " · lost"
+            } else {
+                ""
+            };
+            crate::repair::Target {
+                key: i.to_string(),
+                label: format!("Pick {} · {kind}{lost}", i + 1),
+                previous: doc.body(source.body).map(|b| b.placement.point(source.at)),
+            }
+        })
+        .collect()
+}
+
+pub(crate) fn reconnect(
+    doc: &mut Document,
+    id: FeatureId,
+    key: &str,
+    pick: crate::repair::Pick,
+) -> Result<crate::repair::Candidate, String> {
+    use crate::repair::Pick;
+    let mut dimension = doc
+        .get_feature_meta(id)
+        .and_then(|n| n.read::<Dimension>())
+        .ok_or("The measurement was removed")?;
+    let source = std::sync::Arc::make_mut(&mut dimension.sources)
+        .get_mut(
+            key.parse::<usize>()
+                .map_err(|_| "Invalid measurement pick")?,
+        )
+        .ok_or("Missing measurement pick")?;
+    let (replacement, point) = match (source.anchor, pick) {
+        (Anchor::Face(_), Pick::Face { body, index, face }) => {
+            (Source::face(doc, body, index, face.point), face.point)
+        }
+        (Anchor::Edge(_), Pick::Edge { body, index, edge }) => {
+            (Source::edge(doc, body, index, edge.point), edge.point)
+        }
+        (Anchor::Face(_), _) => return Err("Pick a face for this measurement".into()),
+        (Anchor::Edge(_), _) => return Err("Pick an edge for this measurement".into()),
+    };
+    *source = replacement.ok_or("That pick is unavailable")?;
+    let q = measure(doc, &dimension.sources, dimension.kind)?;
+    doc.update_feature_data(id, dimension.to_json())
+        .map_err(|e| e.to_string())?;
+    Ok(crate::repair::Candidate {
+        reason: format!(
+            "Compatible with {:?} · {:.4} {}",
+            dimension.kind,
+            q.value,
+            q.dim.unit_text("mm")
+        ),
+        point: Some(point),
+    })
+}
 
 pub(crate) struct Reading {
     pub result: Result<Quantity, String>,
@@ -504,6 +572,60 @@ mod tests {
             }],
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn repair_preview_keeps_a_lost_dimension_unchanged_until_apply_and_undo_restores_it() {
+        use crate::repair::{Pick, Plan};
+        let mut doc = Document::new("Planes");
+        let a = doc.create_body(None);
+        let b = doc.create_body(None);
+        land(&mut doc, a, plane());
+        land(&mut doc, b, plane());
+        doc.set_body_placement(b, BodyPlacement::new(Quat::IDENTITY, Vec3::Z * 4.));
+        let picks = [
+            Source::face(&doc, a, 0, [0.; 3]).unwrap(),
+            Source::face(&doc, b, 0, [0., 0., 4.]).unwrap(),
+        ];
+        let live = create(&mut doc, &picks, Kind::PlaneSeparation).unwrap();
+        let id = doc.object_named(live.split_once('.').unwrap().0).unwrap();
+        let mut replacement = plane();
+        replacement.face_names[0] = 19;
+        land(&mut doc, a, replacement);
+        let service = DocumentService::default();
+        let mut journal = crate::history::OpJournal::new(10);
+        journal.note(&mut doc);
+        let read =
+            |d: &Document| reading(d, d.get_feature_meta(id).unwrap(), Some(&service)).result;
+        assert!(read(&doc).is_err());
+        let mut trial = doc.clone();
+        let mut ctx =
+            crate::WorkbenchRuntimeContext::new(&mut trial, [0.; 3], [0.; 3], (0, 0, 1, 1));
+        let face = crate::FaceRef {
+            point: [0.; 3],
+            normal: [0., 0., 1.],
+            surface: None,
+            name: 19,
+        };
+        let (plan, _) = Plan::prepare(
+            &service,
+            &mut ctx,
+            id,
+            "0",
+            Pick::Face {
+                body: a,
+                index: 0,
+                face,
+            },
+        )
+        .unwrap();
+        assert_eq!(read(&trial), Ok(Quantity::length(4.)));
+        assert!(read(&doc).is_err());
+        plan.apply(&mut doc).unwrap();
+        journal.note(&mut doc);
+        assert_eq!(read(&doc), Ok(Quantity::length(4.)));
+        journal.undo(&mut doc).unwrap();
+        assert!(read(&doc).is_err());
     }
 
     #[test]
