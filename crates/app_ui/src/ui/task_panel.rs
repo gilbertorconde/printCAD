@@ -416,7 +416,7 @@ fn panel(
     egui::Panel::right("task_panel")
         .resizable(true)
         .default_size(TASK_PANEL_WIDTH)
-        .size_range(260.0..=480.0)
+        .size_range(260.0..=(ui.available_width() - 180.).clamp(260., 480.))
         .frame(egui::Frame::new().fill(BG1))
         .show(ui, |ui| {
             super::panel_contents(ui, |ui| {
@@ -453,14 +453,14 @@ fn panel(
                     egui::Stroke::new(1.0, BORDER),
                 );
 
-                egui::ScrollArea::vertical()
+                egui::ScrollArea::both()
                     .id_salt("task_body")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         egui::Frame::new()
                             .inner_margin(egui::Margin::same(12))
                             .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
+                                ui.set_width(ui.available_width().max(236.));
                                 body(ui, request);
                             });
                     });

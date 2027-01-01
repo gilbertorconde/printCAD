@@ -15,6 +15,31 @@ pub(super) fn general_page(
                 ui,
                 "Interface",
                 vec![
+                    PrefRow::select(
+                        "Density",
+                        "prefs_ui_density",
+                        &mut draft.ui_density,
+                        &[
+                            (settings::UiDensity::Compact, "Compact"),
+                            (settings::UiDensity::Comfortable, "Comfortable"),
+                            (settings::UiDensity::Touch, "Touch-friendly"),
+                        ],
+                    )
+                    .hint("Adjust spacing and control sizes"),
+                    PrefRow::qty(
+                        "Interface scale",
+                        QtyField::new(&mut draft.interface_scale)
+                            .unit("%")
+                            .range(75.0..=175.0)
+                            .speed(1.0)
+                            .decimals(0),
+                    )
+                    .hint("Scale text and icons together, limited to fit the window"),
+                    PrefRow::toggle(
+                        "Collapse toolbar labels",
+                        &mut draft.collapse_toolbar_labels,
+                    )
+                    .hint("Keep the icons and show names on hover"),
                     PrefRow::toggle("Workbench tabs", &mut draft.workbench_tabs)
                         .hint("Choose a workbench from tabs instead of a dropdown"),
                     PrefRow::toggle("Tool panels", &mut draft.tabbed_tool_ribbon)
