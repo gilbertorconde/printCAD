@@ -37,6 +37,7 @@ mod preferences;
 mod print_check;
 mod property_panel;
 mod radial;
+mod reference_library;
 mod release_notes;
 mod save_over_modal;
 mod similar;
@@ -83,6 +84,7 @@ pub struct UiLayer {
     display: density::Display,
     narrow_tree_open: bool,
     preferences: preferences::PreferencesState,
+    library: reference_library::Library,
     /// `PRINTCAD_BENCH_PREFS=<page>` (or `<page>/<tab>`) opened Preferences
     /// there once.
     bench_prefs_opened: bool,
@@ -256,6 +258,7 @@ impl UiLayer {
             display: density::Display::default(),
             narrow_tree_open: false,
             preferences: preferences::PreferencesState::default(),
+            library: Default::default(),
             bench_prefs_opened: false,
             hooks,
             bench_chat_typed: false,

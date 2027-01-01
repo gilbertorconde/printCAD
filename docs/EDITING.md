@@ -10,6 +10,12 @@ How documents, bodies, sketches and features behave in the app.
 - The start page's New cards also create a first body. The "Empty sketch"
   card then opens an XY sketch in it, and the example cards load a ready-made
   model.
+- **Help › Reference library** searches guides, recipes and examples offline.
+  Type several words to narrow the list. Choose **Open example in new tab**
+  to inspect a shipped model. Select its features in **Model** to see their
+  parameters. Each open creates a fresh copy, even if another tab already
+  contains the example. Your original document stays open. Reading a recipe
+  does not run it.
 
 ## Workspaces
 

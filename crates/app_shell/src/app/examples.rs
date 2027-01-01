@@ -31,11 +31,9 @@ fn opening_feature(document: &Document) -> Option<FeatureId> {
 }
 
 impl PrintCadApp {
-    /// Put `example` in place of the tab's blank document, as an untitled
-    /// document with unsaved edits and no undo history: its body the
-    /// target and its last feature selected, or opened for editing in the
-    /// bench that claims it.
-    pub(crate) fn open_example(&mut self, example: Example) {
+    /// Library examples open separately for inspection, without starting
+    /// an edit. Start-page examples use the prepared blank tab.
+    pub(crate) fn open_example(&mut self, example: Example, inspect: bool) {
         let document = match document(example) {
             Ok(document) => document,
             Err(err) => {
@@ -43,8 +41,19 @@ impl PrintCadApp {
                 return;
             }
         };
+        if inspect {
+            self.open_tab(self.new_session(crate::contract::Screen::Workspace));
+        }
         self.session.send_outbox();
-        let name = self.session.document.name().to_string();
+        let name = if inspect {
+            match example {
+                Example::SketcherBasics => "Sketcher basics",
+                Example::DesignWorkflow => "Design workflow",
+            }
+            .to_string()
+        } else {
+            self.session.document.name().to_string()
+        };
         self.session.document = crate::app::doc_io::opened(&self.registry, document);
         self.session.document.name_after_file(name);
         self.session.journal.reset(&mut self.session.document);
@@ -64,7 +73,7 @@ impl PrintCadApp {
         {
             self.apply_tree_selection(TreeItemId::Body(body));
         }
-        if example.opens_for_editing() {
+        if !inspect && example.opens_for_editing() {
             self.apply_tree_activation(TreeItemId::Feature(feature));
         } else {
             self.apply_tree_selection(TreeItemId::Feature(feature));

@@ -359,6 +359,9 @@ impl PrintCadApp {
         if let Some(kind) = intents.start_new.take() {
             self.start_new_document(kind);
         }
+        if let Some(example) = intents.inspect_example.take() {
+            self.open_example(example, true);
+        }
         if let Some(path) = intents.open_recent.take() {
             if app_platform::exists(&path) {
                 self.open_document_at(path);

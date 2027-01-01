@@ -76,6 +76,7 @@ pub struct MenuBarResult {
     pub workspace: Option<super::workspaces::Request>,
     pub show_preferences: bool,
     pub show_about: bool,
+    pub show_library: bool,
     /// Help › Check for updates: the Updates page, looking now.
     pub check_updates: bool,
     pub open_palette: bool,
@@ -1071,6 +1072,9 @@ pub fn draw_menu_bar(
                     });
                     let help = ui.menu_button(menu_title("Help"), |ui| {
                         fitted_menu(ui, |ui| {
+                            if item(ui, "Reference library…", None) {
+                                result.show_library = true;
+                            }
                             if item(ui, "Guides", None) {
                                 ui.ctx().open_url(egui::OpenUrl::new_tab(GUIDES));
                             }
@@ -1088,6 +1092,7 @@ pub fn draw_menu_bar(
                             }
                         });
                     });
+                    super::widget_map::note(ui.ctx(), || "help-menu".into(), help.response.rect);
                     menus_end = help.response.rect.right();
                 });
                 if menus_end + SPACE_3 >= row.right() {

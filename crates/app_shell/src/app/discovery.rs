@@ -15,7 +15,8 @@ use crate::app::scripts::command_specs;
 const SCRIPTING_GUIDE: &str = include_str!("../../../../docs/SCRIPTING.md");
 const AI_GUIDE: &str = include_str!("../../../../docs/AI.md");
 /// `(stem, text)` of every `docs/recipes/*.md`, gathered by the build.
-const RECIPES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/recipes.rs"));
+pub(super) const RECIPES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/recipes.rs"));
+pub(super) const GUIDES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/guides.rs"));
 
 /// Where the scripting guide's generated reference starts: the entries
 /// stand for it, one per command.
