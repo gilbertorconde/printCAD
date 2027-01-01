@@ -36,6 +36,8 @@ pub fn reference_color(index: usize) -> [f32; 3] {
 mod actions;
 mod checkpoints;
 mod commands;
+mod export_review;
+pub use export_review::{ExportReview, OutputFile};
 mod fit;
 pub use fit::{FitAction, FitView};
 mod inputs;
