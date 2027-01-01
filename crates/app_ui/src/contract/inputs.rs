@@ -201,6 +201,7 @@ pub struct UiFrameInputs<'a> {
     pub chats: &'a [assistant::Chat],
     /// Changes agents asked for, waiting for the user's OK.
     pub approvals: &'a [assistant::Approval],
+    pub agent_checkpoints: Vec<&'a super::AssistantCheckpoint>,
     pub references: Option<&'a super::ReferenceView>,
     /// What each chat's `@` list offers, by the tab the chat works on.
     pub mentions: Vec<(uuid::Uuid, Vec<assistant::mentions::MentionOption>)>,
