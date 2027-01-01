@@ -19,6 +19,7 @@ mod collide;
 mod commands;
 mod components;
 mod coupling;
+mod diagnostics;
 mod drag;
 mod exploded;
 mod frames;
@@ -264,7 +265,7 @@ struct Play {
 }
 
 /// Each jointed body and the motions its joints leave it.
-type Freedom = Vec<(BodyId, Vec<Motion>)>;
+type Freedom = std::sync::Arc<Vec<solve::Degrees>>;
 
 /// Joints by id and name.
 type Named = Vec<(FeatureId, String)>;
@@ -307,7 +308,7 @@ impl AssemblyWorkbench {
         match &*cache {
             Some((at, found)) if *at == seq => found.clone(),
             _ => {
-                let found = freedom(ctx.document);
+                let found = std::sync::Arc::new(solve::degrees(ctx.document));
                 *cache = Some((seq, found.clone()));
                 found
             }
@@ -715,7 +716,7 @@ impl BenchTools for AssemblyWorkbench {
     }
 
     fn viewport(&self, ctx: &WorkbenchRuntimeContext) -> core_document::ViewportOutput {
-        core_document::ViewportOutput {
+        let mut output = core_document::ViewportOutput {
             meshes: self.overlay_meshes(ctx, ctx.active_document_object),
             overlays: self.screen_overlays(ctx, ctx.active_document_object),
             polygons: self.screen_polygons(ctx, ctx.active_document_object),
@@ -725,7 +726,9 @@ impl BenchTools for AssemblyWorkbench {
             status: self.status_items(ctx),
             faded: self.faded_bodies(ctx),
             ..Default::default()
-        }
+        };
+        self.draw_diagnostics(ctx, &mut output);
+        output
     }
 
     fn tool_toggled(&self, tool_id: &str) -> bool {

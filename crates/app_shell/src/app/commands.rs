@@ -194,7 +194,7 @@ impl PrintCadApp {
                 intents.ask_dialog(FileDialogKind::RunScript);
             }
             UiCommand::Quit => intents.quit = true,
-            UiCommand::CancelKernelJob => self.cancel_kernel_job(),
+            UiCommand::CancelKernelJob(token) => self.cancel_kernel_job(token),
             UiCommand::FitView => intents.fit_view = true,
             UiCommand::FitSelection => intents.fit_selection = true,
             UiCommand::Fit(action) => self.fit_action(action),

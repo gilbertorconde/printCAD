@@ -718,7 +718,7 @@ impl Motion {
 
 /// How near an end of its limits, in degrees or millimetres, a hinge, a
 /// slider or an alignment rests on it, or a point on a path's end.
-const AT_LIMIT: f64 = 1e-3;
+pub(crate) const AT_LIMIT: f64 = 1e-3;
 
 /// The lines along which a limit holds a motion at one end, for `body`:
 /// each the line of a turn (`true`) or of a slide (`false`), in the world.
@@ -821,6 +821,40 @@ fn path_tangent(
 /// joints leave open, the bodies around it held still. A body with none
 /// is fully placed.
 pub fn freedom(document: &Document) -> Vec<(BodyId, Vec<Motion>)> {
+    analyse(document, |body, motions, _, _| (body, motions))
+}
+
+/// World directions with no component in the solver's free subspace,
+/// first rotations and then translations at the same pivot.
+pub(crate) struct Degrees {
+    pub body: BodyId,
+    pub motions: Vec<Motion>,
+    pub locked: [bool; 6],
+}
+
+pub(crate) fn degrees(document: &Document) -> Vec<Degrees> {
+    analyse(document, |body, motions, values, vectors| {
+        let locked = std::array::from_fn(|axis| {
+            vectors
+                .iter()
+                .zip(values)
+                .filter(|(_, free)| **free)
+                .map(|(v, _)| v[axis].powi(2))
+                .sum::<f64>()
+                < 1e-8
+        });
+        Degrees {
+            body,
+            motions,
+            locked,
+        }
+    })
+}
+
+fn analyse<T>(
+    document: &Document,
+    report: impl Fn(BodyId, Vec<Motion>, &[bool; 6], &[[f64; 6]; 6]) -> T,
+) -> Vec<T> {
     let limited = usable(document);
     let placements: HashMap<BodyId, Rigid> = rigid_placements(document);
     // A limit stops a motion only at its ends: the motion is still there,
@@ -882,8 +916,9 @@ pub fn freedom(document: &Document) -> Vec<(BodyId, Vec<Motion>)> {
             let (values, vectors) = eigen::symmetric(&jtj);
 
             let scale = values.iter().fold(1.0f64, |m, v| m.max(*v));
+            let available = values.map(|v| v < 1e-6 * scale);
             let motions = (0..6)
-                .filter(|i| values[*i] < 1e-6 * scale)
+                .filter(|i| available[*i])
                 .map(|i| {
                     let v = vectors[i];
                     let turn = DVec3::new(v[0], v[1], v[2]);
@@ -917,7 +952,7 @@ pub fn freedom(document: &Document) -> Vec<(BodyId, Vec<Motion>)> {
                     motion.mark_at_limit();
                 }
             }
-            (*body, motions)
+            report(*body, motions, &available, &vectors)
         })
         .collect()
 }

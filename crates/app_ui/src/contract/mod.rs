@@ -54,7 +54,7 @@ pub use commands::{
     BodyEdit, ConfigEdit, EditCommand, FileCommand, PrintOn, SavedSectionAction, SettingsEdit,
     StartKind, UiCommand,
 };
-pub use inputs::{FileMarks, HoverCard, Physical, SelectionMass, UiFrameInputs};
+pub use inputs::{FileMarks, HoverCard, OperationStatus, Physical, SelectionMass, UiFrameInputs};
 pub use measure::{
     MeasureAction, MeasureBar, MeasureDimension, MeasureEntry, MeasureMode, MeasureRow,
 };
