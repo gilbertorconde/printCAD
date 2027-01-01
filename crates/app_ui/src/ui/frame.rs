@@ -791,6 +791,7 @@ impl UiLayer {
             assistant::AssistantInputs {
                 chats: inputs.chats,
                 approvals: inputs.approvals,
+                agent_checkpoints: &inputs.agent_checkpoints,
                 agents: inputs
                     .settings
                     .ai

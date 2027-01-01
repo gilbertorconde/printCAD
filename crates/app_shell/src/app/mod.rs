@@ -1,6 +1,7 @@
 //! Application-shell internals: the app's per-concern modules beside
 //! `main.rs`.
 
+mod agent_checkpoint;
 pub(crate) mod agent_context;
 pub(crate) mod animation;
 pub(crate) mod annotations;

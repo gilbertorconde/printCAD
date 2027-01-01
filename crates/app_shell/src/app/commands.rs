@@ -405,6 +405,7 @@ impl PrintCadApp {
             UiCommand::SetChatOption { chat, id, value } => self.set_chat_option(&chat, id, value),
             UiCommand::InspectProposal(id) => self.inspect_proposal(id),
             UiCommand::SettleApproval { id, allow } => self.decide_proposal(id, allow),
+            UiCommand::AgentCheckpoint { id, compare } => self.use_agent_checkpoint(id, compare),
             UiCommand::NewScript => self.new_script(None),
             UiCommand::SaveRunsAsScript(runs) => self.new_script(Some(runs)),
             UiCommand::EditScript(path) => self.edit_script(path),

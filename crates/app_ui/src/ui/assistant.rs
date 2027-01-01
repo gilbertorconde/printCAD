@@ -133,6 +133,7 @@ impl AssistantState {
 pub struct AssistantInputs<'a> {
     pub chats: &'a [Chat],
     pub approvals: &'a [Approval],
+    pub agent_checkpoints: &'a [&'a crate::contract::AssistantCheckpoint],
     /// The agents of the Preferences, by name.
     pub agents: Vec<String>,
     /// The name of the document on screen, and the rules its agents keep
@@ -167,6 +168,7 @@ pub fn draw_assistant(
     let AssistantInputs {
         chats,
         approvals,
+        agent_checkpoints,
         agents,
         document_name,
         document_rules,
@@ -224,6 +226,28 @@ pub fn draw_assistant(
                                 });
                             }
                         });
+                }
+                if !agent_checkpoints.is_empty() {
+                    let header = egui::CollapsingHeader::new(format!(
+                        "Assistant checkpoints ({})",
+                        agent_checkpoints.len()
+                    ))
+                    .id_salt("agent_points")
+                    .show(ui, |ui| {
+                        egui::ScrollArea::vertical()
+                            .id_salt("agent_steps")
+                            .max_height(210.)
+                            .show(ui, |ui| {
+                                for point in agent_checkpoints {
+                                    ui.push_id(point.id, |ui| checkpoint(ui, point, commands));
+                                }
+                            });
+                    });
+                    super::widget_map::note(
+                        ui.ctx(),
+                        || "assistant-checkpoints".into(),
+                        header.header_response.rect,
+                    );
                 }
                 let Some(chat) = state
                     .active
@@ -781,6 +805,45 @@ fn empty(
             commands.push(UiCommand::NewChat(index));
         }
     }
+}
+
+fn checkpoint(
+    ui: &mut egui::Ui,
+    point: &crate::contract::AssistantCheckpoint,
+    commands: &mut Vec<UiCommand>,
+) {
+    ui.separator();
+    for line in &point.summary {
+        ui.label(line);
+    }
+    if let Some(why) = &point.conflict {
+        ui.colored_label(WARNING, why);
+    }
+    ui.horizontal_wrapped(|ui| {
+        for (compare, label) in [(false, "Revert changes"), (true, "Compare previous")] {
+            if !compare && point.conflict.is_some() {
+                continue;
+            }
+            let button = small_secondary_button(ui, label);
+            super::widget_map::note(
+                ui.ctx(),
+                || {
+                    format!(
+                        "assistant-checkpoint:{}:{}",
+                        point.id,
+                        if compare { "compare" } else { "revert" }
+                    )
+                },
+                button.rect,
+            );
+            if button.clicked() {
+                commands.push(UiCommand::AgentCheckpoint {
+                    id: point.id,
+                    compare,
+                });
+            }
+        }
+    });
 }
 
 fn approval_card(
@@ -2186,6 +2249,7 @@ mod tests {
                     AssistantInputs {
                         chats: &chats,
                         approvals: &[],
+                        agent_checkpoints: &[],
                         agents: vec!["Test".into()],
                         document_name: "Test",
                         document_rules: "",
@@ -2265,6 +2329,7 @@ mod tests {
                 AssistantInputs {
                     chats,
                     approvals: &[],
+                    agent_checkpoints: &[],
                     agents: vec!["Test".into()],
                     document_name: "Test",
                     document_rules: "",

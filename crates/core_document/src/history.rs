@@ -24,6 +24,7 @@
 //! written on a thread of its own after the step closes, the tree built
 //! again when a step is applied.
 
+mod assistant;
 mod packed;
 mod touches;
 
@@ -423,14 +424,14 @@ impl OpJournal {
         for step in &run.moves {
             match step {
                 RunMove::Closed(id) => match self.undo.iter().find(|e| e.id == *id) {
-                    Some(entry) => ours.absorb(entry_touches(&mut self.packer, entry)),
+                    Some(entry) => ours.absorb(entry_touches(entry)),
                     None => ours.add_all(),
                 },
                 RunMove::Person(id) => {
                     let Some(entry) = self.undo.iter().find(|e| e.id == *id) else {
                         return true;
                     };
-                    if entry_touches(&mut self.packer, entry).meets(&ours) {
+                    if entry_touches(entry).meets(&ours) {
                         return true;
                     }
                 }
@@ -676,10 +677,10 @@ impl OpJournal {
 }
 
 /// What `entry`'s ops and their inverses touch.
-fn entry_touches(packer: &mut Packer, entry: &Entry) -> Touches {
+fn entry_touches(entry: &Entry) -> Touches {
     let mut touches = Touches::default();
     for kept in entry.forward.iter().chain(&entry.inverse) {
-        touches.add(&packer.unpack(kept));
+        touches.add(kept.op());
     }
     touches
 }

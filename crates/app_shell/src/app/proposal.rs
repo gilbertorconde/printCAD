@@ -238,11 +238,13 @@ impl PrintCadApp {
                 return;
             }
             if !ready.ops.is_empty() {
+                self.begin_agent_checkpoint();
                 self.session
                     .document
                     .apply_reviewed_ops(std::mem::take(&mut ready.ops));
                 self.session.journal.label_next("Assistant changes");
-                self.close_gesture();
+                let step = self.close_gesture();
+                self.finish_agent_checkpoint(step, true);
                 self.after_history_jump();
             }
             let _ = request.reply.send(super::scripts::tool_answer(

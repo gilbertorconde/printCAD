@@ -510,6 +510,7 @@ impl PrintCadApp {
             let read_only_file = self.current_file_read_only();
             let marking = self.marking_counts();
             let note_card = self.note_card_view();
+            let checkpoint_document = self.session.document.id();
             let mut mentions: Vec<(Uuid, Vec<assistant::mentions::MentionOption>)> = Vec::new();
             for chat in &self.agents.chats {
                 if !mentions.iter().any(|(tab, _)| *tab == chat.tab) {
@@ -700,6 +701,15 @@ impl PrintCadApp {
                         recording: self.scripting.recording.is_some(),
                         chats: &self.agents.chats,
                         approvals: &self.agents.approvals,
+                        agent_checkpoints: self
+                            .session
+                            .tools
+                            .agent_points
+                            .saved
+                            .iter()
+                            .filter(|p| p.before_id() == checkpoint_document)
+                            .map(|p| &p.view)
+                            .collect(),
                         mentions,
                         past_chats,
                         assistant_attention: std::mem::take(&mut self.agents.assistant_attention),

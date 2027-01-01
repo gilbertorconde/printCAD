@@ -18,7 +18,7 @@ use std::{
 };
 use uuid::Uuid;
 
-type Snapshot = HashMap<BodyId, Arc<TriMesh>>;
+pub(super) type Snapshot = HashMap<BodyId, Arc<TriMesh>>;
 
 pub(super) struct Layer {
     id: Uuid,
@@ -156,7 +156,7 @@ fn visible<'a>(doc: &'a Document, builds: &'a Builds) -> impl Iterator<Item = Bo
     })
 }
 
-fn snapshot(doc: &Document, builds: &Builds) -> Snapshot {
+pub(super) fn snapshot(doc: &Document, builds: &Builds) -> Snapshot {
     visible(doc, builds)
         .filter_map(|id| {
             let mesh = if let Some(p) = builds.previews.get(&id) {
@@ -220,6 +220,24 @@ pub(super) struct Comparison {
 }
 
 impl Comparison {
+    pub(super) fn capture(document: &Document, builds: &Builds) -> Self {
+        Self::from_snapshot(document.id(), snapshot(document, builds))
+    }
+    pub(super) fn from_snapshot(document: Uuid, original: Snapshot) -> Self {
+        let before = original
+            .values()
+            .map(|mesh| Layer::new(mesh.clone(), COMMON, 1.))
+            .collect();
+        Self {
+            document,
+            original,
+            before,
+            view: CompareView::default(),
+            result: None,
+            pending: None,
+            key: None,
+        }
+    }
     pub(super) fn release(&mut self) {
         self.view.held = false;
     }
@@ -280,20 +298,8 @@ impl PrintCadApp {
         let tab = &mut self.session;
         match action {
             CompareAction::Capture => {
-                let original = snapshot(&tab.document, &tab.builds);
-                let before = original
-                    .values()
-                    .map(|m| Layer::new(m.clone(), COMMON, 1.))
-                    .collect();
-                tab.tools.comparison = Some(Box::new(Comparison {
-                    document: tab.document.id(),
-                    original,
-                    before,
-                    view: CompareView::default(),
-                    result: None,
-                    pending: None,
-                    key: None,
-                }));
+                tab.tools.comparison =
+                    Some(Box::new(Comparison::capture(&tab.document, &tab.builds)));
             }
             CompareAction::Close => tab.tools.comparison = None,
             CompareAction::Hold(held) => {

@@ -496,6 +496,9 @@ impl PrintCadApp {
                 let kept = args.clone();
                 let answer = self
                     .in_script_tab(|app| {
+                        if agent && !app.command_reads_only(&id) {
+                            app.begin_agent_checkpoint();
+                        }
                         app.open_call();
                         let answer = app.execute_command(&id, args, event_loop);
                         app.close_call(&id);
@@ -518,7 +521,13 @@ impl PrintCadApp {
                         }
                         rolled
                     });
-                    app.session.journal.end_run(&mut app.session.document);
+                    let entry = app.session.journal.end_run(&mut app.session.document);
+                    if agent {
+                        app.finish_agent_checkpoint(
+                            entry,
+                            !failed || rolled.as_ref().is_some_and(|r| r.kept || r.barrier),
+                        );
+                    }
                     app.close_gesture();
                     rolled
                 });
