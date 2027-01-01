@@ -1757,6 +1757,82 @@ mod tests {
     }
 
     #[test]
+    fn print_directions_roundtrip_through_commands_and_recordings_without_moving_the_body() {
+        let registry = core_document::DocumentService::default();
+        let mut doc = core_document::Document::new("t");
+        let body = doc.create_body(None);
+        let id = body.0.to_string();
+        run(
+            &mut doc,
+            &registry,
+            "doc.set_body",
+            json!({"body": id, "translation": [10, 20, 30], "rotation": [0, 0, 1, 0]}),
+        )
+        .unwrap();
+        let placement = doc.body_placement(body);
+        let expected = core_document::PrintRest::Direction([0, -600_000, 800_000]);
+        for down in [json!([0, -3, 4]), json!({"x": 0, "y": -3, "z": 4})] {
+            run(
+                &mut doc,
+                &registry,
+                "doc.set_body",
+                json!({"body": id, "print_on": {"down": down}}),
+            )
+            .unwrap();
+            assert_eq!(doc.body_print_rest(body), Some(expected));
+            let bodies = run(&mut doc, &registry, "doc.bodies", json!({})).unwrap();
+            let print_on = bodies[0]["print_on"].clone();
+            assert_eq!(print_on, json!({"down": [0.0, -0.6, 0.8]}));
+            run(
+                &mut doc,
+                &registry,
+                "doc.set_body",
+                json!({"body": id, "print_on": print_on}),
+            )
+            .unwrap();
+            assert_eq!(doc.body_print_rest(body), Some(expected));
+        }
+        run(
+            &mut doc,
+            &registry,
+            "doc.set_body",
+            json!({"body": id, "print_on": {"down": [899_996.51, 308_225.795, 308_225.795]}}),
+        )
+        .unwrap();
+        let expected = doc.body_print_rest(body).unwrap();
+        let bodies = run(&mut doc, &registry, "doc.bodies", json!({})).unwrap();
+        run(
+            &mut doc,
+            &registry,
+            "doc.set_body",
+            json!({"body": id, "print_on": bodies[0]["print_on"]}),
+        )
+        .unwrap();
+        assert_eq!(doc.body_print_rest(body), Some(expected));
+        let core_document::PrintRest::Direction(down) = expected else {
+            panic!("a directional choice");
+        };
+        let edit = crate::contract::BodyEdit::PrintOn(crate::contract::PrintOn::Direction(down));
+        let (call, args) = body_edit_call(body, &edit);
+        doc.set_body_print_rest(body, None);
+        run(&mut doc, &registry, call, args).unwrap();
+        assert_eq!(doc.body_print_rest(body), Some(expected));
+        for down in [json!([0, 0, 0]), json!([1, 2]), json!([1, "bad", 3])] {
+            assert!(
+                run(
+                    &mut doc,
+                    &registry,
+                    "doc.set_body",
+                    json!({"body": id, "print_on": {"down": down}}),
+                )
+                .is_err()
+            );
+            assert_eq!(doc.body_print_rest(body), Some(expected));
+        }
+        assert_eq!(doc.body_placement(body), placement);
+    }
+
+    #[test]
     fn features_move_after_another() {
         let mut doc = core_document::Document::new("t");
         let body = doc.create_body(None);
