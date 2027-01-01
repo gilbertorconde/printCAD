@@ -332,19 +332,25 @@ impl Maker<'_> {
 }
 
 /// The handles `feature` offers, looked at from `eye`.
-pub(crate) fn handles_of(document: &Document, feature: FeatureId, eye: Vec3) -> Vec<Handle> {
-    collect_handles(document, feature, eye, false)
+pub(crate) fn handles_of(
+    document: &Document,
+    feature: FeatureId,
+    eye: Vec3,
+    count: bool,
+) -> Vec<Handle> {
+    collect_handles(document, feature, eye, count, false)
 }
 
 #[cfg(feature = "egui")]
 pub(crate) fn dimensions_of(document: &Document, feature: FeatureId, eye: Vec3) -> Vec<Handle> {
-    collect_handles(document, feature, eye, true)
+    collect_handles(document, feature, eye, false, true)
 }
 
 fn collect_handles(
     document: &Document,
     feature: FeatureId,
     eye: Vec3,
+    count: bool,
     dimensions: bool,
 ) -> Vec<Handle> {
     let Some(node) = document.get_feature_meta(feature) else {
