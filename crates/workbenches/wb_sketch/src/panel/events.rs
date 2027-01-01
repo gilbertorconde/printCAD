@@ -211,11 +211,6 @@ impl SketchWorkbench {
 
     fn button_event(&mut self, ctx: &mut WorkbenchRuntimeContext, id: &str) {
         match id {
-            "conflict.explain" => self.explain_conflict(ctx),
-            "conflict.deactivate" => self.try_constraint(ctx, false),
-            "conflict.remove" => self.try_constraint(ctx, true),
-            "conflict.apply" => self.accept_constraint(ctx),
-            "conflict.close" => self.tab.panel.conflicts = None,
             "problems" => {
                 let Some(feature) = self.frame_sketch(ctx) else {
                     return;
@@ -230,6 +225,11 @@ impl SketchWorkbench {
                     }
                 }
             }
+            "conflict.explain" => self.explain_conflict(ctx),
+            "conflict.deactivate" => self.try_constraint(ctx, false),
+            "conflict.remove" => self.try_constraint(ctx, true),
+            "conflict.apply" => self.accept_constraint(ctx),
+            "conflict.close" => self.tab.panel.conflicts = None,
             "solve_now" => self.solve_from_panel(ctx),
             "picker.close" => self.tab.sketch_picker = None,
             "picker.merge" => self.merge_sketches(ctx),
@@ -620,7 +620,6 @@ impl SketchWorkbench {
 
     fn choice_event(&mut self, ctx: &mut WorkbenchRuntimeContext, id: &str, index: usize) {
         match id {
-            "conflict.target" => self.choose_conflict(ctx, index),
             "display.labels" => {
                 if let Some((v, _)) = crate::glyphs::DimensionLabels::ALL.get(index) {
                     self.options.dimension_labels = *v;
@@ -637,6 +636,7 @@ impl SketchWorkbench {
                     self.solver_settings(ctx, serde_json::json!({"tolerance": 10f64.powi(-e)}));
                 }
             }
+            "conflict.target" => self.choose_conflict(ctx, index),
             _ => {
                 if let Some(field) = id.strip_prefix("text_draft.") {
                     let tab = &mut *self.tab;
