@@ -615,7 +615,7 @@ fn push_snap_guide(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn push_element(
+pub(crate) fn push_element(
     out: &mut Overlays,
     proj: &SketchProjector,
     pal: &SketchPalette,

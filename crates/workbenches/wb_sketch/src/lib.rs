@@ -26,6 +26,7 @@ pub(crate) use external_follow::{project_source, with_edge_names};
 mod frame_memo;
 mod generator;
 mod glyphs;
+mod health;
 mod images;
 mod imported;
 mod input;
@@ -699,6 +700,7 @@ struct Tab {
     /// The edited sketch cuts the scene at its plane, refreshed each frame
     /// for the toolbar.
     section_view: bool,
+    health: Option<health::Inspection>,
     /// The shape being drawn, until it is recorded.
     draw_record: Option<DrawRecord>,
     /// A fillet or chamfer open in its card, its result previewed.
@@ -1026,6 +1028,7 @@ impl SketchWorkbench {
     fn clear_interaction_state(&mut self) {
         self.tab.tool_state = ToolState::Idle;
         self.tab.corner_task = None;
+        self.tab.health = None;
         self.tab.node_edit = None;
         self.tab.selected.clear();
         self.tab.hovered = None;
