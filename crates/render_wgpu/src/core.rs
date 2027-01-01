@@ -33,6 +33,7 @@ struct Targets {
     /// `None` without MSAA.
     msaa_view: Option<wgpu::TextureView>,
     depth_view: wgpu::TextureView,
+    depth_sample_view: wgpu::TextureView,
     /// The blit's view of `scene`.
     blit_group: wgpu::BindGroup,
     /// The pick pass's id and depth, single-sample, read back in part; the
@@ -51,6 +52,7 @@ pub(crate) struct RendererCore {
     egui_renderer: egui_wgpu::Renderer,
     mesh_renderer: MeshRenderer,
     grid_renderer: crate::grid::GridPipeline,
+    effects: Option<crate::effects::Effects>,
     /// Per-body GPU buffers shared by the scene and pick passes. Bodies only
     /// re-upload when their `BodySubmission::revision` advances.
     mesh_cache: MeshCache,
@@ -327,6 +329,7 @@ impl RendererCore {
             egui_renderer,
             mesh_renderer,
             grid_renderer,
+            effects: None,
             mesh_cache: MeshCache::new(),
             targets,
             blit_pipeline,
@@ -368,6 +371,7 @@ impl RendererCore {
             self.mesh_renderer.picks_primitives(),
         );
         self.last_scene_fingerprint = None;
+        self.effects = None;
     }
 
     /// A new surface on `window`, the one the renderer was made for,
@@ -520,6 +524,18 @@ impl RendererCore {
         let scene_dirty = self.last_scene_fingerprint != Some(fingerprint);
         if scene_dirty {
             self.grid_renderer.prepare(&self.device, frame);
+            if crate::effects::enabled(frame.effects) {
+                let effects = self.effects.get_or_insert_with(|| {
+                    crate::effects::Effects::new(
+                        &self.device,
+                        self.scene_format,
+                        self.msaa_samples,
+                        [width, height],
+                        &self.targets.depth_sample_view,
+                    )
+                });
+                effects.prepare(&self.queue, frame, &self.mesh_cache, viewport);
+            }
         }
         self.scene_redrawn_last_frame = scene_dirty;
         let pick = self
@@ -647,11 +663,19 @@ impl RendererCore {
                     view: &self.targets.depth_view,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Discard,
+                        store: if crate::effects::enabled(frame.effects) {
+                            wgpu::StoreOp::Store
+                        } else {
+                            wgpu::StoreOp::Discard
+                        },
                     }),
                     stencil_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(0),
-                        store: wgpu::StoreOp::Discard,
+                        store: if crate::effects::enabled(frame.effects) {
+                            wgpu::StoreOp::Store
+                        } else {
+                            wgpu::StoreOp::Discard
+                        },
                     }),
                 }),
                 timestamp_writes: None,
@@ -669,7 +693,7 @@ impl RendererCore {
             );
             // The side pane: its bodies and its camera, in its own rect.
             if let Some(side) = &frame.side_pane {
-                set_viewport(&mut pass, side.rect);
+                set_viewport(&mut pass, clamp_rect(side.rect, width, height));
                 let more = self.mesh_renderer.draw(
                     &mut pass,
                     &self.mesh_cache,
@@ -682,6 +706,62 @@ impl RendererCore {
                 self.last_draw_stats.triangle_indices += more.triangle_indices;
             }
             drop(pass);
+            if crate::effects::enabled(frame.effects) {
+                self.effects.as_ref().unwrap().draw(
+                    &mut encoder,
+                    &self.targets.scene,
+                    &self.targets.scene_view,
+                    frame,
+                    viewport,
+                );
+                let effects = self.effects.as_ref().unwrap();
+                effects.snapshot_for_decorations(&mut encoder, &self.targets.scene);
+                let mut decorations = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("scene decorations"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view,
+                        depth_slice: None,
+                        resolve_target,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &self.targets.depth_view,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Discard,
+                        }),
+                        stencil_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Discard,
+                        }),
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                effects.restore_multisample_color(&mut decorations);
+                for pane in [Pane::Main, Pane::Side] {
+                    if pane == Pane::Side && frame.side_pane.is_none() {
+                        continue;
+                    }
+                    let rect = clamp_rect(pane.rect(frame, viewport), width, height);
+                    set_viewport(&mut decorations, rect);
+                    let more = self.mesh_renderer.draw_decorations(
+                        &mut decorations,
+                        &self.mesh_cache,
+                        frame,
+                        [rect.width as f32, rect.height as f32],
+                        &self.grid_renderer,
+                        pane,
+                    );
+                    self.last_draw_stats.bodies_drawn += more.bodies_drawn;
+                    self.last_draw_stats.triangle_indices += more.triangle_indices;
+                    self.last_draw_stats.edge_indices += more.edge_indices;
+                }
+            }
             self.last_scene_fingerprint = Some(fingerprint);
         }
 
@@ -858,7 +938,7 @@ fn api_name(backend: wgpu::Backend) -> &'static str {
 }
 
 /// A rectangle inside the target, at least a texel each way.
-fn clamp_rect(rect: ViewportRect, width: u32, height: u32) -> ViewportRect {
+pub(super) fn clamp_rect(rect: ViewportRect, width: u32, height: u32) -> ViewportRect {
     let x = rect.x.min(width.saturating_sub(1));
     let y = rect.y.min(height.saturating_sub(1));
     ViewportRect {
@@ -869,7 +949,7 @@ fn clamp_rect(rect: ViewportRect, width: u32, height: u32) -> ViewportRect {
     }
 }
 
-fn set_viewport(pass: &mut wgpu::RenderPass<'_>, rect: ViewportRect) {
+pub(super) fn set_viewport(pass: &mut wgpu::RenderPass<'_>, rect: ViewportRect) {
     pass.set_viewport(
         rect.x as f32,
         rect.y as f32,
@@ -918,8 +998,17 @@ fn create_targets(
         texture("scene msaa", scene_format, msaa_samples, attachment)
             .create_view(&Default::default())
     });
-    let depth_view = texture("scene depth", DEPTH_FORMAT, msaa_samples, attachment)
-        .create_view(&Default::default());
+    let depth = texture(
+        "scene depth",
+        DEPTH_FORMAT,
+        msaa_samples,
+        attachment | wgpu::TextureUsages::TEXTURE_BINDING,
+    );
+    let depth_view = depth.create_view(&Default::default());
+    let depth_sample_view = depth.create_view(&wgpu::TextureViewDescriptor {
+        aspect: wgpu::TextureAspect::DepthOnly,
+        ..Default::default()
+    });
     let blit_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("blit"),
         layout: blit_layout,
@@ -945,6 +1034,7 @@ fn create_targets(
         scene_view,
         msaa_view,
         depth_view,
+        depth_sample_view,
         blit_group,
         pick_ids,
         pick_ids_view,
@@ -1015,6 +1105,16 @@ pub(crate) fn scene_fingerprint(frame: &FrameSubmission) -> u64 {
         f32s(&mut h, col);
     }
     f32s(&mut h, &frame.camera_pos);
+    frame.effects.silhouette.to_bits().hash(&mut h);
+    frame.effects.ambient_occlusion.hash(&mut h);
+    frame.effects.technical.hash(&mut h);
+    frame.effects.xray.hash(&mut h);
+    frame.effects.ground.is_some().hash(&mut h);
+    if let Some(ground) = frame.effects.ground {
+        f32s(&mut h, &ground.center);
+        f32s(&mut h, &ground.normal);
+        ground.radius.to_bits().hash(&mut h);
+    }
     frame.grids.len().hash(&mut h);
     for grid in &frame.grids {
         for value in [
@@ -1173,6 +1273,33 @@ mod tests {
         assert_ne!(first, moved);
         frame.draw_edges = !frame.draw_edges;
         assert_ne!(moved, scene_fingerprint(&frame));
+    }
+
+    #[test]
+    fn every_effect_field_invalidates_the_cached_scene() {
+        let changes: [fn(&mut crate::SceneEffects); 10] = [
+            |e| e.silhouette = 2.0,
+            |e| e.ambient_occlusion = true,
+            |e| e.technical = true,
+            |e| e.xray = true,
+            |e| e.ground = None,
+            |e| e.ground.as_mut().unwrap().center[0] += 1.0,
+            |e| e.ground.as_mut().unwrap().center[1] += 1.0,
+            |e| e.ground.as_mut().unwrap().center[2] += 1.0,
+            |e| e.ground.as_mut().unwrap().normal = [0.0, 1.0, 0.0],
+            |e| e.ground.as_mut().unwrap().radius *= 2.0,
+        ];
+        for change in changes {
+            let mut frame = FrameSubmission::default();
+            frame.effects.ground = Some(crate::GroundPlane {
+                center: [0.0; 3],
+                normal: [0.0, 0.0, 1.0],
+                radius: 1.0,
+            });
+            let before = scene_fingerprint(&frame);
+            change(&mut frame.effects);
+            assert_ne!(before, scene_fingerprint(&frame));
+        }
     }
 
     /// A side pane with a camera of its own draws and picks with it: the
