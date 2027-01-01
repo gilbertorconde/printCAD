@@ -2,8 +2,8 @@
 //! of a motion.
 
 use core_document::{
-    Args, BodyId, BodyPlacement, CommandArgs, CommandError, CommandResult, CommandSpec,
-    CommandTable, FeatureId, ParamKind, WorkbenchRuntimeContext,
+    Args, CommandArgs, CommandError, CommandResult, CommandSpec, CommandTable, FeatureId,
+    ParamKind, WorkbenchRuntimeContext,
 };
 use serde_json::{Value, json};
 
@@ -81,18 +81,22 @@ pub(super) fn table(t: &mut CommandTable) {
             "Keep an exploded view: steps, each turning, spreading and shifting some bodies, \
              played in order",
         )
-        .param(
+        .optional(
             "steps",
             ParamKind::List,
             "{{bodies = {ids}, shift = {x, y, z}, turn = {...}, radial = {...}}, ...}, in the \
-             order they play",
+             order they play; required for a new view, kept when omitted for an existing view",
         )
         .optional(
             "view",
             ParamKind::Id,
             "A view to change, rather than a new one",
         )
-        .optional("name", ParamKind::String, "A new view's name in the tree")
+        .optional(
+            "name",
+            ParamKind::String,
+            "The view's name in the tree, new or existing",
+        )
         .returns("the view's id"),
         exploded_view,
     );
@@ -251,26 +255,42 @@ fn trace(args: &CommandArgs, ctx: &mut WorkbenchRuntimeContext) -> CommandResult
 
 fn exploded_view(args: &CommandArgs, ctx: &mut WorkbenchRuntimeContext) -> CommandResult {
     let a = Args(args);
-    let steps: Vec<crate::ExplodeStep> =
-        serde_json::from_value(a.0.get("steps").cloned().unwrap_or(Value::Null))
+    let steps =
+        a.0.get("steps")
+            .map(|value| serde_json::from_value::<Vec<crate::ExplodeStep>>(value.clone()))
+            .transpose()
             .map_err(|e| CommandError::bad("steps", e.to_string()))?;
-    let view = crate::ExplodedView { steps };
-    let data = core_document::WorkbenchFeature::to_json(&view);
+    let name = a.opt_string("name")?;
     let id = match a.opt_id("view")? {
         Some(id) => {
             let id = FeatureId(id);
-            ctx.document
-                .update_feature_data(id, data)
-                .map_err(|e| CommandError::failed(e.to_string()))?;
+            let node = ctx
+                .document
+                .get_feature_meta(id)
+                .filter(|node| node.workbench_id.as_str() == crate::EXPLODED_KIND)
+                .ok_or_else(|| CommandError::bad("view", "is not an exploded view"))?;
+            <crate::ExplodedView as core_document::WorkbenchFeature>::from_json(&node.data)
+                .map_err(|_| CommandError::bad("view", "is not an exploded view"))?;
+            if let Some(name) = name {
+                ctx.document
+                    .rename_feature(id, name)
+                    .map_err(|e| CommandError::bad("name", e.to_string()))?;
+            }
+            if let Some(steps) = steps {
+                let data = core_document::WorkbenchFeature::to_json(&crate::ExplodedView { steps });
+                ctx.document
+                    .update_feature_data(id, data)
+                    .map_err(|e| CommandError::failed(e.to_string()))?;
+            }
             id
         }
         None => {
-            let name = match a.opt_string("name")? {
-                Some(n) => n.to_string(),
-                None => next_name(ctx.document, "Exploded view"),
-            };
+            let steps = steps
+                .ok_or_else(|| CommandError::bad("steps", "required for a new exploded view"))?;
+            let name =
+                name.map_or_else(|| next_name(ctx.document, "Exploded view"), str::to_string);
             ctx.document
-                .add_feature_in_body(view, name, None)
+                .add_feature_in_body(crate::ExplodedView { steps }, name, None)
                 .map_err(|e| CommandError::failed(e.to_string()))?
         }
     };
@@ -283,23 +303,21 @@ fn explode_at(args: &CommandArgs, ctx: &mut WorkbenchRuntimeContext) -> CommandR
     let id = FeatureId(a.id("view")?);
     let view = crate::exploded::view_of(ctx.document, id)
         .ok_or_else(|| CommandError::bad("view", "is not an exploded view"))?;
-    let start: Vec<(BodyId, BodyPlacement)> = ctx
-        .document
-        .bodies()
-        .iter()
-        .map(|b| (b.id, b.placement))
-        .collect();
     Ok(Value::Array(
-        view.placed_at(ctx.document, &start, a.number("at")? as f32)
-            .into_iter()
-            .map(|(body, p)| {
-                json!({
-                    "body": body.0.to_string(),
-                    "translation": p.translation,
-                    "rotation": p.rotation,
-                })
+        view.positions(
+            ctx.document,
+            ctx.document.bodies().iter().map(|b| (b.id, b.placement)),
+            a.number("at")? as f32,
+        )
+        .into_iter()
+        .map(|(body, p)| {
+            json!({
+                "body": body.0.to_string(),
+                "translation": p.translation,
+                "rotation": p.rotation,
             })
-            .collect(),
+        })
+        .collect(),
     ))
 }
 

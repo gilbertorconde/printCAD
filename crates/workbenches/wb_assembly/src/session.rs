@@ -94,6 +94,7 @@ impl AssemblyWorkbench {
             Some(Task::Move { body, .. } | Task::Copies { body, .. }) => body_gone(*body),
             Some(Task::Replace { old, .. }) => body_gone(*old),
             Some(Task::Joint { id, .. } | Task::Coupling { id, .. }) => feature_gone(*id),
+            Some(Task::Explode { steps, .. }) => steps.view.is_some_and(feature_gone),
             Some(Task::Group {
                 editing: Some(id), ..
             }) => feature_gone(*id),

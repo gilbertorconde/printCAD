@@ -510,6 +510,102 @@ fn an_exploded_view_is_kept_and_played() {
     assert_eq!(doc.body_placement(a).translation, [0.0; 3], "nothing moved");
 }
 
+/// Naming and renaming preserve a saved arrangement's steps and body poses;
+/// only an explicit step replacement changes its displacement.
+#[test]
+fn an_exploded_arrangement_can_be_named_renamed_and_updated() {
+    let (mut doc, a, _) = two();
+    doc.set_body_placement(a, at(8.0, -2.0, 3.0));
+    let placement = doc.body_placement(a);
+    let steps = json!([{
+        "bodies": [a.0.to_string()], "shift": [2, 3, 4],
+        "turn": {"point": [1, 2, 3], "axis": [1, -2, 3], "degrees": 37},
+        "radial": {"centre": [4, 5, 6], "axis": [-2, 1, 0], "distance": 11},
+    }]);
+    let view = call(
+        &mut doc,
+        "asm.exploded_view",
+        json!({"name": "Inspection", "steps": steps}),
+    )
+    .unwrap();
+    let id = feature(&view);
+    assert_eq!(doc.get_feature_meta(id).unwrap().name, "Inspection");
+    let saved = doc.get_feature_data(id).unwrap().clone();
+    let poses = call(&mut doc, "asm.explode_at", json!({"view": view, "at": 1})).unwrap();
+    let renamed = call(
+        &mut doc,
+        "asm.exploded_view",
+        json!({"view": view, "name": "Assembly guide"}),
+    )
+    .unwrap();
+    assert_eq!(renamed, view);
+    assert_eq!(doc.get_feature_meta(id).unwrap().name, "Assembly guide");
+    assert_eq!(doc.get_feature_data(id).unwrap(), &saved);
+    assert_eq!(
+        call(&mut doc, "asm.explode_at", json!({"view": view, "at": 1})).unwrap(),
+        poses
+    );
+    assert_eq!(doc.body_placement(a), placement);
+
+    let mut changed = steps;
+    changed[0]["shift"] = json!([-5, 6, 7]);
+    call(
+        &mut doc,
+        "asm.exploded_view",
+        json!({"view": view, "steps": changed}),
+    )
+    .unwrap();
+    let updated = crate::exploded::view_of(&doc, id).unwrap();
+    assert_eq!(updated.steps[0].shift, [-5.0, 6.0, 7.0]);
+    assert_eq!(
+        serde_json::to_value(updated.steps[0].turn).unwrap(),
+        saved["steps"][0]["turn"]
+    );
+    assert_eq!(
+        serde_json::to_value(updated.steps[0].radial).unwrap(),
+        saved["steps"][0]["radial"]
+    );
+    call(
+        &mut doc,
+        "asm.exploded_view",
+        json!({"view": view, "steps": []}),
+    )
+    .unwrap();
+    assert!(crate::exploded::view_of(&doc, id).unwrap().steps.is_empty());
+    assert_eq!(doc.get_feature_meta(id).unwrap().name, "Assembly guide");
+    assert_eq!(doc.body_placement(a), placement);
+}
+
+#[test]
+fn an_exploded_arrangement_edit_refuses_missing_or_other_features_without_writing() {
+    let (mut doc, _, _) = two();
+    let other = doc
+        .add_feature(crate::MotionStudy::default(), "Motion".into())
+        .unwrap();
+    let original = doc.get_feature_data(other).unwrap().clone();
+    for id in [other, FeatureId::new()] {
+        let error = call(
+            &mut doc,
+            "asm.exploded_view",
+            json!({
+                "view": id.0.to_string(), "name": "Wrong feature", "steps": [],
+            }),
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("is not an exploded view"));
+    }
+    assert_eq!(doc.get_feature_meta(other).unwrap().name, "Motion");
+    assert_eq!(doc.get_feature_data(other).unwrap(), &original);
+    assert!(
+        call(
+            &mut doc,
+            "asm.exploded_view",
+            json!({"name": "Missing steps"})
+        )
+        .is_err()
+    );
+}
+
 /// A saved state brings back a driven hinge's angle, where the bodies
 /// sat and which were hidden.
 #[test]
