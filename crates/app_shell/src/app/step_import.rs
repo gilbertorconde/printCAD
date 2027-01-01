@@ -412,6 +412,13 @@ impl PrintCadApp {
                     // unbadged and the body on its last good solid. The next
                     // edit marks it dirty and rebuilds.
                     if failure.cancelled() {
+                        // Do not automatically restart a cancelled preview or
+                        // detail pass. A newer edit owns its own follow-up.
+                        if !landed.outrun {
+                            self.session.builds.preview_rest.remove(&body_id);
+                            self.session.builds.coarse.remove(&body_id);
+                            self.session.builds.moving.remove(&body_id);
+                        }
                         app_log::info(format!("Rebuild of `{name}` cancelled"));
                         return;
                     }

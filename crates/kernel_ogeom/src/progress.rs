@@ -15,9 +15,40 @@
 //! A plain stage carries only a name, with no counts and no fraction, so any
 //! "3/7" in a label is counted on this side.
 
-use std::fmt::Display;
-
 use kernel_api::{BooleanOp, SolidOp, SurfaceOp, SweepKind};
+use std::cell::RefCell;
+use std::fmt::Display;
+use std::sync::Arc;
+
+type OpSink = Arc<dyn Fn(Option<usize>) + Send + Sync>;
+
+thread_local! {
+    static OP_SINK: RefCell<Option<OpSink>> = const { RefCell::new(None) };
+}
+
+/// Observe real chain indices on the calling thread, including cache resumes.
+/// `None` starts a chain before any op has begun. Nested scopes restore their
+/// predecessor even when a chain unwinds.
+pub fn with_op_sink<T>(
+    sink: impl Fn(Option<usize>) + Send + Sync + 'static,
+    run: impl FnOnce() -> T,
+) -> T {
+    struct Restore(Option<OpSink>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            OP_SINK.with(|slot| *slot.borrow_mut() = self.0.take());
+        }
+    }
+    let _restore = Restore(OP_SINK.with(|slot| slot.replace(Some(Arc::new(sink)))));
+    run()
+}
+
+pub(crate) fn chain_op(index: Option<usize>) {
+    let sink = OP_SINK.with(|slot| slot.borrow().clone());
+    if let Some(sink) = sink {
+        sink(index);
+    }
+}
 
 /// Marks a label as printCAD's own rather than one of the kernel's stages.
 pub const CONTEXT_PREFIX: &str = "printcad: ";

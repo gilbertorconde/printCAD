@@ -11,6 +11,7 @@
 //! already off the hot path.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::Duration;
@@ -27,6 +28,33 @@ use uuid::Uuid;
 
 /// A least distance and the closest points on each of the two shapes.
 pub type LeastDistance = (f64, [f64; 3], [f64; 3]);
+
+/// One coherent snapshot of the oldest active kernel operation.
+#[derive(Clone, Debug)]
+pub struct Operation {
+    pub token: u64,
+    pub serial: Option<u64>,
+    pub body: Option<Uuid>,
+    pub feature: Option<FeatureId>,
+    pub elapsed: Duration,
+    pub status: Option<String>,
+    pub progress: Option<(u64, u64)>,
+    pub cancellable: bool,
+}
+
+/// Tokens are unique across worker instances, including jobs without a build
+/// serial. A stale button can never address a replacement job.
+static NEXT_OPERATION: AtomicU64 = AtomicU64::new(1);
+
+struct RunningOperation {
+    token: u64,
+    serial: Option<u64>,
+    body: Option<Uuid>,
+    feature: Option<FeatureId>,
+    started: Instant,
+    op_index: Option<usize>,
+    canceller: Canceller,
+}
 
 /// Which part of a solid a least distance is measured from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -272,8 +300,8 @@ struct Activity {
     /// loop). While set, it owns the display: the kernel's per-body stages
     /// beneath it are twenty threads' worth of noise, not information.
     own_progress: Option<(u64, u64)>,
-    /// Stops the job currently running, when there is one.
-    canceller: Option<Canceller>,
+    /// Identity and cancellation belong to the same job as the stage fields.
+    operation: Option<RunningOperation>,
 }
 
 /// The builds out on the build threads.
@@ -339,18 +367,145 @@ struct LimitJob {
     reading: LimitReading,
 }
 
+const MAX_BUILD_THREADS: usize = 4;
+
 /// How many bodies build at once: a few, each build's own work going wide
 /// on the kernel's threads besides.
 fn build_threads() -> usize {
     std::thread::available_parallelism()
-        .map(|n| (n.get() / 4).clamp(2, 4))
+        .map(|n| (n.get() / 4).clamp(2, MAX_BUILD_THREADS))
         .unwrap_or(2)
 }
 
 /// What a skipped build answers: a cancellation.
 const SUPERSEDED: &str = "superseded by a newer plan: cancelled";
+const CANCELLED: &str = "operation cancelled";
+
+/// Every counted request retains its response identity when cancelled. Limit
+/// readings answer no request and are simply withheld.
+fn cancelled_response(
+    response: KernelResponse,
+    feature: Option<FeatureId>,
+    op_index: Option<usize>,
+) -> Option<KernelResponse> {
+    Some(match response {
+        KernelResponse::StepImported { path, .. } | KernelResponse::StepFailed { path, .. } => {
+            KernelResponse::StepFailed {
+                path,
+                error: CANCELLED.to_owned(),
+            }
+        }
+        KernelResponse::SolidBuilt { body_id, .. }
+        | KernelResponse::SolidFailed { body_id, .. } => KernelResponse::SolidFailed {
+            body_id,
+            failure: BuildFailure {
+                feature,
+                op_index: op_index.unwrap_or(0),
+                error: CANCELLED.to_owned(),
+                edges: Default::default(),
+                unbuilt: Vec::new(),
+            },
+            nothing_built: false,
+        },
+        KernelResponse::ShapeRepaired { body_id, .. }
+        | KernelResponse::RepairFailed { body_id, .. } => KernelResponse::RepairFailed {
+            body_id,
+            error: CANCELLED.to_owned(),
+        },
+        KernelResponse::MeshSolidBuilt { body_id, .. }
+        | KernelResponse::MeshSolidFailed { body_id, .. } => KernelResponse::MeshSolidFailed {
+            body_id,
+            error: CANCELLED.to_owned(),
+        },
+        KernelResponse::SolidRead {
+            body_id,
+            asset,
+            elapsed,
+            ..
+        } => KernelResponse::SolidRead {
+            body_id,
+            asset,
+            elapsed,
+            result: Err(CANCELLED.to_owned()),
+        },
+        KernelResponse::Measured {
+            body_id, revision, ..
+        } => KernelResponse::Measured {
+            body_id,
+            revision,
+            result: Err(CANCELLED.to_owned()),
+        },
+        KernelResponse::MinDistance { body_id, token, .. } => KernelResponse::MinDistance {
+            body_id,
+            token,
+            result: Err(CANCELLED.to_owned()),
+        },
+        KernelResponse::ShapeRefined {
+            body_id, elapsed, ..
+        } => KernelResponse::ShapeRefined {
+            body_id,
+            elapsed,
+            result: Err(CANCELLED.to_owned()),
+        },
+        KernelResponse::ShapeMirrored { body_id, from, .. } => KernelResponse::ShapeMirrored {
+            body_id,
+            from,
+            result: Err(CANCELLED.to_owned()),
+        },
+        KernelResponse::SizeLimitRead { .. } => return None,
+    })
+}
 
 impl Activity {
+    fn begin(
+        &mut self,
+        watch: &Watch,
+        serial: Option<u64>,
+        body: Option<Uuid>,
+        feature: Option<FeatureId>,
+    ) {
+        *self = Self {
+            operation: Some(RunningOperation {
+                token: NEXT_OPERATION.fetch_add(1, Ordering::Relaxed),
+                serial,
+                body,
+                feature,
+                started: Instant::now(),
+                op_index: None,
+                canceller: watch.canceller(),
+            }),
+            ..Self::default()
+        };
+    }
+
+    fn snapshot(&self) -> Option<Operation> {
+        let operation = self.operation.as_ref()?;
+        Some(Operation {
+            token: operation.token,
+            serial: operation.serial,
+            body: operation.body,
+            feature: operation.feature,
+            elapsed: operation.started.elapsed(),
+            status: self.status(),
+            progress: self.progress(),
+            cancellable: !operation.canceller.is_cancelled(),
+        })
+    }
+
+    /// Cancellation acceptance and retirement use this same slot lock. Once
+    /// retired, the token cannot be cancelled; before retirement, even a result
+    /// prepared after the final kernel checkpoint is converted to a refusal.
+    fn finish(&mut self, response: KernelResponse) -> Option<KernelResponse> {
+        let response = match self.operation.as_ref() {
+            Some(operation) if operation.canceller.is_cancelled() => {
+                cancelled_response(response, operation.feature, operation.op_index)
+            }
+            _ => Some(response),
+        };
+        *self = Self::default();
+        response
+    }
+
     /// The one line worth showing: our label, refined by the kernel's stage.
     fn status(&self) -> Option<String> {
         // Our counted stage speaks alone; the bar carries its numbers.
@@ -385,6 +540,8 @@ pub struct KernelWorker {
     activity: Arc<Mutex<Activity>>,
     /// Each build thread's own activity, for the status bar.
     build_activities: Vec<Arc<Mutex<Activity>>>,
+    /// Deferred size-limit reading has its own identity and cancellation.
+    limit_activity: Arc<Mutex<Activity>>,
     builds: Arc<BuildShared>,
     /// The serial the next build gets.
     next_serial: u64,
@@ -432,11 +589,16 @@ impl KernelWorker {
         // The build threads hold the only senders of limit jobs: the limit
         // thread ends when they do.
         drop(limit_tx);
+        let limit_activity = Arc::new(Mutex::new(Activity::default()));
         {
-            let (tx, shared) = (resp_tx.clone(), Arc::clone(&builds));
+            let (tx, shared, activity) = (
+                resp_tx.clone(),
+                Arc::clone(&builds),
+                Arc::clone(&limit_activity),
+            );
             thread::Builder::new()
                 .name("printcad-limits".to_string())
-                .spawn(move || limit_loop(&limit_rx, &tx, &shared, &*wake))
+                .spawn(move || limit_loop(&limit_rx, &tx, &shared, &activity, &*wake))
                 .expect("failed to spawn the limit thread");
         }
 
@@ -452,6 +614,7 @@ impl KernelWorker {
             in_flight: 0,
             activity,
             build_activities,
+            limit_activity,
             builds,
             next_serial: 0,
         }
@@ -661,26 +824,48 @@ impl KernelWorker {
         self.in_flight
     }
 
-    /// What the kernel is doing right now, for the status bar. `None` between
-    /// jobs, or before the running job has announced its first stage.
-    pub fn status(&self) -> Option<String> {
-        self.activities().find_map(|a| lock(a).status())
+    /// The oldest active operation, with all its fields read from one slot.
+    /// New imports and parallel builds do not displace an operation already
+    /// shown. Queued requests have not started and have no activity yet.
+    pub fn activity(&self) -> Option<Operation> {
+        // Lock the bounded pool in one order so concurrent starts cannot hide
+        // an older operation in a slot already visited by this snapshot.
+        let mut activities = self.activities();
+        let slots: [_; MAX_BUILD_THREADS + 2] =
+            std::array::from_fn(|_| activities.next().map(|activity| lock(activity)));
+        slots
+            .iter()
+            .flatten()
+            .filter(|activity| activity.operation.is_some())
+            .min_by_key(|activity| {
+                activity
+                    .operation
+                    .as_ref()
+                    .map(|operation| (operation.started, operation.token))
+            })
+            .and_then(|activity| activity.snapshot())
     }
 
-    /// The worker's activity, then each build thread's.
     fn activities(&self) -> impl Iterator<Item = &Arc<Mutex<Activity>>> {
-        std::iter::once(&self.activity).chain(&self.build_activities)
+        std::iter::once(&self.activity)
+            .chain(&self.build_activities)
+            .chain(std::iter::once(&self.limit_activity))
     }
 
-    /// `(done, total)` to draw: our counted stage's when running, else the
-    /// kernel's current stage's.
-    pub fn progress(&self) -> Option<(u64, u64)> {
-        self.activities().find_map(|a| lock(a).progress())
-    }
-
-    /// Whether a running job can be stopped, that is, whether one is running.
-    pub fn is_cancellable(&self) -> bool {
-        self.activities().any(|a| lock(a).canceller.is_some())
+    /// Cancel exactly the operation identified by a previously read snapshot.
+    /// A retired or already cancelled token returns false and affects no job.
+    pub fn cancel_operation(&self, token: u64) -> bool {
+        for activity in self.activities() {
+            let activity = lock(activity);
+            if let Some(operation) = activity.operation.as_ref()
+                && operation.token == token
+                && !operation.canceller.is_cancelled()
+            {
+                operation.canceller.cancel();
+                return true;
+            }
+        }
+        false
     }
 
     /// A newer plan replaced the body's build: the build is dropped. One
@@ -701,16 +886,6 @@ impl KernelWorker {
             None => {
                 book.superseded.insert(serial);
                 true
-            }
-        }
-    }
-
-    /// Ask the running jobs to stop. Each ends at the kernel's next
-    /// checkpoint with a cancelled error; queued jobs are unaffected.
-    pub fn cancel_current(&self) {
-        for activity in self.activities() {
-            if let Some(canceller) = lock(activity).canceller.as_ref() {
-                canceller.cancel();
             }
         }
     }
@@ -867,7 +1042,9 @@ fn build_loop(
             return;
         };
         let (response, reading) = serve_build(&mut kernel, shared, activity, request);
-        if tx.send(response).is_err() {
+        if let Some(response) = response
+            && tx.send(response).is_err()
+        {
             return;
         }
         // Queued once its build has answered, so the preview goes first.
@@ -888,11 +1065,12 @@ fn limit_loop(
     rx: &Receiver<LimitJob>,
     tx: &Sender<KernelResponse>,
     shared: &BuildShared,
+    activity: &Arc<Mutex<Activity>>,
     wake: &(dyn Fn() + Send + Sync),
 ) {
     while let Ok(job) = rx.recv() {
         let id = job.reading.id();
-        let watch = Watch::new();
+        let watch = watch_for(activity);
         {
             let mut book = lock(&shared.limits);
             if book.wanted.get(&job.body) != Some(&id) {
@@ -900,6 +1078,7 @@ fn limit_loop(
                 continue;
             }
             book.running = Some((job.body, id, watch.canceller()));
+            lock(activity).begin(&watch, None, Some(job.body), Some(job.feature));
         }
         let started = Instant::now();
         let canceller = watch.canceller();
@@ -913,6 +1092,7 @@ fn limit_loop(
             book.wanted.get(&job.body) == Some(&id)
         };
         let Some(limit) = limit else {
+            *lock(activity) = Activity::default();
             tracing::debug!(target: "printcad.chain", "size limit reading stopped");
             continue;
         };
@@ -923,6 +1103,7 @@ fn limit_loop(
             started.elapsed().as_secs_f64() * 1000.0
         );
         if !wanted {
+            *lock(activity) = Activity::default();
             continue;
         }
         let response = KernelResponse::SizeLimitRead {
@@ -931,6 +1112,9 @@ fn limit_loop(
             reading: id,
             limit,
             elapsed: started.elapsed(),
+        };
+        let Some(response) = lock(activity).finish(response) else {
+            continue;
         };
         if tx.send(response).is_err() {
             return;
@@ -946,17 +1130,25 @@ fn serve_build(
     shared: &BuildShared,
     activity: &Arc<Mutex<Activity>>,
     request: BuildRequest,
-) -> (KernelResponse, Option<LimitJob>) {
+) -> (Option<KernelResponse>, Option<LimitJob>) {
     let watch = watch_for(activity);
-    *lock(activity) = Activity {
-        canceller: Some(watch.canceller()),
-        ..Activity::default()
-    };
+    lock(activity).begin(&watch, Some(request.serial), Some(request.body_id), None);
     let serial = request.serial;
-    let answer = kernel_ogeom::watched(&watch, || build(kernel, shared, &watch, request));
-    lock(&shared.book).running.remove(&serial);
-    *lock(activity) = Activity::default();
-    answer
+    let (response, reading) =
+        kernel_ogeom::watched(&watch, || build(kernel, shared, activity, &watch, request));
+    {
+        // Keep the build book locked until retirement so drop_build cannot
+        // accept a cancellation after the terminal decision.
+        let mut book = lock(&shared.book);
+        let mut slot = lock(activity);
+        let cancelled = slot
+            .operation
+            .as_ref()
+            .is_some_and(|operation| operation.canceller.is_cancelled());
+        let response = slot.finish(response);
+        book.running.remove(&serial);
+        (response, if cancelled { None } else { reading })
+    }
 }
 
 /// Build one body's solid: from the solids kept when it was built alike
@@ -965,6 +1157,7 @@ fn serve_build(
 fn build(
     kernel: &mut OgeomKernel,
     shared: &BuildShared,
+    activity: &Arc<Mutex<Activity>>,
     watch: &Watch,
     request: BuildRequest,
 ) -> (KernelResponse, Option<LimitJob>) {
@@ -997,6 +1190,7 @@ fn build(
         }
         book.running.insert(serial, (started, watch.canceller()));
     }
+    let op_features = Arc::new(op_features);
     let chain = Chain {
         ops: &ops,
         op_features: &op_features,
@@ -1005,7 +1199,24 @@ fn build(
         probes: &probes,
         projections: &projections,
     };
-    match build_until_failure(chain, |chain| run_chain(kernel, shared, body_id, chain)) {
+    let sink_activity = Arc::clone(activity);
+    let features = Arc::clone(&op_features);
+    let built = kernel_ogeom::progress::with_op_sink(
+        move |index| {
+            let mut activity = lock(&sink_activity);
+            if let Some(operation) = activity.operation.as_mut() {
+                operation.op_index = index;
+                operation.feature = index.and_then(|index| features.get(index).copied());
+            }
+            activity.context = None;
+            activity.detail = None;
+            activity.progress = None;
+            activity.own_progress = None;
+        },
+        || build_until_failure(chain, |chain| run_chain(kernel, shared, body_id, chain)),
+    );
+    let op_features = Arc::unwrap_or_clone(op_features);
+    match built {
         Built::Whole((result, kept, reading)) => {
             let to_come = result.size_limit_to_come;
             lock(&shared.limits).settle(body_id, to_come.map(|c| c.reading));
@@ -1108,7 +1319,9 @@ fn worker_loop(
     let mut kernel = OgeomKernel::new();
     while let Ok(request) = rx.recv() {
         let response = serve_request(&mut kernel, &activity, request);
-        if tx.send(response).is_err() {
+        if let Some(response) = response
+            && tx.send(response).is_err()
+        {
             return;
         }
     }
@@ -1120,16 +1333,20 @@ fn serve_request(
     kernel: &mut OgeomKernel,
     activity: &Arc<Mutex<Activity>>,
     request: KernelRequest,
-) -> KernelResponse {
+) -> Option<KernelResponse> {
     {
         let watch = watch_for(activity);
-        {
-            let mut activity = lock(activity);
-            *activity = Activity {
-                canceller: Some(watch.canceller()),
-                ..Activity::default()
-            };
-        }
+        let body = match &request {
+            KernelRequest::ImportStep { .. } => None,
+            KernelRequest::MinDistance { body_id, .. }
+            | KernelRequest::Measure { body_id, .. }
+            | KernelRequest::MeshToSolid { body_id, .. }
+            | KernelRequest::MirrorShape { body_id, .. }
+            | KernelRequest::ReadSolid { body_id, .. }
+            | KernelRequest::RepairShape { body_id, .. }
+            | KernelRequest::RefineShape { body_id, .. } => Some(*body_id),
+        };
+        lock(activity).begin(&watch, None, body, None);
 
         let response = kernel_ogeom::watched(&watch, || match request {
             KernelRequest::ImportStep { path, detail } => {
@@ -1295,8 +1512,7 @@ fn serve_request(
             }
         });
 
-        *lock(activity) = Activity::default();
-        response
+        lock(activity).finish(response)
     }
 }
 
@@ -1305,6 +1521,7 @@ mod tests {
     use super::*;
 
     mod measure;
+    mod operation;
 
     #[test]
     fn a_solid_built_once_is_found_again_by_what_it_was_built_from() {
@@ -1429,10 +1646,8 @@ mod tests {
     #[test]
     fn an_idle_worker_offers_nothing_to_show_or_cancel() {
         let worker = KernelWorker::spawn();
-        assert_eq!(worker.status(), None);
-        assert!(!worker.is_cancellable());
-        // Cancelling with no job running is a no-op rather than a panic.
-        worker.cancel_current();
+        assert!(worker.activity().is_none());
+        assert!(!worker.cancel_operation(u64::MAX));
     }
 
     /// Announce a stage the way the kernel does, to drive the sink under test.
@@ -1593,8 +1808,9 @@ mod tests {
     #[test]
     fn two_bodies_build_at_once() {
         let mut worker = KernelWorker::spawn();
-        for _ in 0..2 {
-            build(&mut worker, Uuid::new_v4(), slow_chain(), Vec::new());
+        let bodies = [Uuid::new_v4(), Uuid::new_v4()];
+        for body in bodies {
+            build(&mut worker, body, slow_chain(), Vec::new());
         }
         let deadline = Instant::now() + Duration::from_secs(60);
         let mut together = false;
@@ -1603,7 +1819,22 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         assert!(together, "both ran at once");
-        assert_eq!(answers(&mut worker, 2).len(), 2);
+        let operation = worker.activity().expect("a running build");
+        let cancelled_body = operation.body.expect("build body");
+        assert!(worker.cancel_operation(operation.token));
+        let out = answers(&mut worker, 2);
+        assert_eq!(out.len(), 2);
+        assert!(out.iter().any(|response| {
+            matches!(response, KernelResponse::SolidFailed { body_id, failure, .. }
+                if *body_id == cancelled_body && failure.cancelled())
+        }));
+        assert!(
+            out.iter().any(|response| {
+                matches!(response, KernelResponse::SolidBuilt { body_id, .. }
+                if *body_id != cancelled_body && bodies.contains(body_id))
+            }),
+            "cancelling one active build leaves its peer untouched"
+        );
     }
 
     /// A build dropped while it runs stops; one past half its body's usual
