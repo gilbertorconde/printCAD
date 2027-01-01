@@ -994,6 +994,13 @@ impl PrintCadApp {
             }
         }
         if !self.display_placements_active() {
+            if let Some(fit) = &self.session.tools.fit {
+                fit.draw(
+                    all_meshes,
+                    &mut overlay_bodies,
+                    self.user_settings.rendering.preview_color,
+                );
+            }
             self.measure_paints(all_meshes, &mut overlay_bodies);
         }
         self.finish_paints(all_meshes, overlay_bodies);
