@@ -25,6 +25,7 @@ pub use measure::{
     MeasureAction, MeasureBar, MeasureDimension, MeasureEntry, MeasureMode, MeasureRow,
 };
 pub use repair::{RepairAction, RepairView};
+pub use settings::SelectionTip;
 pub use similar::{SimilarAction, SimilarKind, SimilarRow, SimilarSeed, SimilarView};
 pub use view::{
     BenchMenu, Example, HostCtxParams, InertiaReference, MarkArm, MarkEdit, MarkTool, MenuLocal,
