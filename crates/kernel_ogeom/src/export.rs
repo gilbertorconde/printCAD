@@ -24,6 +24,8 @@ use crate::convert::{point, vector};
 use crate::{mesh_intake, progress, tess};
 
 mod pmi;
+#[cfg(test)]
+mod review_tests;
 
 /// Semantic annotations of an exported body, with probes in its own frame.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -170,6 +172,21 @@ pub struct Exported {
     pub warnings: Vec<String>,
 }
 
+/// One body's final welded triangles, in document coordinates.
+#[derive(Debug)]
+pub struct ReviewMesh {
+    /// Index in the input slice, including bodies that wrote no triangles.
+    pub index: usize,
+    /// The writer's triangle stream, with positions rounded to viewport f32.
+    pub mesh: TriMesh,
+    /// Maximum unsigned distance to the placed, original exact faces, sampled
+    /// at vertices, edge midpoints and centroids of up to 256 evenly indexed
+    /// triangles. This is a one-way sample, not a tolerance or error bound.
+    /// Unavailable for mesh bodies, finishes, scale or round compensation,
+    /// open meshes, or any unsupported, failed or non-finite face query.
+    pub deviation_mm: Option<f64>,
+}
+
 /// Write `bodies` as `format`; `detail` sets the mesh formats' tolerance.
 pub fn export(
     bodies: &[ExportBody<'_>],
@@ -218,8 +235,30 @@ pub fn export_with_metadata(
         ExportFormat::StepNurbs => export_exact(bodies, notes, semantic, Exact::StepNurbs),
         ExportFormat::Iges => export_exact(bodies, notes, semantic, Exact::Iges),
         ExportFormat::IgesFaces => export_exact(bodies, notes, semantic, Exact::IgesFaces),
-        ExportFormat::Stl | ExportFormat::ThreeMf => export_mesh(bodies, metadata, format, detail),
+        ExportFormat::Stl | ExportFormat::ThreeMf => {
+            export_mesh(bodies, metadata, format, detail, None)
+        }
     }
+}
+
+/// Prepare the same bytes as [`export_with_metadata`], with the final mesh
+/// stream for review. Exact formats return their real output and no meshes.
+/// Ordinary export neither allocates review meshes nor runs their queries.
+pub fn export_for_review(
+    bodies: &[ExportBody<'_>],
+    notes: &[ExportNote],
+    semantic: &[ExportPmi],
+    metadata: &[(&str, &str)],
+    format: ExportFormat,
+    detail: &TessellationSettings,
+) -> KernelResult<(Exported, Vec<ReviewMesh>)> {
+    let mut reviews = Vec::new();
+    let output = if format.is_mesh() {
+        export_mesh(bodies, metadata, format, detail, Some(&mut reviews))?
+    } else {
+        export_with_metadata(bodies, notes, semantic, metadata, format, detail)?
+    };
+    Ok((output, reviews))
 }
 
 /// A rigid row-major 4×4 matrix.
@@ -528,6 +567,7 @@ fn export_mesh(
     metadata: &[(&str, &str)],
     format: ExportFormat,
     detail: &TessellationSettings,
+    mut reviews: Option<&mut Vec<ReviewMesh>>,
 ) -> KernelResult<Exported> {
     detail
         .validate_edge_limits()
@@ -537,7 +577,7 @@ fn export_mesh(
         _ => "Writing 3MF",
     });
     let mut meshes = Vec::with_capacity(bodies.len());
-    for body in bodies {
+    for (index, body) in bodies.iter().enumerate() {
         progress::checkpoint()
             .map_err(|e| KernelError::Other(anyhow::anyhow!("export stopped: {e}")))?;
         let faces_wanted = body.colors.as_ref().is_some_and(|c| !c.faces.is_empty());
@@ -549,7 +589,7 @@ fn export_mesh(
                 Ok((tri, faces)) => {
                     if !tri.triangles.is_empty() {
                         let colours = body.colors.as_ref().map(|c| colours_of(c, &faces));
-                        meshes.push((body.name.clone(), tri, colours, material_of(body)));
+                        meshes.push((index, body.name.clone(), tri, colours, material_of(body)));
                     }
                     continue;
                 }
@@ -604,7 +644,7 @@ fn export_mesh(
                 check_sized_export(&tri, detail, &body.name)?;
             }
             let colours = body.colors.as_ref().map(|c| colours_of(c, &faces));
-            meshes.push((body.name.clone(), tri, colours, material_of(body)));
+            meshes.push((index, body.name.clone(), tri, colours, material_of(body)));
         }
     }
     if meshes.is_empty() {
@@ -612,12 +652,15 @@ fn export_mesh(
             "no body has triangles to write".into(),
         ));
     }
-    let triangles = meshes.iter().map(|(_, t, _, _)| t.triangles.len()).sum();
+    let triangles = meshes.iter().map(|(_, _, t, _, _)| t.triangles.len()).sum();
     let written = meshes.len();
     let bytes = match format {
         ExportFormat::Stl => {
             let mut soup = Triangulation::new();
-            for (_, mesh, _, _) in &meshes {
+            for (index, _, mesh, _, _) in &meshes {
+                if let Some(reviews) = &mut reviews {
+                    reviews.push(review_mesh(*index, &bodies[*index], mesh));
+                }
                 let base = soup.positions.len() as u32;
                 soup.positions.extend_from_slice(&mesh.positions);
                 soup.normals.extend_from_slice(&mesh.normals);
@@ -630,7 +673,7 @@ fn export_mesh(
         _ => {
             let laid: Vec<_> = meshes
                 .into_iter()
-                .map(|(name, mut mesh, colours, material)| {
+                .map(|(index, name, mut mesh, colours, material)| {
                     let (colour, mut colours) = match colours {
                         Some((body, faces)) => (Some(body), faces),
                         None => (None, None),
@@ -641,6 +684,9 @@ fn export_mesh(
                         }
                         _ => Vec::new(),
                     };
+                    if let Some(reviews) = &mut reviews {
+                        reviews.push(review_mesh(index, &bodies[index], &mesh));
+                    }
                     let material = material.filter(|_| volumes.is_empty());
                     (name, mesh, colour, colours, material, volumes)
                 })
@@ -670,6 +716,86 @@ fn export_mesh(
         warnings: Vec::new(),
         triangles,
     })
+}
+
+fn review_mesh(index: usize, body: &ExportBody<'_>, tri: &Triangulation) -> ReviewMesh {
+    ReviewMesh {
+        index,
+        deviation_mm: sampled_deviation(body, tri),
+        mesh: TriMesh {
+            positions: tri
+                .positions
+                .iter()
+                .map(|p| p.to_array().map(|c| c as f32))
+                .collect(),
+            normals: tri
+                .normals
+                .iter()
+                .map(|n| [n.x as f32, n.y as f32, n.z as f32])
+                .collect(),
+            indices: tri.triangles.iter().flatten().copied().collect(),
+            ..Default::default()
+        },
+    }
+}
+
+fn sampled_deviation(body: &ExportBody<'_>, mesh: &Triangulation) -> Option<f64> {
+    if body.finish.is_some()
+        || body.scale.is_some()
+        || body.rounds.is_some_and(|r| r.iter().any(|d| *d != 0.0))
+        || mesh.triangles.is_empty()
+        || !mesh.is_closed()
+    {
+        return None;
+    }
+    let (mut model, mut shape) = tess::read_blob(body.brep?).ok()?;
+    if let Some(matrix) = &body.transform {
+        let at = crate::ops::pattern::rigid_of(matrix)?;
+        shape = ogeom::algo::transformed(&mut model, &shape, at).ok()?.shape;
+    }
+    let tol = tess::tolerances();
+    let faces = ogeom::topo::explore_unique(&model, &shape, ogeom::topo::ShapeType::Face).ok()?;
+    if faces.is_empty() {
+        return None;
+    }
+    // Every face must participate; omitting an unsupported face would report
+    // a distance to a different surface rather than to this solid.
+    let queries = faces
+        .iter()
+        .map(|face| ogeom::algo::PointDistance::of(&model, face, tol))
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
+    let count = mesh.triangles.len().min(256);
+    let mut maximum = 0.0_f64;
+    for sample in 0..count {
+        let index = if count == 1 {
+            0
+        } else {
+            sample * (mesh.triangles.len() - 1) / (count - 1)
+        };
+        let [a, b, c] = mesh.triangles[index].map(|i| mesh.positions[i as usize]);
+        let samples = [
+            a,
+            b,
+            c,
+            a + (b - a) * 0.5,
+            b + (c - b) * 0.5,
+            c + (a - c) * 0.5,
+            a + ((b - a) + (c - a)) * (1.0 / 3.0),
+        ];
+        for point in samples {
+            let mut nearest = f64::INFINITY;
+            for query in &queries {
+                let (distance, _) = query.nearest(point, tol).ok()?;
+                if !distance.is_finite() || distance < 0.0 {
+                    return None;
+                }
+                nearest = nearest.min(distance);
+            }
+            maximum = maximum.max(nearest);
+        }
+    }
+    Some(maximum)
 }
 
 /// A body's solid meshed by the kernel where it sits, in double precision
