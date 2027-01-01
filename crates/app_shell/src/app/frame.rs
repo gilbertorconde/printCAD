@@ -482,8 +482,8 @@ impl PrintCadApp {
         let inertia_references = self.inertia_references();
         let host_params = contract::HostCtxParams {
             pixels_per_point: self.pixels_per_point(),
-            min_wall_mm: Some(self.user_settings.printing.active.min_wall_mm),
             camera_position: self.session.view.camera.position(),
+            min_wall_mm: Some(self.user_settings.printing.active.min_wall_mm),
             camera_target: self.session.view.camera.target(),
             viewport: self
                 .frame_submission

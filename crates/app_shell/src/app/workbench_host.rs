@@ -23,8 +23,8 @@ pub(crate) struct WbCtxParams {
     pub cam_target: [f32; 3],
     pub viewport: (u32, u32, u32, u32),
     pub pixels_per_point: f32,
-    pub min_wall_mm: Option<f64>,
     pub view_proj: Option<[[f32; 4]; 4]>,
+    pub min_wall_mm: Option<f64>,
     pub hovered_world_pos: Option<[f32; 3]>,
     pub hovered_body_id: Option<Uuid>,
     pub hovered_base_plane: Option<core_document::BasePlane>,
@@ -71,8 +71,8 @@ impl WbCtxParams {
             WorkbenchRuntimeContext::new(document, self.cam_pos, self.cam_target, self.viewport);
         ctx.view_proj = self.view_proj;
         ctx.pixels_per_point = self.pixels_per_point;
-        ctx.min_wall_mm = self.min_wall_mm;
         ctx.hovered_world_pos = self.hovered_world_pos;
+        ctx.min_wall_mm = self.min_wall_mm;
         ctx.hovered_body_id = self.hovered_body_id;
         ctx.hovered_base_plane = self.hovered_base_plane;
         ctx.selected_body_id = self.selected_body_id;
@@ -153,8 +153,8 @@ impl PrintCadApp {
             cam_target: self.session.view.camera.target(),
             viewport: (vp.0 as u32, vp.1 as u32, vp.2, vp.3),
             pixels_per_point: self.pixels_per_point(),
-            min_wall_mm: Some(self.user_settings.printing.active.min_wall_mm),
             view_proj: Some(self.session.view.camera.view_projection()),
+            min_wall_mm: Some(self.user_settings.printing.active.min_wall_mm),
             hovered_world_pos: self.session.hover.world_pos,
             hovered_body_id: self.session.hover.body,
             hovered_base_plane: self.session.hover.base_plane,
@@ -193,8 +193,8 @@ impl PrintCadApp {
             cam_target: self.session.view.camera.target(),
             viewport,
             pixels_per_point: self.pixels_per_point(),
-            min_wall_mm: Some(self.user_settings.printing.active.min_wall_mm),
             view_proj: Some(self.session.view.camera.view_projection()),
+            min_wall_mm: Some(self.user_settings.printing.active.min_wall_mm),
             hovered_world_pos: self.session.hover.world_pos,
             hovered_body_id: self.session.hover.body,
             hovered_base_plane: None,
