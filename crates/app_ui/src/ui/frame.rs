@@ -266,6 +266,7 @@ impl UiLayer {
         let active_tab = inputs.tabs.iter().find(|t| t.active).map(|t| t.tab);
         for hit in keymap::take_pressed(ui.ctx(), &f.keymap, &active_workbench.0, focus) {
             match hit.target {
+                keymap::Target::Task(_) => unreachable!("task keys are routed at the window"),
                 keymap::Target::Host(action) => {
                     let state = keymap::HostState {
                         active_tab,
@@ -376,12 +377,22 @@ impl UiLayer {
                     || self.host_task.is_some()
                     || !out.active_tool.active_ids.is_empty()
                     || ui.ctx().dragged_id().is_some();
+                let trial = inputs.task.is_some()
+                    && !inputs.measuring
+                    && inputs.similar.is_none()
+                    && self.host_task.is_none()
+                    && ui.ctx().dragged_id().is_none()
+                    && inputs
+                        .registry
+                        .workbench(&inputs.active_workbench.0)
+                        .is_ok_and(|b| b.offers_task_suggestions());
                 let mut choices = actions::Actions::for_selection(
                     inputs.registry,
                     &inputs.active_workbench.0,
                     settings,
                     &ctx,
                     selected && (!busy || full_menu),
+                    trial,
                 );
                 if full_menu {
                     choices.open_list(
@@ -410,7 +421,7 @@ impl UiLayer {
             },
             hovered: None,
         };
-        tab_bar::draw_tab_bar(
+        let requested = tab_bar::draw_tab_bar(
             ui,
             tabs,
             &mut out.commands,
@@ -419,6 +430,18 @@ impl UiLayer {
             &mut trail,
         );
         out.hovered_level = trail.hovered;
+        if let Some(index) = requested
+            && let Some(tool) = inputs
+                .registry
+                .tools_for(&inputs.active_workbench.0)
+                .ok()
+                .and_then(|tools| tools.get(index))
+                .cloned()
+            && let Ok(bench) = inputs.registry.workbench_mut(&inputs.active_workbench.0)
+        {
+            bench.preview_suggestion(&tool, &ctx);
+            ui.ctx().request_repaint();
+        }
 
         // About lands on its page; Preferences keeps the last group.
         let unit = f.unit;
@@ -841,10 +864,28 @@ impl UiLayer {
 
     /// The task panel: a bench's task or the application's own.
     fn draw_task(&mut self, ui: &mut Ui, f: &mut FrameIn<'_>, out: &mut FrameOut) {
+        let confirm = std::mem::take(&mut self.task_confirm);
+        let step = if f.inputs.measure_bar.is_some() {
+            core_document::workbench::TaskStep::Waiting("Measuring")
+        } else if f.inputs.task.is_some() {
+            f.inputs
+                .registry
+                .workbench(&out.active_workbench.0)
+                .map(|wb| wb.task_step(f.inputs.document))
+                .unwrap_or_default()
+        } else {
+            Default::default()
+        };
+        let controls = task_panel::Controls {
+            map: &f.keymap,
+            active: &out.active_workbench.0,
+            confirm,
+            step,
+        };
         let inputs = &mut f.inputs;
         if let Some(view) = inputs.repair {
             if inputs.task.is_none() && self.host_task.is_none() && inputs.similar.is_none() {
-                task_panel::draw_repair(ui, view, &mut out.commands);
+                task_panel::draw_repair(ui, view, controls, &mut out.commands);
                 return;
             }
             out.commands
@@ -852,7 +893,7 @@ impl UiLayer {
         }
         if let Some(view) = inputs.similar {
             if inputs.task.is_none() && self.host_task.is_none() {
-                task_panel::draw_similar(ui, view, &mut out.commands);
+                task_panel::draw_similar(ui, view, controls, &mut out.commands);
                 return;
             }
             out.commands.push(UiCommand::Similar(SimilarAction::Cancel));
@@ -860,6 +901,7 @@ impl UiLayer {
         let task_result = task_panel::draw_task_panel(
             ui,
             task_panel::TaskPanelInputs {
+                controls,
                 active_workbench: out.active_workbench.clone(),
                 document: inputs.document,
                 registry: inputs.registry,
@@ -948,7 +990,7 @@ impl UiLayer {
     /// What the benches lay over the viewport, its HUD and legend, the
     /// context menu, the hover card and the view toolbar.
     fn draw_viewport_overlays(&mut self, ui: &mut Ui, f: &mut FrameIn<'_>, out: &mut FrameOut) {
-        let inputs = &f.inputs;
+        let inputs = &mut f.inputs;
         let ctx = ui.ctx();
         let viewport = out.viewport;
         overlays::draw_screen_space_images(
@@ -969,12 +1011,17 @@ impl UiLayer {
             },
             "Shaded + edges".to_string(),
         ];
+        let status = inputs
+            .task
+            .as_ref()
+            .and_then(|_| bench_panel::bench_ui(inputs.registry, &inputs.active_workbench.0));
         match hud::draw_viewport_hud(
             ctx,
             viewport,
             inputs.viewport_hud.as_ref(),
             &footer,
             &inputs.settings.tool_hint,
+            status.as_deref().and_then(|b| b.status_action()),
         ) {
             Some(hud::ToolCardAnswer::Moved(offset)) => {
                 out.commands.push(UiCommand::EditSettings(SettingsEdit::set(
@@ -987,6 +1034,12 @@ impl UiLayer {
                     SettingsEdit::set(|s| &mut s.tool_hint.show, false)
                         .noting("Tool card hidden; Preferences, General, Tool card shows it again"),
                 ));
+            }
+            Some(hud::ToolCardAnswer::Status) => {
+                if let Some(bench) = status {
+                    bench.toggle_status();
+                    ctx.request_repaint();
+                }
             }
             None => {}
         }
@@ -1007,15 +1060,7 @@ impl UiLayer {
         }
         if let Some(menu) = &inputs.viewport_menu {
             let mut local = None;
-            context_menu::draw(
-                ctx,
-                menu,
-                inputs.document,
-                inputs.registry,
-                &f.keymap,
-                &mut out.commands,
-                &mut local,
-            );
+            context_menu::draw(ctx, menu, inputs, &f.keymap, &mut out.commands, &mut local);
             if let Some(local) = local {
                 out.locals.push(local);
             }

@@ -75,7 +75,10 @@ impl Workbench for SketchWorkbench {
             self.tab.armed = None;
         }
         self.take_armed_picks(ctx);
+        self.collect_health(ctx);
         self.drop_stale_wall_check(ctx);
+        self.drop_stale_suggestion(ctx);
+        self.collect_suggestion(ctx);
         if !chain::is_chain(&self.tab.tool_state) {
             self.tab.chain_links.clear();
         }
@@ -135,11 +138,19 @@ impl Workbench for SketchWorkbench {
             .collect();
     }
 
-    /// The edited sketch's reference pictures, laid on its plane under
-    /// its lines.
-    /// Edges are being found in a reference picture.
+    /// Background picture analysis or sketch inspection needs another frame.
     fn busy(&self) -> bool {
         self.tab.picture_edges.running()
+            || self
+                .tab
+                .suggestion
+                .as_ref()
+                .is_some_and(suggestions::Trial::pending)
+            || self
+                .tab
+                .health
+                .as_ref()
+                .is_some_and(health::Inspection::busy)
     }
 }
 
@@ -399,6 +410,22 @@ fn constraint_picks(which: &str) -> &'static str {
 }
 
 impl BenchTools for SketchWorkbench {
+    fn offers_task_suggestions(&self) -> bool {
+        self.tab.active_sketch_id.is_some()
+    }
+
+    fn task_suggestion(&self, tool: &str, ctx: &WorkbenchRuntimeContext) -> u8 {
+        self.suggestion_rank(tool, ctx)
+    }
+
+    fn preview_suggestion(
+        &mut self,
+        tool: &core_document::ToolDescriptor,
+        ctx: &WorkbenchRuntimeContext,
+    ) {
+        self.preview_constraint(tool, ctx);
+    }
+
     fn tool_history(
         &mut self,
         ctx: &mut WorkbenchRuntimeContext,
@@ -670,6 +697,47 @@ impl BenchPanels for SketchWorkbench {
         true
     }
 
+    fn task_step(&self, _doc: &core_document::Document) -> core_document::workbench::TaskStep {
+        use crate::tools::ToolState as Draw;
+        use core_document::workbench::TaskStep::*;
+        let tab = &self.tab;
+        if tab.pending_creation.is_some() {
+            return Waiting("Choose a plane");
+        }
+        if tab.armed.is_some() {
+            return Inner {
+                confirm: "Apply constraint",
+                back: "Cancel picks",
+            };
+        }
+        if tab.corner_task.is_some() {
+            return Inner {
+                confirm: "Apply corner",
+                back: "Leave corner tool",
+            };
+        }
+        if tab.dim_capture.has_typed_input() {
+            return Inner {
+                confirm: "Set value",
+                back: "Clear value",
+            };
+        }
+        if tab.dragging.is_some() || tab.label_drag.is_some() || tab.box_select.is_some() {
+            return Waiting("Release to finish drag");
+        }
+        match &tab.tool_state {
+            Draw::LineFrom { chain: true, .. }
+            | Draw::PolylineFrom { .. }
+            | Draw::BSplineDraw { .. }
+            | Draw::PathDraw { .. } => Inner {
+                confirm: "Finish chain",
+                back: "End gesture",
+            },
+            state if !state.is_idle() => Waiting("Pick next point"),
+            _ => Ready,
+        }
+    }
+
     fn task(&self, ctx: &WorkbenchRuntimeContext) -> Option<TaskInfo> {
         if self.tab.pending_creation.is_some() {
             return Some(TaskInfo {
@@ -914,6 +982,21 @@ impl BenchCommands for SketchWorkbench {
 
 #[cfg(feature = "egui")]
 impl bench_panel::BenchUi for SketchWorkbench {
+    fn status_action(&self) -> Option<&'static str> {
+        (self.tab.active_sketch_id.is_some()
+            && self.tab.pending_creation.is_none()
+            && self.tab.motions.available())
+        .then_some(if self.tab.motions.visible() {
+            "Hide motion preview"
+        } else {
+            "Preview movements the solver allows"
+        })
+    }
+
+    fn toggle_status(&mut self) {
+        self.tab.motions.toggle();
+    }
+
     /// The sketcher draws nothing under the tree: its UI lives in the
     /// task panel.
     fn ui_left_panel(&mut self, _ui: &mut egui::Ui, ctx: &mut WorkbenchRuntimeContext) {

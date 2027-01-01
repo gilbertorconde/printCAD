@@ -557,6 +557,20 @@ impl BenchPanels for DesignWorkbench {
         self.menu_command(id, scope, ctx)
     }
 
+    fn task_step(&self, _doc: &core_document::Document) -> core_document::workbench::TaskStep {
+        use core_document::workbench::TaskStep;
+        if self.tab.typed.is_some() {
+            TaskStep::Inner {
+                confirm: "Set value",
+                back: "Clear value",
+            }
+        } else if self.tab.held.is_some() {
+            TaskStep::Waiting("Release to set value")
+        } else {
+            TaskStep::Ready
+        }
+    }
+
     fn task(&self, ctx: &WorkbenchRuntimeContext) -> Option<TaskInfo> {
         if self.tab.centre.is_some() {
             return Some(TaskInfo {

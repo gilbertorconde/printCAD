@@ -321,9 +321,15 @@ a model edge, a point coincident with a model vertex, a circle tangent to a
 round edge. That is one undo step. Enter applies the tool to a single item,
 Escape or a right click puts it away.
 
-**Finishing.** Done in the task panel's header, or Enter, ends the edit and returns
-to the workbench you came from. Escape in the view drops what is in
-progress first: a typed value, a half-drawn shape, the selection.
+**Finishing.** The task header shows the current shortcuts. Enter sets a
+typed value or finishes a chain before it can finish the sketch. A shape
+that still needs a point stays open. Escape backs out of the innermost
+step first: a typed value, a half-drawn shape, the tool, then the selection.
+Use **Cancel** to discard the edit, **Done** to keep it. Change **Confirm
+step or finish task** and **Back out of current step** under **Tasks** in
+Keyboard preferences. A focused field keeps its editing keys and Tab.
+In the view, Shift gives fine adjustment on handles; double-click an
+editable value to type, or right-click for context actions.
 
 ![The sketcher's task panel: what the solver says, its settings and the constraints](images/sketch-panel.png)
 
@@ -380,10 +386,24 @@ preview.
 ![A pad's preview, drawn see-through](images/pad-preview.png)
 ![The Pad task panel](images/pad-task.png)
 
+**Editing a face.** Right-click the face and edit its maker when the
+original feature controls the change. This keeps the parameters and their
+dependents together. The direct-edit choices explicitly add a feature:
+**Offset Faces** pushes or pulls normally; **Move Faces** moves the selected
+faces together. Drag the arrow along the last face's normal. Moving keeps
+any translation across the face. Set rotations in the panel.
+
+**Last grip.** In an evenly spaced linear or polar pattern, choose
+**Spacing** or **Count**. Drag the arrow beside the last occurrence, not
+the dot that skips it. Spacing keeps the count. Count changes in whole
+occurrences and keeps the gap. For example, drag the third hole in a row
+of three holes 10 mm apart one gap farther to make four, then choose
+**Done**. Use the panel for uneven gaps and formulas.
+
 **View handles.** While its task is open, a feature shows a dot at the
 end of each number it can show in the view: a pad's or pocket's length
-(and the second side's), a hole's depth, a thread's length along its
-face, a revolution's or groove's
+(and the second side's), a hole's diameter and blind depth, a thread's
+length along its face, a revolution's or groove's
 angles on an arc round its axis, a draft's angle, a primitive's sizes, a
 fillet's radius or a chamfer's size. One more dot sets where it starts: a
 pad's, pocket's or hole's start offset, from its profile or from the
@@ -407,6 +427,14 @@ dot being edited is drawn lit: the one held, the one whose typed value
 is still open, or the one whose field the task panel last changed. A
 fillet's or chamfer's dot stands on its edges whether they were picked one
 by one, taken with their faces or all taken.
+
+**Driving and measured values.** In a Design task, double-click a **Drive**
+label beside a handle. Type a value with units (for example, `1 in`), or a
+formula. Enter applies it; Escape leaves the field unchanged. The editor
+uses the task field's units and limits. Drag the handle to snap to a face
+or hold Alt to pass it. An **fx** label opens the formula itself, not its
+calculated result. **Ref** labels are measurements: click to copy the
+number or drag to move the label without changing the model.
 
 Number fields in task panels step with the mouse wheel over them: a whole
 unit a notch, a tenth with Shift.
