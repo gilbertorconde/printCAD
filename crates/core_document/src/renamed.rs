@@ -39,6 +39,18 @@ pub fn workbench_prefixed(id: &str) -> Cow<'_, str> {
     }
 }
 
+/// Move a bench-local wall limit into the printer once, on settings load.
+pub fn take_print_minimum(
+    benches: &mut std::collections::HashMap<String, serde_json::Value>,
+) -> Option<f64> {
+    let value = benches
+        .get_mut("wb.sketch")?
+        .as_object_mut()?
+        .remove("min_wall")?
+        .as_f64()?;
+    (0.01..=100.).contains(&value).then_some(value)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

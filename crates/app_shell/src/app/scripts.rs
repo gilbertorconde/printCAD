@@ -189,7 +189,7 @@ impl PrintCadApp {
             )),
             "app.print_compensation" => {
                 let a = core_document::Args(args);
-                let printing = &mut self.user_settings.printing;
+                let printing = &mut self.user_settings.printing.active;
                 let given = ["x", "y", "z", "holes", "bosses"].iter().any(|k| a.has(k));
                 if given {
                     let offset = |k: &str| -> Result<f64, CommandError> {
@@ -218,10 +218,10 @@ impl PrintCadApp {
                 } else if let Some(on) = a.opt_bool("on")? {
                     printing.apply_compensation = on && printing.compensation.is_some();
                 }
-                let answer = match &self.user_settings.printing.compensation {
+                let answer = match &printing.compensation {
                     Some(c) => json!({
                         "x": c.scale[0], "y": c.scale[1], "z": c.scale[2],
-                        "holes": c.holes, "bosses": c.bosses, "from": c.from, "on": self.user_settings.printing.apply_compensation,
+                        "holes": c.holes, "bosses": c.bosses, "from": c.from, "on": printing.apply_compensation,
                     }),
                     None => json!({"on": false}),
                 };
@@ -336,7 +336,7 @@ impl PrintCadApp {
                 let layout = draft
                     .layout
                     .then(|| self.print_layout_of(bodies.as_deref()));
-                let printing = &self.user_settings.printing;
+                let printing = &self.user_settings.printing.active;
                 let compensation = printing
                     .compensation
                     .as_ref()

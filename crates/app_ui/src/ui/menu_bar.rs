@@ -874,6 +874,9 @@ pub fn draw_menu_bar(
                             ) {
                                 commands.push(UiCommand::ToggleMeasure);
                             }
+                            if item_needing_document(ui, "Fit and tolerance", None, have_document) {
+                                commands.push(UiCommand::Fit(crate::contract::FitAction::Open));
+                            }
                             if choice_needing_document(
                                 ui,
                                 inputs.section_on,
@@ -885,6 +888,11 @@ pub fn draw_menu_bar(
                                     (!inputs.section_on)
                                         .then_some(view_camera::section::SectionToggle::On),
                                 ));
+                            }
+                            if item_needing_document(ui, "Check for printing", None, have_document)
+                            {
+                                commands
+                                    .push(UiCommand::PrintCheck(crate::contract::PrintAction::Run));
                             }
                             let benches = REGISTERED_WORKBENCHES.lock().unwrap().clone();
                             for wb in benches.iter() {

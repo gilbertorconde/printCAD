@@ -69,6 +69,7 @@ pub(crate) struct Book {
     pub(super) pins_visible: bool,
     pub(super) heatmap: bool,
     pub(super) threshold: f32,
+    profile_wall: Option<f32>,
     pub(super) notice: String,
     serial: u64,
     hover: Preview,
@@ -89,7 +90,8 @@ impl Default for Book {
             precision: 3,
             pins_visible: true,
             heatmap: false,
-            threshold: 1.2,
+            threshold: 0.8,
+            profile_wall: None,
             notice: String::new(),
             serial: 0,
             hover: Preview::default(),
@@ -99,7 +101,30 @@ impl Default for Book {
     }
 }
 
+#[cfg(test)]
+#[test]
+fn changing_the_printer_wall_limit_replaces_a_local_map_but_not_on_every_frame() {
+    let mut book = Book::default();
+    book.follow_printer(0.6);
+    book.threshold = 1.5;
+    book.map.answer = Some(Err("missing faces".into()));
+    book.follow_printer(0.6);
+    assert_eq!(book.threshold, 1.5);
+    assert_eq!(book.map_message(), Some("missing faces"));
+    book.follow_printer(0.9);
+    assert_eq!(book.threshold, 0.9);
+    assert!(book.map_message().is_none());
+}
+
 impl Book {
+    fn follow_printer(&mut self, minimum: f32) {
+        if self.profile_wall != Some(minimum) {
+            self.profile_wall = Some(minimum);
+            self.threshold = minimum;
+            self.map = Map::default();
+        }
+    }
+
     pub(super) fn axis_offset(&self, slot: u64) -> Option<[f32; 2]> {
         let axis = ((slot >> 62) as usize).checked_sub(1)?;
         let id = slot & ((1 << 62) - 1);
@@ -627,6 +652,7 @@ impl PrintCadApp {
         let doc = &self.session.document;
         let tools = &mut self.session.tools;
         let book = &mut tools.measurements;
+        book.follow_printer(self.user_settings.printing.active.min_wall_mm as f32);
         if tools.measure.is_none() && book.history.is_empty() {
             return;
         }

@@ -225,7 +225,7 @@ impl PrintCadApp {
                     book.mode,
                     &rows,
                     doc,
-                    self.user_settings.printing.bed_mm,
+                    self.user_settings.printing.active.bed_mm,
                 )
             };
             MeasureBar {

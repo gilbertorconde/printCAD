@@ -164,6 +164,7 @@ impl PrintCadApp {
     fn fold_command(&mut self, command: UiCommand, intents: &mut FrameIntents) {
         match command {
             UiCommand::Compare(action) => self.compare_action(action),
+            UiCommand::PrintCheck(action) => self.print_action(action),
             UiCommand::EditSettings(edit) => {
                 if let Some(note) = edit.apply(&mut self.user_settings) {
                     app_log::info(note);
@@ -192,6 +193,7 @@ impl PrintCadApp {
             UiCommand::CancelKernelJob => self.cancel_kernel_job(),
             UiCommand::FitView => intents.fit_view = true,
             UiCommand::FitSelection => intents.fit_selection = true,
+            UiCommand::Fit(action) => self.fit_action(action),
             UiCommand::SetDrawStyle(style) => intents.set_draw_style = Some(style),
             UiCommand::TogglePrintBed => intents.toggle_print_bed = true,
             UiCommand::ToggleAnnotations => intents.toggle_annotations = true,
