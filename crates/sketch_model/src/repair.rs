@@ -131,7 +131,7 @@ pub fn join_points(sketch: &mut Sketch, joined: &HashMap<Uuid, Uuid>) {
 /// Arcs classified as near-full turns become circles with the same id,
 /// centre and radius. Ends held by curves or constraints stay on the circle;
 /// unused ends go. Returns how many arcs closed.
-fn close_rings(sketch: &mut Sketch, ring_ids: &HashSet<Uuid>) -> usize {
+pub(crate) fn close_rings(sketch: &mut Sketch, ring_ids: &HashSet<Uuid>) -> usize {
     let rings: Vec<sketch::Arc> = sketch
         .geometry
         .iter()
