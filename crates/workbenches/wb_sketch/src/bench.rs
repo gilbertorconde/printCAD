@@ -670,6 +670,47 @@ impl BenchPanels for SketchWorkbench {
         true
     }
 
+    fn task_step(&self, _doc: &core_document::Document) -> core_document::workbench::TaskStep {
+        use crate::tools::ToolState as Draw;
+        use core_document::workbench::TaskStep::*;
+        let tab = &self.tab;
+        if tab.pending_creation.is_some() {
+            return Waiting("Choose a plane");
+        }
+        if tab.armed.is_some() {
+            return Inner {
+                confirm: "Apply constraint",
+                back: "Cancel picks",
+            };
+        }
+        if tab.corner_task.is_some() {
+            return Inner {
+                confirm: "Apply corner",
+                back: "Leave corner tool",
+            };
+        }
+        if tab.dim_capture.has_typed_input() {
+            return Inner {
+                confirm: "Set value",
+                back: "Clear value",
+            };
+        }
+        if tab.dragging.is_some() || tab.label_drag.is_some() || tab.box_select.is_some() {
+            return Waiting("Release to finish drag");
+        }
+        match &tab.tool_state {
+            Draw::LineFrom { chain: true, .. }
+            | Draw::PolylineFrom { .. }
+            | Draw::BSplineDraw { .. }
+            | Draw::PathDraw { .. } => Inner {
+                confirm: "Finish chain",
+                back: "End gesture",
+            },
+            state if !state.is_idle() => Waiting("Pick next point"),
+            _ => Ready,
+        }
+    }
+
     fn task(&self, ctx: &WorkbenchRuntimeContext) -> Option<TaskInfo> {
         if self.tab.pending_creation.is_some() {
             return Some(TaskInfo {
@@ -867,6 +908,33 @@ impl BenchBuild for SketchWorkbench {
 }
 
 impl BenchParameters for SketchWorkbench {
+    fn repair_targets(
+        &self,
+        doc: &core_document::Document,
+        id: core_document::FeatureId,
+    ) -> Vec<core_document::repair::Target> {
+        crate::reconnect::targets(doc, id)
+    }
+
+    fn reconnect(
+        &self,
+        ctx: &mut core_document::WorkbenchRuntimeContext,
+        id: core_document::FeatureId,
+        key: &str,
+        pick: core_document::repair::Pick,
+    ) -> Result<core_document::repair::Candidate, String> {
+        crate::reconnect::reconnect(ctx, id, key, pick)
+    }
+
+    fn validate_repair(
+        &self,
+        doc: &core_document::Document,
+        id: core_document::FeatureId,
+        key: &str,
+    ) -> Result<(), String> {
+        crate::reconnect::validate(doc, id, key)
+    }
+
     fn parameters(&self, node: &core_document::FeatureNode) -> Vec<core_document::Parameter> {
         params::parameters(node)
     }

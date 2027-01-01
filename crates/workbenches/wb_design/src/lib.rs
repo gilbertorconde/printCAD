@@ -40,6 +40,7 @@ mod recognize;
 mod references;
 mod region_pick;
 mod registration;
+mod repair;
 pub mod scan_deviation;
 mod section;
 mod separate;
@@ -556,6 +557,20 @@ impl BenchPanels for DesignWorkbench {
         self.menu_command(id, scope, ctx)
     }
 
+    fn task_step(&self, _doc: &core_document::Document) -> core_document::workbench::TaskStep {
+        use core_document::workbench::TaskStep;
+        if self.tab.typed.is_some() {
+            TaskStep::Inner {
+                confirm: "Set value",
+                back: "Clear value",
+            }
+        } else if self.tab.held.is_some() {
+            TaskStep::Waiting("Release to set value")
+        } else {
+            TaskStep::Ready
+        }
+    }
+
     fn task(&self, ctx: &WorkbenchRuntimeContext) -> Option<TaskInfo> {
         if self.tab.centre.is_some() {
             return Some(TaskInfo {
@@ -635,6 +650,24 @@ impl BenchBuild for DesignWorkbench {
 }
 
 impl BenchParameters for DesignWorkbench {
+    fn repair_targets(
+        &self,
+        doc: &core_document::Document,
+        id: core_document::FeatureId,
+    ) -> Vec<core_document::repair::Target> {
+        crate::repair::targets(doc, id)
+    }
+
+    fn reconnect(
+        &self,
+        ctx: &mut core_document::WorkbenchRuntimeContext,
+        id: core_document::FeatureId,
+        key: &str,
+        pick: core_document::repair::Pick,
+    ) -> Result<core_document::repair::Candidate, String> {
+        crate::repair::reconnect(ctx, id, key, pick)
+    }
+
     fn references(
         &self,
         document: &Document,

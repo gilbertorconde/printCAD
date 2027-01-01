@@ -37,6 +37,22 @@ impl PrintCadApp {
     /// import is in flight. A file a workbench imports goes to the
     /// workbench instead (`import_with_bench`).
     pub(crate) fn import_step_at(&mut self, path: &Path, detail: TessellationSettings) {
+        if self.history_at_risk()
+            && !self.autosave.recovery.approved
+            && self
+                .registry
+                .file_import_for(path)
+                .and_then(|(_, import)| self.registry.command(&import.command))
+                .is_some_and(|(_, spec)| spec.clears_history)
+        {
+            let path = path.to_owned();
+            self.before_barrier("Import asset", move |app, _, allowed| {
+                if allowed {
+                    app.import_with_bench(&path);
+                }
+            });
+            return;
+        }
         if self.import_with_bench(path) {
             return;
         }
@@ -46,30 +62,10 @@ impl PrintCadApp {
             return;
         }
         app_log::info(format!(
-            "Importing {} `{}`...",
+            "Importing {} {}...",
             format_of(path),
             path.display()
         ));
-        let mut args: serde_json::Map<String, serde_json::Value> = [(
-            "path".to_string(),
-            serde_json::json!(path.display().to_string()),
-        )]
-        .into_iter()
-        .collect();
-        if self.imports.scans.contains(path) {
-            args.insert("scan".to_string(), serde_json::json!(true));
-        }
-        if let Some(unit) = self.imports.units.get(path) {
-            args.insert(
-                "units".to_string(),
-                serde_json::json!(crate::scans::unit_key(*unit)),
-            );
-        }
-        self.record_calls(vec![core_document::Recorded {
-            id: "file.import".to_string(),
-            args,
-            result: serde_json::Value::Null,
-        }]);
         self.imports
             .owner
             .insert(path.to_path_buf(), self.session.tab);
@@ -87,10 +83,10 @@ impl PrintCadApp {
     /// Drain the responses that have arrived from the kernel worker and fold
     /// them into the document. Called once per frame in `about_to_wait`.
     pub(crate) fn drain_kernel_responses(&mut self) {
-        for response in self.kernel_worker.drain() {
+        for mut response in self.kernel_worker.drain() {
             // Each answer goes to the tab it belongs to: an import to the
             // tab that asked, a solid to the tab whose body it is.
-            let target = match &response {
+            let target = match &mut response {
                 KernelResponse::StepImported { path, .. }
                 | KernelResponse::StepFailed { path, .. } => self
                     .imports
@@ -108,7 +104,7 @@ impl PrintCadApp {
                 | KernelResponse::MeshSolidFailed { body_id, .. }
                 | KernelResponse::ShapeRefined { body_id, .. }
                 | KernelResponse::ShapeMirrored { body_id, .. }
-                | KernelResponse::SizeLimitRead { body_id, .. } => self.tab_index_of_body(*body_id),
+                | KernelResponse::SizeLimitRead { body_id, .. } => self.tab_index_of_body(body_id),
             };
             match target {
                 Some(index) => self.with_tab(index, |app| app.apply_kernel_response(response)),
@@ -183,14 +179,17 @@ impl PrintCadApp {
                         // only the derived geometry lands here.
                         self.apply_remote_import_geometry(route, model);
                         let _ = std::fs::remove_file(&path);
-                    } else if let Err(err) =
-                        self.apply_step_import(&path, model, raw_bytes, detail, elapsed)
-                    {
-                        app_log::error(format!(
-                            "Failed to apply {} import {}: {err}",
-                            format_of(&path),
-                            path.display()
-                        ));
+                    } else if self.history_at_risk() {
+                        self.before_barrier("Import geometry", move |app, _, allowed| {
+                            if allowed {
+                                app.finish_import(&path, model, raw_bytes, detail, elapsed);
+                            } else {
+                                app.imports.scans.remove(&path);
+                                app.imports.units.remove(&path);
+                            }
+                        });
+                    } else {
+                        self.finish_import(&path, model, raw_bytes, detail, elapsed);
                     }
                 }
                 KernelResponse::StepFailed { path, error } => {
@@ -478,6 +477,23 @@ impl PrintCadApp {
         app_log::info(format!("Remote import materialized: {count} bodies"));
     }
 
+    fn finish_import(
+        &mut self,
+        path: &Path,
+        model: ImportedModel,
+        raw_bytes: Vec<u8>,
+        detail: TessellationSettings,
+        elapsed: Duration,
+    ) {
+        if let Err(err) = self.apply_step_import(path, model, raw_bytes, detail, elapsed) {
+            app_log::error(format!(
+                "Failed to apply {} import {}: {err}",
+                format_of(path),
+                path.display()
+            ));
+        }
+    }
+
     /// Register the imported bodies and raw asset bytes on the document and
     /// frame the camera around the new geometry, on the UI thread once the
     /// worker has done the heavy work.
@@ -492,6 +508,24 @@ impl PrintCadApp {
         let apply_start = Instant::now();
         let raw_len = raw_bytes.len();
         let mut imported = imported;
+        let mut args = serde_json::Map::from_iter([(
+            "path".to_string(),
+            serde_json::json!(path.display().to_string()),
+        )]);
+        if self.imports.scans.contains(path) {
+            args.insert("scan".into(), serde_json::json!(true));
+        }
+        if let Some(unit) = self.imports.units.get(path) {
+            args.insert(
+                "units".into(),
+                serde_json::json!(crate::scans::unit_key(*unit)),
+            );
+        }
+        self.record_calls(vec![core_document::Recorded {
+            id: "file.import".into(),
+            args,
+            result: serde_json::Value::Null,
+        }]);
         let unit = self
             .imports
             .units
