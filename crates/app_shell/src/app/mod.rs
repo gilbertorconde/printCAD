@@ -1,6 +1,7 @@
 //! Application-shell internals: the app's per-concern modules beside
 //! `main.rs`.
 
+mod agent_checkpoint;
 pub(crate) mod agent_context;
 pub(crate) mod animation;
 pub(crate) mod annotations;
@@ -36,12 +37,15 @@ pub(crate) mod mcp;
 pub(crate) mod measure;
 pub(crate) mod mentions;
 pub(crate) mod mesh_histories;
+mod message_references;
 pub(crate) mod note_tool;
 pub(crate) mod notify;
+mod operation;
 mod orientations;
 pub(crate) mod packages;
 mod print_check;
 pub(crate) mod print_layout;
+mod proposal;
 pub(crate) mod radial;
 pub(crate) mod recompute;
 mod repair;
@@ -62,6 +66,7 @@ pub(crate) mod tabs;
 pub(crate) mod task_step;
 mod temporary_view;
 pub(crate) mod textures;
+mod tips;
 pub(crate) mod undo_host;
 pub(crate) mod unsaved;
 pub(crate) mod updates;

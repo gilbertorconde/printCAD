@@ -725,6 +725,11 @@ impl JournalBuffer {
         self.crossed_in_run = false;
     }
 
+    /// A non-invertible edit is waiting for the next journal boundary.
+    pub(crate) fn crossed_barrier(&self) -> bool {
+        self.barrier
+    }
+
     pub fn is_empty(&self) -> bool {
         self.pairs.is_empty() && !self.barrier
     }

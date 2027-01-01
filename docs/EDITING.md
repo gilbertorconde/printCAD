@@ -252,6 +252,11 @@ An edge can border faces made by two features. A slash separates their
 names; either can be selected. If the maker is unknown, the path skips it.
 When space is tight, click **Selection** or the shortened path for the list.
 
+After three individual face picks or three edges in one tangent chain,
+**Model** can suggest a shortcut. **Dismiss** remembers that tip across
+sessions. In **Preferences › General**, turn off **Contextual tips** to
+hide them all, or **Reset dismissals** to see dismissed tips again.
+
 Right-click a face or edge and choose **Select similar**. The task searches
 that body, not every visible part. Pick the rule and adjust the tolerance:
 millimetres for sizes, degrees for angles. Parallel faces include opposite
@@ -1184,6 +1189,14 @@ is in [AI agents](AI.md).
   returns to the properties below the tree.
 - Recompute (Edit › Recompute, or its button on the status bar) rebuilds
   every body.
+- While the kernel works, the status bar shows the active body and feature
+  when known, elapsed time, and a count or spinner for the current stage.
+  Queued edits count the latest waiting revision of each body, not every
+  intermediate drag position. The status distinguishes a previous preview
+  from a last valid shape while the next model or preview builds.
+  **Cancel** stops only the operation shown, at a safe checkpoint. Newer
+  queued edits still run. After cancelling a rebuild, use **Recompute**
+  to build again without making another edit.
 
 ## Visual states
 

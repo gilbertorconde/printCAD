@@ -760,6 +760,7 @@ impl PrintCadApp {
         if ops.is_empty() {
             return;
         }
+        self.session.tools.agent_points.foreign_edit();
         if !self.session.document.apply_server_ops(&ops) {
             app_log::warn(
                 "A peer's edit landed over one of yours not yet confirmed that cannot be \
@@ -820,6 +821,7 @@ impl PrintCadApp {
     /// on top and stay unconfirmed, and the undo history, the view and
     /// the selection stay as they were.
     fn apply_rejoined_document(&mut self, document: Document) {
+        self.session.tools.agent_points.foreign_edit();
         let mut next = opened(&self.registry, document);
         let dirty = self.session.document.metadata().dirty();
         let carried = self.session.document.carry_unconfirmed_to(&mut next);

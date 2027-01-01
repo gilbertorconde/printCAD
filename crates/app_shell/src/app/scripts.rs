@@ -519,7 +519,7 @@ impl PrintCadApp {
                     self.in_script_tab(|app| {
                         app.before_barrier(&label, move |app, event_loop, allowed| {
                             if allowed {
-                                app.answer_script_call(id, args, reply, event_loop);
+                                app.answer_script_call(id, args, reply, event_loop, agent);
                             } else {
                                 let _ = reply.send(Err(CommandError::failed(
                                     "Cancelled before clearing history",
@@ -528,7 +528,7 @@ impl PrintCadApp {
                         })
                     });
                 } else {
-                    self.answer_script_call(id, args, reply, event_loop);
+                    self.answer_script_call(id, args, reply, event_loop, agent);
                 }
             }
             Event::Finished { label, mut output } => {
@@ -542,7 +542,13 @@ impl PrintCadApp {
                         }
                         rolled
                     });
-                    app.session.journal.end_run(&mut app.session.document);
+                    let entry = app.session.journal.end_run(&mut app.session.document);
+                    if agent {
+                        app.finish_agent_checkpoint(
+                            entry,
+                            !failed || rolled.as_ref().is_some_and(|r| r.kept || r.barrier),
+                        );
+                    }
                     app.close_gesture();
                     rolled
                 });
@@ -557,11 +563,7 @@ impl PrintCadApp {
                     crate::app::crash::note(run.tab, &run.calls);
                 }
                 if let Some(RunKind::Agent { reply, single, .. }) = kind {
-                    let answer = if single {
-                        agent_answer(output)
-                    } else {
-                        script_answer(output)
-                    };
+                    let answer = tool_answer(single, output);
                     let _ = reply.send(answer);
                     self.redraw_needed = true;
                     return;
@@ -593,10 +595,14 @@ impl PrintCadApp {
         args: CommandArgs,
         reply: std::sync::mpsc::Sender<CommandResult>,
         event_loop: &ActiveEventLoop,
+        agent: bool,
     ) {
         let kept = args.clone();
         let answer = self
             .in_script_tab(|app| {
+                if agent && !app.command_reads_only(&id) {
+                    app.begin_agent_checkpoint();
+                }
                 app.open_call();
                 let answer = app.execute_command(&id, args, event_loop);
                 app.close_call(&id);
@@ -978,6 +984,14 @@ fn rolled_back_note(rolled: core_document::history::RolledBack) -> String {
 
 /// What an agent's run answers: what it printed and came to, or why it
 /// stopped.
+pub(super) fn tool_answer(single: bool, output: scripting::RunOutput) -> agents::mcp::ToolAnswer {
+    if single {
+        agent_answer(output)
+    } else {
+        script_answer(output)
+    }
+}
+
 fn agent_answer(output: scripting::RunOutput) -> agents::mcp::ToolAnswer {
     let mut text = output.printed.join("\n");
     let mut add = |part: &str| {

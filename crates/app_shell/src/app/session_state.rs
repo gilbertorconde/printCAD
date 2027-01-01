@@ -83,6 +83,7 @@ pub(crate) struct Hover {
 /// What is picked in the view and the tree.
 #[derive(Default)]
 pub(crate) struct Selection {
+    pub(super) manual_picks: super::tips::Picks,
     pub body: Option<Uuid>,
     /// Face under the most recent body selection click (surface point +
     /// normal derived from the picked mesh triangle).
@@ -343,9 +344,11 @@ pub(crate) struct HostTools {
     pub note_tool: bool,
     pub(super) fit: Option<Box<super::fit::Assistant>>,
     pub(super) comparison: Option<Box<super::comparison::Comparison>>,
+    pub(super) agent_points: super::agent_checkpoint::Points,
     pub(super) print_report: Option<Box<super::print_check::Report>>,
     /// The note card, open on a new note or one in the document.
     pub note_card: Option<crate::app::note_tool::NoteCard>,
+    pub(super) references: Option<Box<super::message_references::Highlights>>,
     /// The marked surface of a scan, and the marking tool in hand.
     pub marking: Option<crate::app::marking::Marking>,
     pub mark_arm: Option<crate::contract::MarkArm>,
@@ -523,6 +526,7 @@ impl Hover {
 impl Selection {
     /// Drop what is picked in the view: the body, its faces and its edges.
     pub(crate) fn clear_view(&mut self) {
+        self.manual_picks = Default::default();
         self.body = None;
         self.last_face_hit = None;
         self.earlier_faces.clear();

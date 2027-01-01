@@ -11,7 +11,7 @@ use ui_kit::tokens::*;
 use ui_kit::widgets::{mono_label, vseparator};
 
 use super::overlays::rgb;
-use crate::contract::ServerBadge;
+use crate::contract::{OperationStatus, ServerBadge};
 
 /// Everything the status bar reads this frame.
 pub struct StatusBarInputs<'a> {
@@ -25,9 +25,7 @@ pub struct StatusBarInputs<'a> {
     pub display_unit: Unit,
     pub pending_imports: u32,
     pub pending_document_open: u32,
-    pub kernel_status: Option<&'a str>,
-    pub kernel_cancellable: bool,
-    pub kernel_progress: Option<(u64, u64)>,
+    pub operation: Option<&'a OperationStatus>,
     pub server: &'a ServerBadge,
     pub document_saving: bool,
     /// An export waits for the tab's solids to rebuild.
@@ -77,8 +75,8 @@ pub struct StatusBarResult {
     pub compare: Option<crate::contract::CompareAction>,
     /// The mass's material was picked: its index in the list.
     pub mass_material: Option<usize>,
-    /// Stop the running kernel job.
-    pub cancel_kernel: bool,
+    /// Stop the operation identified by this token.
+    pub cancel_kernel: Option<u64>,
     /// Stop the running script.
     pub stop_script: bool,
     /// Stop the recording and save it.
@@ -129,7 +127,8 @@ fn readout_menu(
 
 /// A thin bar, `done` of `total` filled, the counts on hover.
 fn progress_bar(ui: &mut egui::Ui, done: u64, total: u64, hover: String) {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(96.0, 4.0), egui::Sense::hover());
+    let width = (ui.available_width() / 4.0).clamp(24.0, 96.0);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 4.0), egui::Sense::hover());
     ui.painter().rect_filled(rect, 2.0, BG4);
     let mut fill = rect;
     fill.set_width(rect.width() * (done as f32 / total as f32).clamp(0.0, 1.0));
@@ -231,25 +230,31 @@ pub fn draw_status_bar(ui: &mut egui::Ui, inputs: &StatusBarInputs<'_>) -> Statu
                 ui.interact(rect, egui::Id::new("status_bar_menu"), egui::Sense::click());
             ui.painter()
                 .hline(rect.x_range(), rect.top(), egui::Stroke::new(1.0, BORDER));
-            // The readouts on the right keep their room; what is happening
-            // on the left is cut short before it runs under them.
-            egui::containers::Sides::new()
-                .height(rect.height())
-                .spacing(SPACE_4)
-                .shrink_left()
-                .truncate()
-                .show(
-                    ui,
-                    |ui| {
-                        ui.set_clip_rect(ui.max_rect());
-                        ui.spacing_mut().item_spacing.x = SPACE_4;
-                        draw_left(ui, inputs, &mut result);
-                    },
-                    |ui| {
-                        ui.spacing_mut().item_spacing.x = SPACE_3;
-                        right = draw_right(ui, inputs);
-                    },
-                );
+            if activity_active(inputs) {
+                ui.horizontal_centered(|ui| {
+                    ui.set_clip_rect(rect);
+                    draw_activity(ui, inputs, &mut result.cancel_kernel);
+                });
+            } else {
+                // Idle readouts keep their room; selection text stops before them.
+                egui::containers::Sides::new()
+                    .height(rect.height())
+                    .spacing(SPACE_4)
+                    .shrink_left()
+                    .truncate()
+                    .show(
+                        ui,
+                        |ui| {
+                            ui.set_clip_rect(ui.max_rect());
+                            ui.spacing_mut().item_spacing.x = SPACE_4;
+                            draw_left(ui, inputs, &mut result);
+                        },
+                        |ui| {
+                            ui.spacing_mut().item_spacing.x = SPACE_3;
+                            right = draw_right(ui, inputs);
+                        },
+                    );
+            }
             background.context_menu(|ui| shown = readout_menu(ui, inputs.shown));
         });
     result.toggle_log = right.toggle_log;
@@ -619,79 +624,128 @@ fn coords_text(inputs: &StatusBarInputs<'_>) -> Option<String> {
     Some(format!("{values} {}", unit.short_label()))
 }
 
-/// The far-left slot: a state dot with a title, or, while the kernel, an
-/// open or a save is busy, a spinner or a bar with the announced stage and
-/// a Cancel button.
-fn draw_activity(ui: &mut egui::Ui, inputs: &StatusBarInputs<'_>, cancel: &mut bool) {
-    let busy =
-        inputs.pending_imports > 0 || inputs.pending_document_open > 0 || inputs.export_waiting;
-    if !busy && !inputs.shown.state {
-        return;
+fn activity_active(inputs: &StatusBarInputs<'_>) -> bool {
+    inputs.operation.is_some()
+        || inputs.pending_imports > 0
+        || inputs.pending_document_open > 0
+        || inputs.document_saving
+        || inputs.export_waiting
+}
+
+fn elapsed_text(elapsed: std::time::Duration) -> String {
+    let seconds = elapsed.as_secs();
+    if seconds >= 3600 {
+        format!("{}h {:02}m", seconds / 3600, seconds / 60 % 60)
+    } else if seconds >= 60 {
+        format!("{}m {:02}s", seconds / 60, seconds % 60)
+    } else {
+        format!("{seconds}s")
     }
-    if !busy {
+}
+
+/// Busy work owns the row. Cancellation and elapsed time keep their room;
+/// the details truncate into one label with the full activity on hover.
+fn draw_activity(ui: &mut egui::Ui, inputs: &StatusBarInputs<'_>, cancel: &mut Option<u64>) {
+    if !activity_active(inputs) {
+        if !inputs.shown.state {
+            return;
+        }
         let (color, title) = match inputs.items.and_then(|i| i.state.clone()) {
             Some((rgb_color, title)) => (rgb(rgb_color, 1.0), title),
             None => (SUCCESS, "Ready".to_string()),
         };
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.spacing_mut().item_spacing.x = SPACE_2;
             dot(ui, color);
             text(ui, title, TEXT2);
         });
         return;
     }
 
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = SPACE_2;
-        // A stage that announced its counts earns a real bar; anything
-        // else keeps the honest spinner.
-        match (inputs.kernel_progress, inputs.save_progress) {
-            (Some((done, total)), _) if total > 0 => {
-                progress_bar(ui, done, total, format!("{done} of {total}"));
-                mono_label(ui, percent(done, total), FONT_XS, TEXT2);
+    ui.spacing_mut().item_spacing.x = SPACE_2;
+    let compact = ui.available_width() < 640.0;
+    let mut parts = Vec::new();
+    let mut context = Vec::new();
+    if let Some(operation) = inputs.operation {
+        if let Some(geometry) = operation.geometry {
+            context.push(geometry.to_owned());
+        }
+        if operation.queued_edits > 0 {
+            context.push(format!("{} queued edits", operation.queued_edits));
+        }
+        if compact {
+            parts.append(&mut context);
+        }
+        parts.push(operation.title.clone());
+        if let Some(stage) = &operation.stage {
+            parts.push(stage.clone());
+        }
+        parts.append(&mut context);
+    } else if inputs.pending_imports == 1 {
+        parts.push("Working…".to_owned());
+    } else if inputs.pending_imports > 1 {
+        parts.push(format!("Working… ({} jobs)", inputs.pending_imports));
+    }
+    if inputs.export_waiting {
+        parts.push("Export waiting for the rebuild…".to_owned());
+    }
+    if inputs.document_saving {
+        parts.push("Saving…".to_owned());
+    }
+    if inputs.pending_document_open > 0 {
+        parts.push("Opening…".to_owned());
+    }
+    let mut hover = parts.join("\n");
+    let progress = match inputs.operation {
+        Some(operation) => operation.progress,
+        None => inputs.save_progress,
+    }
+    .filter(|(_, total)| *total > 0);
+    if let Some(operation) = inputs.operation {
+        hover.push_str(&format!("\nElapsed: {}", elapsed_text(operation.elapsed)));
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs(1));
+    }
+    if let Some((done, total)) = progress {
+        if inputs.operation.is_some() {
+            hover.push_str(&format!("\n{done} of {total}"));
+        } else {
+            hover.push_str(&format!(
+                "\n{:.1} of {:.1} MB",
+                megabytes(done),
+                megabytes(total)
+            ));
+        }
+    }
+
+    if let Some(token) = inputs.operation.and_then(|operation| operation.token) {
+        let button = ui
+            .push_id(("operation_cancel", token), |ui| quiet_button(ui, "Cancel"))
+            .inner;
+        super::widget_map::note(ui.ctx(), || "operation-cancel".into(), button.rect);
+        if button
+            .on_hover_text(format!("Cancel this operation\n{hover}"))
+            .clicked()
+        {
+            *cancel = Some(token);
+        }
+    }
+    match progress {
+        Some((done, total)) => {
+            progress_bar(ui, done, total, hover.clone());
+            if !compact {
+                mono_label(ui, percent(done, total), FONT_XS, TEXT2).on_hover_text(&hover);
             }
-            // A save counts bytes, which read better as megabytes.
-            (None, Some((done, total))) if total > 0 => {
-                progress_bar(
-                    ui,
-                    done,
-                    total,
-                    format!("{:.1} of {:.1} MB", megabytes(done), megabytes(total)),
-                );
-                mono_label(ui, percent(done, total), FONT_XS, TEXT2);
-            }
-            _ => {
-                ui.add(egui::Spinner::new().size(11.0).color(ACCENT));
-            }
         }
-        let mut parts = Vec::new();
-        match inputs.kernel_status {
-            Some(status) => parts.push(status.to_owned()),
-            // Nothing announced yet: say only what is certain, which is
-            // how many jobs are outstanding.
-            None if inputs.pending_imports == 1 => parts.push("Working…".to_string()),
-            None if inputs.pending_imports > 1 => {
-                parts.push(format!("Working… ({} jobs)", inputs.pending_imports));
-            }
-            None => {}
+        None => {
+            ui.add(egui::Spinner::new().size(11.0).color(ACCENT))
+                .on_hover_text(&hover);
         }
-        if inputs.export_waiting {
-            parts.push("Export waiting for the rebuild…".to_string());
-        }
-        if inputs.document_saving {
-            parts.push("Saving…".to_string());
-        } else if inputs.pending_document_open > 0 {
-            parts.push("Opening…".to_string());
-        }
-        ui.label(
-            RichText::new(parts.join(" · "))
-                .font(sans(FONT_XS))
-                .color(TEXT1),
-        );
-        if inputs.kernel_cancellable && quiet_button(ui, "Cancel").clicked() {
-            *cancel = true;
-        }
-    });
+    }
+    if let Some(operation) = inputs.operation {
+        mono_label(ui, elapsed_text(operation.elapsed), FONT_XS, TEXT2).on_hover_text(&hover);
+    }
+    text(ui, parts.join(" · "), TEXT1).on_hover_text(hover);
 }
 
 #[cfg(test)]
@@ -710,9 +764,7 @@ mod tests {
             display_unit: Unit::Mm,
             pending_imports: 0,
             pending_document_open: 0,
-            kernel_status: None,
-            kernel_cancellable: false,
-            kernel_progress: None,
+            operation: None,
             server,
             document_saving: false,
             export_waiting: false,
@@ -739,10 +791,20 @@ mod tests {
             connected: true,
             ..Default::default()
         };
+        render_bar(ctx, &inputs(&server), 800.0, time, events).0
+    }
+
+    fn render_bar(
+        ctx: &egui::Context,
+        inputs: &StatusBarInputs<'_>,
+        width: f32,
+        time: f64,
+        events: Vec<egui::Event>,
+    ) -> (StatusBarResult, egui::FullOutput) {
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
-                Vec2::new(800.0, 600.0),
+                Vec2::new(width, 600.0),
             )),
             time: Some(time),
             events,
@@ -750,10 +812,232 @@ mod tests {
         };
         let mut result = StatusBarResult::default();
         let mut out = ctx.run_ui(input, |ui| {
-            result = draw_status_bar(ui, &inputs(&server));
+            result = draw_status_bar(ui, inputs);
         });
         out.textures_delta.clear();
-        result
+        (result, out)
+    }
+
+    fn painted_text(output: &egui::FullOutput) -> Vec<(String, egui::Rect)> {
+        fn collect(shape: &egui::Shape, texts: &mut Vec<(String, egui::Rect)>) {
+            match shape {
+                egui::Shape::Text(text) => texts.push((
+                    text.galley.text().to_owned(),
+                    text.galley.rect.translate(text.pos.to_vec2()),
+                )),
+                egui::Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        collect(shape, texts);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut texts = Vec::new();
+        for shape in &output.shapes {
+            collect(&shape.shape, &mut texts);
+        }
+        texts
+    }
+
+    fn operation(token: Option<u64>) -> OperationStatus {
+        OperationStatus {
+            token,
+            title: "Body Bracket / Feature Fillet".to_owned(),
+            stage: Some("Tessellating faces".to_owned()),
+            progress: Some((1, 4)),
+            elapsed: std::time::Duration::from_secs(65),
+            queued_edits: 3,
+            geometry: Some("Last valid shape"),
+        }
+    }
+
+    #[test]
+    fn busy_details_keep_cancellation_and_elapsed_visible_without_competing_readouts() {
+        let server = ServerBadge::default();
+        let operation = operation(Some(41));
+        for width in [280.0, 640.0, 1600.0] {
+            let ctx = egui::Context::default();
+            ui_kit::theme::apply_theme(&ctx);
+            let mut inputs = inputs(&server);
+            inputs.operation = Some(&operation);
+            inputs.shown.state = false;
+            inputs.picks = Some("A very long selected body name");
+            inputs.nav_device = Some("A connected navigation device");
+            inputs.recording = true;
+            inputs.script_running = Some("A running script");
+            let (_, output) = render_bar(&ctx, &inputs, width, 0.0, vec![]);
+            let texts = painted_text(&output);
+            let rect = |label: &str| texts.iter().find(|(text, _)| text == label).unwrap().1;
+            let cancel = rect("Cancel");
+            let elapsed = rect("1m 05s");
+            let (summary, details) = texts
+                .iter()
+                .find(|(text, _)| text.contains("Body Bracket / Feature Fillet"))
+                .unwrap();
+            for detail in ["Tessellating faces", "Last valid shape", "3 queued edits"] {
+                assert!(summary.contains(detail), "{summary}");
+            }
+            for competing in [
+                "Selected",
+                "A very long selected body name",
+                "A connected navigation device",
+                "Recording",
+                "Running A running script",
+                "60 fps · cached",
+            ] {
+                assert!(!texts.iter().any(|(text, _)| text == competing));
+            }
+            assert!(cancel.right() < elapsed.left());
+            assert!(elapsed.right() < details.left());
+            // Half a point permits the text painter's pixel rounding.
+            assert!(details.right() <= width - 10.0 + 0.5, "{details:?}");
+            assert!(cancel.left() >= 0.0 && cancel.bottom() <= 600.0);
+            assert!(details.top() >= 600.0 - STATUS_BAR);
+            if width < 660.0 {
+                assert!(summary.starts_with("Last valid shape · 3 queued edits"));
+            } else {
+                assert!(texts.iter().any(|(text, _)| text == "25%"));
+            }
+        }
+    }
+
+    #[test]
+    fn cancel_targets_the_pressed_operation_and_not_its_replacement() {
+        let server = ServerBadge::default();
+        let original = operation(Some(41));
+        for (replacement, expected) in [(Some(41), Some(41)), (Some(42), None), (None, None)] {
+            let ctx = egui::Context::default();
+            ui_kit::theme::apply_theme(&ctx);
+            let mut inputs = inputs(&server);
+            inputs.operation = Some(&original);
+            let (_, output) = render_bar(&ctx, &inputs, 280.0, 0.0, vec![]);
+            let at = painted_text(&output)
+                .iter()
+                .find(|(text, _)| text == "Cancel")
+                .unwrap()
+                .1
+                .center();
+            let press = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            render_bar(
+                &ctx,
+                &inputs,
+                280.0,
+                0.1,
+                vec![egui::Event::PointerMoved(at)],
+            );
+            render_bar(&ctx, &inputs, 280.0, 0.2, vec![press(true)]);
+            let replacement = operation(replacement);
+            inputs.operation = Some(&replacement);
+            let (result, output) = render_bar(&ctx, &inputs, 280.0, 0.3, vec![press(false)]);
+            assert_eq!(result.cancel_kernel, expected);
+            assert_eq!(
+                painted_text(&output)
+                    .iter()
+                    .any(|(text, _)| text == "Cancel"),
+                replacement.token.is_some()
+            );
+        }
+    }
+
+    #[test]
+    fn a_compact_operations_hover_exposes_all_details() {
+        let ctx = egui::Context::default();
+        ui_kit::theme::apply_theme(&ctx);
+        let server = ServerBadge::default();
+        let operation = operation(Some(41));
+        let mut inputs = inputs(&server);
+        inputs.operation = Some(&operation);
+        inputs.export_waiting = true;
+        inputs.document_saving = true;
+        inputs.pending_document_open = 1;
+        let (_, output) = render_bar(&ctx, &inputs, 280.0, 0.0, vec![]);
+        let at = painted_text(&output)
+            .iter()
+            .find(|(text, _)| text == "Cancel")
+            .unwrap()
+            .1
+            .center();
+        render_bar(
+            &ctx,
+            &inputs,
+            280.0,
+            0.1,
+            vec![egui::Event::PointerMoved(at)],
+        );
+        render_bar(&ctx, &inputs, 280.0, 2.0, vec![]);
+        let (_, output) = render_bar(&ctx, &inputs, 280.0, 2.1, vec![]);
+        let texts = painted_text(&output);
+        let (hover, _) = texts
+            .iter()
+            .find(|(text, _)| text.starts_with("Cancel this operation\n"))
+            .unwrap();
+        for detail in [
+            "Body Bracket / Feature Fillet",
+            "Tessellating faces",
+            "Last valid shape",
+            "3 queued edits",
+            "Elapsed: 1m 05s",
+            "1 of 4",
+            "Export waiting for the rebuild…",
+            "Saving…",
+            "Opening…",
+        ] {
+            assert!(hover.contains(detail), "{hover}");
+        }
+    }
+
+    #[test]
+    fn file_activity_stays_visible_with_the_state_readout_hidden() {
+        let server = ServerBadge::default();
+        for (saving, opening, exporting, expected) in [
+            (true, 0, false, "Saving…"),
+            (false, 1, false, "Opening…"),
+            (false, 0, true, "Export waiting for the rebuild…"),
+        ] {
+            let ctx = egui::Context::default();
+            ui_kit::theme::apply_theme(&ctx);
+            let mut inputs = inputs(&server);
+            inputs.shown.state = false;
+            inputs.document_saving = saving;
+            inputs.pending_document_open = opening;
+            inputs.export_waiting = exporting;
+            inputs.save_progress = saving.then_some((1024, 4096));
+            let (_, output) = render_bar(&ctx, &inputs, 800.0, 0.0, vec![]);
+            let texts = painted_text(&output);
+            assert!(texts.iter().any(|(text, _)| text == expected));
+            assert!(
+                !texts
+                    .iter()
+                    .any(|(text, _)| text == "Ready" || text == "Cancel")
+            );
+            assert_eq!(texts.iter().any(|(text, _)| text == "25%"), saving);
+        }
+    }
+
+    #[test]
+    fn unmeasured_work_uses_a_spinner_instead_of_a_percentage() {
+        let ctx = egui::Context::default();
+        ui_kit::theme::apply_theme(&ctx);
+        let server = ServerBadge::default();
+        for progress in [None, Some((0, 0))] {
+            let mut operation = operation(None);
+            operation.progress = progress;
+            let mut inputs = inputs(&server);
+            inputs.operation = Some(&operation);
+            let (_, output) = render_bar(&ctx, &inputs, 800.0, 0.5, vec![]);
+            let texts = painted_text(&output);
+            assert!(!texts.iter().any(|(text, _)| text.contains('%')));
+            assert!(output.shapes.iter().any(|shape| matches!(
+                &shape.shape,
+                egui::Shape::Path(path) if path.stroke.width > 0.0
+            )));
+        }
     }
 
     /// The mass weighs each body at its own material where it has one,

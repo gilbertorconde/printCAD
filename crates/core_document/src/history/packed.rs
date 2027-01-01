@@ -173,6 +173,13 @@ pub(super) struct Kept {
     payload: Option<Packed>,
 }
 
+impl Kept {
+    /// The op's metadata, without decompressing its feature payload.
+    pub(super) fn op(&self) -> &DocumentOp {
+        &self.op
+    }
+}
+
 /// The packed form of the payloads alive somewhere (the document, the outbox),
 /// by identity: what packs a payload already packed without writing it
 /// again.

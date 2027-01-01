@@ -697,9 +697,7 @@ impl UiLayer {
                 display_unit: inputs.document.display_unit(),
                 pending_imports: inputs.pending_imports,
                 pending_document_open: inputs.pending_document_open,
-                kernel_status: inputs.kernel_status.as_deref(),
-                kernel_cancellable: inputs.kernel_cancellable,
-                kernel_progress: inputs.kernel_progress,
+                operation: inputs.operation.as_ref(),
                 server: &inputs.server,
                 document_saving: inputs.document_saving,
                 export_waiting: inputs.export_waiting,
@@ -750,8 +748,8 @@ impl UiLayer {
         if status.stop_recording {
             out.commands.push(UiCommand::ToggleRecording);
         }
-        if status.cancel_kernel {
-            out.commands.push(UiCommand::CancelKernelJob);
+        if let Some(token) = status.cancel_kernel {
+            out.commands.push(UiCommand::CancelKernelJob(token));
         }
         if status.stop_script {
             out.commands.push(UiCommand::StopScript);
@@ -800,6 +798,12 @@ impl UiLayer {
                 tree_also: inputs.tree_also,
                 active_document_object: inputs.active_document_object,
                 editing_feature: inputs.editing_feature,
+                tip: inputs.selection_tip.filter(|_| {
+                    inputs.task.is_none()
+                        && inputs.editing_feature.is_none()
+                        && !inputs.measuring
+                        && inputs.similar.is_none()
+                }),
                 filter: &mut self.tree_filter,
                 property_tab: &mut self.property_tab,
                 rename_buffer: &mut self.rename_buffer,
@@ -816,6 +820,14 @@ impl UiLayer {
             },
         );
         let commands = &mut out.commands;
+        if let Some(tip) = combo.dismiss {
+            let mut dismissed = inputs.settings.dismissed_tips.clone();
+            dismissed.push(tip);
+            commands.push(UiCommand::EditSettings(SettingsEdit::set(
+                |s| &mut s.dismissed_tips,
+                dismissed,
+            )));
+        }
         if let Some(folded) = combo.fold {
             self.narrow_tree_open = narrow && !folded;
             commands.push(UiCommand::EditSettings(SettingsEdit::set(
@@ -899,6 +911,7 @@ impl UiLayer {
                 task_open: task,
                 chats: inputs.chats,
                 approvals: inputs.approvals,
+                agent_checkpoints: &inputs.agent_checkpoints,
                 agents: inputs
                     .settings
                     .ai
@@ -911,6 +924,7 @@ impl UiLayer {
                 paste_pressed: inputs.paste_pressed,
                 mentions: &inputs.mentions,
                 past_chats: &inputs.past_chats,
+                references: inputs.references,
             },
             &mut out.commands,
         );
