@@ -129,6 +129,7 @@ pub enum UiCommand {
     /// A change to the user's settings: one field, or a few that go
     /// together, with nothing else to do but save them.
     EditSettings(SettingsEdit),
+    Checkpoint(super::CheckpointAction),
     Quit,
     FitView,
     /// Frame the selected body, or the active one.
@@ -359,6 +360,7 @@ pub enum UiCommand {
     },
     Undo,
     Redo,
+    HistoryJump(core_document::history::HistoryJump),
     ToggleLogPanel,
     /// Orbit around the point on the focal plane under the cursor.
     PivotAtCursor,

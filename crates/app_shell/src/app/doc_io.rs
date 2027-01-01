@@ -228,7 +228,7 @@ impl PrintCadApp {
     }
 
     /// The server hands over opaque bytes; the client owns the parsing.
-    fn parse_document_bytes(path: &Path, bytes: Vec<u8>) -> Result<Document> {
+    pub(crate) fn parse_document_bytes(path: &Path, bytes: Vec<u8>) -> Result<Document> {
         let document = match path
             .extension()
             .and_then(|s| s.to_str())
@@ -1078,6 +1078,7 @@ impl PrintCadApp {
         for job in self.autosave.jobs.drain(..) {
             job.join();
         }
+        self.drain_recovery_writes();
         self.finish_export();
     }
 
@@ -1118,11 +1119,40 @@ impl PrintCadApp {
         stale.then(|| self.autosave.at + every)
     }
 
+    fn drain_recovery_writes(&mut self) {
+        let mut i = 0;
+        while i < self.autosave.recovery.writes.len() {
+            let result = match self.autosave.recovery.writes[i].2.try_recv() {
+                Ok(result) => result,
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    i += 1;
+                    continue;
+                }
+                Err(_) => Err("Autosave worker stopped".into()),
+            };
+            let (tab, seq, _) = self.autosave.recovery.writes.swap_remove(i);
+            if self
+                .tab_session(tab)
+                .is_none_or(|s| !s.document.metadata().dirty())
+            {
+                file_session::recovery::forget(tab);
+                continue;
+            }
+            match result {
+                Ok(()) => {
+                    self.autosave.saved.insert(tab, seq);
+                }
+                Err(why) => self.autosave.recovery.fail(why),
+            }
+        }
+    }
+
     /// Autosave: every few minutes, a copy of each tab's document edited
     /// since its last copy, packed and written on a thread of its own. A
     /// tab that is saved has its copy taken away.
     pub(crate) fn drive_autosave(&mut self) {
         self.autosave.jobs.retain(|job| !job.is_finished());
+        self.drain_recovery_writes();
         if !self
             .next_autosave()
             .is_some_and(|at| at <= std::time::Instant::now())
@@ -1143,6 +1173,15 @@ impl PrintCadApp {
         let mut wanted = Vec::new();
         for session in sessions {
             let tab = session.tab;
+            if self
+                .autosave
+                .recovery
+                .writes
+                .iter()
+                .any(|(id, _, _)| *id == tab)
+            {
+                continue;
+            }
             if !session.document.metadata().dirty() {
                 if self.autosave.saved.remove(&tab).is_some() {
                     file_session::recovery::forget(tab);
@@ -1161,7 +1200,7 @@ impl PrintCadApp {
             ));
         }
         for (tab, seq, mut document, file) in wanted {
-            self.autosave.saved.insert(tab, seq);
+            let (tx, rx) = std::sync::mpsc::channel();
             let name = document.name().to_string();
             let spawned = app_platform::spawn("printcad-autosave", move || {
                 let kept = document
@@ -1171,12 +1210,17 @@ impl PrintCadApp {
                         file_session::recovery::keep(tab, &name, file.as_deref(), &bytes)
                             .map_err(|e| e.to_string())
                     });
-                if let Err(why) = kept {
-                    tracing::warn!("Autosave of `{name}` failed: {why}");
-                }
+                let _ = tx.send(kept.map_err(|why| format!("Autosave of `{name}` failed: {why}")));
             });
-            if let Ok(job) = spawned {
-                self.autosave.jobs.push(job);
+            match spawned {
+                Ok(job) => {
+                    self.autosave.recovery.writes.push((tab, seq, rx));
+                    self.autosave.jobs.push(job);
+                }
+                Err(e) => self
+                    .autosave
+                    .recovery
+                    .fail(format!("Cannot start autosave: {e}")),
             }
         }
     }
@@ -1213,16 +1257,31 @@ impl PrintCadApp {
         let document = match document {
             Ok(document) => document,
             Err(err) => {
-                app_log::error(format!("Could not recover `{}`: {err:#}", entry.name));
+                self.autosave
+                    .recovery
+                    .fail(format!("Could not recover {}: {err:#}", entry.name));
                 return;
             }
         };
-        self.reset_to_new_document();
-        self.session.send_outbox();
+        self.open_recovery_copy(
+            document,
+            &format!("{} (recovered)", entry.name),
+            entry.file.as_deref(),
+        );
+        self.discard_recovery(copy);
+        app_log::info(format!("Recovered {} in a new tab", entry.name));
+    }
+
+    pub(crate) fn open_recovery_copy(
+        &mut self,
+        document: Document,
+        name: &str,
+        original: Option<&Path>,
+    ) {
+        self.open_tab(self.new_session(crate::contract::Screen::Workspace));
+        self.session.file.links_from = original.and_then(Path::parent).map(Path::to_path_buf);
         self.session.document = opened(&self.registry, document);
-        self.session
-            .document
-            .set_name(format!("{} (recovered)", entry.name));
+        self.session.document.set_name(name.to_owned());
         self.session.selection.tree = Some(TreeItemId::DocumentRoot);
         if let Some((mn, mx)) = document_imported_aabb(&self.session.document) {
             let (center, radius) = aabb_fit_center_radius(mn, mx);
@@ -1237,15 +1296,6 @@ impl PrintCadApp {
             .server
             .send(core_document::server::ClientMessage::Rebase);
         self.session.document.mark_dirty();
-        self.discard_recovery(copy);
-        match &entry.file {
-            Some(file) => app_log::info(format!(
-                "Recovered `{}`; it was {}: Save as there to keep it",
-                entry.name,
-                file.display()
-            )),
-            None => app_log::info(format!("Recovered `{}`", entry.name)),
-        }
     }
 
     /// Bring an untitled session's log back into a new untitled tab: that
@@ -1426,7 +1476,15 @@ impl PrintCadApp {
             }
             FileDialogKind::ReplaceShape(body) => {
                 if let Some(path) = path {
-                    self.replace_shape_from(body, &path);
+                    if self.history_at_risk() {
+                        self.before_barrier("Replace shape", move |app, _, allowed| {
+                            if allowed {
+                                app.replace_shape_from(body, &path)
+                            }
+                        });
+                    } else {
+                        self.replace_shape_from(body, &path);
+                    }
                 }
             }
             FileDialogKind::Relink(body) => {
@@ -1436,7 +1494,15 @@ impl PrintCadApp {
             }
             FileDialogKind::TexturePicture(body, index) => {
                 if let Some(path) = path {
-                    self.use_texture_picture(body, index, &path);
+                    if self.history_at_risk() {
+                        self.before_barrier("Add texture picture", move |app, _, allowed| {
+                            if allowed {
+                                app.use_texture_picture(body, index, &path)
+                            }
+                        });
+                    } else {
+                        self.use_texture_picture(body, index, &path);
+                    }
                 }
             }
         }

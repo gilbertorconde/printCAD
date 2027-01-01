@@ -418,6 +418,7 @@ pub(crate) struct Builds {
     /// build (`drive_part_recompute` runs), so a wait can tell that the
     /// edits made before it began have gone out.
     pub cycles: u64,
+    pub(super) impact: Option<Box<super::impact::Impact>>,
 }
 
 /// What the view drew last and the meshes made for drawing.
