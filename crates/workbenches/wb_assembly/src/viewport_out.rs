@@ -38,6 +38,7 @@ impl AssemblyWorkbench {
     /// The joint open in its task, else the joints selected, drawn.
     pub(crate) fn joint_drawings(&self, ctx: &WorkbenchRuntimeContext) -> Vec<JointDrawing> {
         let ids: Vec<FeatureId> = match &self.tab.task {
+            Some(Task::Explode { .. }) => return Vec::new(),
             Some(Task::Joint { id, .. }) => vec![*id],
             _ if !ctx.selected_features.is_empty() => ctx.selected_features.clone(),
             _ => Self::selected_joint(ctx).into_iter().collect(),
@@ -148,26 +149,16 @@ impl AssemblyWorkbench {
     /// The explode lines of the open view: each moved body's middle from
     /// where it sits to where the view has it.
     fn explode_lines(&self, ctx: &WorkbenchRuntimeContext) -> Vec<([f32; 3], [f32; 3])> {
-        let Some(Task::Explode {
-            placements, steps, ..
-        }) = &self.tab.task
-        else {
-            return Vec::new();
-        };
-        let Some(view) = steps
-            .view
-            .and_then(|id| exploded::view_of(ctx.document, id))
-        else {
-            return Vec::new();
-        };
-        view.placed_at(ctx.document, placements, steps.at)
+        self.preview_placements(ctx.document)
             .into_iter()
-            .zip(placements)
-            .filter(|((_, now), (_, was))| !now.after(&was.inverse()).is_identity())
-            .filter_map(|((body, now), (_, was))| {
+            .filter_map(|(id, now)| {
+                let was = ctx.document.body_placement(id);
+                if now == was || !ctx.document.imported_body_effective_visible(id) {
+                    return None;
+                }
                 Some((
-                    exploded::centre(ctx.document, body, was)?,
-                    exploded::centre(ctx.document, body, &now)?,
+                    exploded::centre(ctx.document, id, &was)?,
+                    exploded::centre(ctx.document, id, &now)?,
                 ))
             })
             .collect()

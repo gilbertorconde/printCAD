@@ -130,6 +130,9 @@ impl PrintCadApp {
     /// The handle of the row the open array task lays out, where it
     /// stands now.
     pub(crate) fn array_handle(&self) -> Option<Handle> {
+        if self.display_placements_active() {
+            return None;
+        }
         let (array, direction, spacing) = self.gfx.as_ref()?.ui_layer.array_row()?;
         handle(
             &self.session.document,

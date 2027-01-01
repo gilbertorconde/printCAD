@@ -349,16 +349,10 @@ impl AssemblyWorkbench {
                 turns,
             }) => self.move_turn(ctx, request, body, &placements, &turns),
             Some(Task::Interference { .. }) => self.interference_turn(ctx, request),
-            Some(Task::Explode { steps, .. }) => {
+            Some(Task::Explode { .. }) => {
                 if request.accept || request.cancel {
-                    self.put_back_explosion(ctx);
+                    self.tab.task = None;
                     return TaskOutcome::Cancelled;
-                }
-                let view = steps
-                    .view
-                    .and_then(|id| crate::exploded::view_of(ctx.document, id));
-                if view.is_none_or(|v| v.steps.is_empty()) {
-                    self.show_steps(ctx);
                 }
                 TaskOutcome::Open
             }
@@ -448,7 +442,7 @@ impl AssemblyWorkbench {
             Some(Task::Mass { found, density }) => {
                 declared(|form| self.mass_walk(ctx, found.as_ref(), *density, form))
             }
-            Some(Task::Explode { spread, steps, .. }) => {
+            Some(Task::Explode { spread, steps }) => {
                 declared(|form| Self::explode_walk(ctx, *spread, steps, form))
             }
             Some(Task::Parts) => declared(|form| self.parts_walk(ctx, form)),
@@ -523,7 +517,7 @@ impl AssemblyWorkbench {
                 })?;
                 self.mass_edit(ctx, edit)
             }
-            Some(Task::Explode { spread, steps, .. }) => {
+            Some(Task::Explode { spread, steps }) => {
                 let edit = applied(event, |form| Self::explode_walk(ctx, spread, &steps, form))?;
                 self.explode_edit(ctx, edit)
             }
