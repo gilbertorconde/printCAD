@@ -5,6 +5,7 @@
 use core_document::{
     BodyId, ComponentId, FeatureId, NoteAuthor, NoteId, RADIAL_SLOTS, ToolDescriptor, WorkbenchId,
 };
+use settings::PropertyTab;
 use uuid::Uuid;
 
 /// Identifier for selectable items in the tree panel.
@@ -227,14 +228,6 @@ pub struct BenchMenu {
     pub tag: String,
     pub items: Vec<core_document::MenuItem>,
     pub at: [f32; 2],
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub enum PropertyTab {
-    View,
-    #[default]
-    Data,
-    Graph,
 }
 
 /// A point or a line the Physical group can take a body's inertia about,

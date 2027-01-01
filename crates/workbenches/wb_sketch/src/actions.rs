@@ -9,11 +9,9 @@ use uuid::Uuid;
 
 use crate::sketch::{GeometryElement, Sketch, Vec2D};
 use crate::tools::ToolState;
-use crate::{SketchWorkbench, commands, drawing, ids_json, repair, scan, sketch, solver, tools};
+use crate::{SketchWorkbench, commands, drawing, ids_json, scan, sketch, solver, tools};
 
 impl SketchWorkbench {
-    /// Repair the sketch being edited, ends within the snap reach joined,
-    /// as `sketch.repair` does.
     /// Where the visible scans cross the open sketch's plane, cut again
     /// when the plane or a scan moves.
     pub(crate) fn scan_guides(
@@ -140,32 +138,6 @@ impl SketchWorkbench {
             }
             Err(why) => ctx.log_warn(why.to_string()),
         }
-        InputResult::consumed()
-    }
-
-    pub(crate) fn repair(&mut self, ctx: &mut WorkbenchRuntimeContext) -> InputResult {
-        let Some(mut feature) = self.get_active_sketch(ctx) else {
-            return InputResult::ignored();
-        };
-        let Some(id) = self.tab.active_sketch_id else {
-            return InputResult::ignored();
-        };
-        let tolerance = Self::snap_tolerance(ctx, &feature.plane) * 0.5;
-        let done = repair::repair(&mut feature.sketch, tolerance);
-        if !done.is_empty() {
-            self.tab.selected.clear();
-            self.tab.selected_constraints.clear();
-            self.solve_and_store(ctx, feature);
-            ctx.record(
-                "sketch.repair",
-                commands::object(serde_json::json!({
-                    "sketch": id.0.to_string(),
-                    "tolerance": tolerance,
-                })),
-                serde_json::json!(done.describe()),
-            );
-        }
-        ctx.log_info(format!("Sketch repair: {}", done.describe()));
         InputResult::consumed()
     }
 
