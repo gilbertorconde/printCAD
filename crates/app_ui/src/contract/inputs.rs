@@ -141,6 +141,7 @@ pub struct UiFrameInputs<'a> {
     pub operation: Option<OperationStatus>,
     /// A document write is in flight.
     pub document_saving: bool,
+    pub temporary_view: Option<&'a str>,
     /// An export waits for the tab's solids to rebuild.
     pub export_waiting: bool,
     /// Bytes packed into the archive being saved, out of the whole.

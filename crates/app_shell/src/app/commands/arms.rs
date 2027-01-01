@@ -74,6 +74,9 @@ impl PrintCadApp {
 
     /// Isolation on `body` (or what is selected), or off when it is on.
     pub(super) fn isolate(&mut self, body: Option<core_document::BodyId>) {
+        if self.leave_temporary_view() {
+            return;
+        }
         if self.session.document.isolation().is_some() {
             self.session.document.set_isolation(None);
             return;
@@ -118,6 +121,7 @@ impl PrintCadApp {
 
     /// Every hidden body shown and isolation left, as one step.
     pub(super) fn show_all_bodies(&mut self) {
+        self.leave_temporary_view();
         let hidden: Vec<core_document::BodyId> = self
             .session
             .document
