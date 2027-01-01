@@ -38,7 +38,7 @@ impl PrintCadApp {
         &mut self,
         event_loop: &ActiveEventLoop,
         window_id: WindowId,
-        event: WindowEvent,
+        mut event: WindowEvent,
     ) {
         if self.gfx.as_ref().map(|g| g.window_id) != Some(window_id) {
             return;
@@ -279,6 +279,7 @@ impl PrintCadApp {
         let radial_target = self
             .radial_key_focus(&event)
             .map(|numeric| (&self.session.active_workbench.0, numeric));
+        let mut task_key = false;
         if let Some(gfx) = self.gfx.as_mut() {
             let (response, radial_press) =
                 gfx.ui_layer
@@ -324,9 +325,36 @@ impl PrintCadApp {
             if matches!(event, WindowEvent::KeyboardInput { .. })
                 && (self.questions.unsaved.is_some()
                     || self.questions.save_over.is_some()
+                    || self.autosave.recovery.view.open
                     || self.session.file.mesh_units_pending.is_some())
             {
                 return;
+            }
+            if let WindowEvent::KeyboardInput { event: key, .. } = &event
+                && key.state.is_pressed()
+                && self.session.card.is_none()
+                && self.session.tools.note_card.is_none()
+            {
+                let active = &self.session.active_workbench.0;
+                let (numeric, text) = self
+                    .registry
+                    .workbench(active)
+                    .map(|wb| (wb.takes_numeric_input(), wb.takes_text_input()))
+                    .unwrap_or_default();
+                match gfx.ui_layer.route_task_key(
+                    &mut event,
+                    active,
+                    self.session.tools.similar.is_some() || self.session.tools.repair.is_some(),
+                    numeric,
+                    text,
+                ) {
+                    Some(false) => return,
+                    Some(true) => {
+                        task_key = true;
+                        self.redraw_needed = true;
+                    }
+                    None => {}
+                }
             }
             // A viewport click leaves the last field. A potential radial
             // hold must not surrender that field's focus.
@@ -516,6 +544,18 @@ impl PrintCadApp {
         if wb.consumed {
             if redraw && let Some(gfx) = self.gfx.as_ref() {
                 gfx.window.request_redraw();
+            }
+            return;
+        }
+
+        if task_key {
+            if let WindowEvent::KeyboardInput { event: key, .. } = &event
+                && key.logical_key == Key::Named(winit::keyboard::NamedKey::Enter)
+                && self.session.gestures.held.is_none()
+                && self.session.view.section_pick.is_none()
+                && let Some(gfx) = &mut self.gfx
+            {
+                gfx.ui_layer.confirm_task();
             }
             return;
         }
@@ -1097,6 +1137,7 @@ impl PrintCadApp {
         Some(Self::submit_gap(
             &mut self.kernel_worker,
             &mut self.session.tools.gap_token,
+            self.session.tab,
             a,
             &first,
             &second,
@@ -1106,6 +1147,7 @@ impl PrintCadApp {
     pub(crate) fn submit_gap(
         worker: &mut kernel_worker::KernelWorker,
         token: &mut u64,
+        tab: uuid::Uuid,
         body: core_document::BodyId,
         first: &crate::app::measure::Part,
         second: &crate::app::measure::Part,
@@ -1113,7 +1155,7 @@ impl PrintCadApp {
         *token += 1;
         let relative = first.placement.inverse().after(&second.placement);
         worker.request_min_distance(kernel_worker::KernelRequest::MinDistance {
-            body_id: body.0,
+            body_id: crate::app::tabs::worker_key(tab, body.0),
             token: *token,
             first: first.geometry.clone(),
             second: second.geometry.clone(),
@@ -1165,16 +1207,49 @@ impl PrintCadApp {
         let repeat = self.last_tool_label();
         let point = self.session.hover.world_pos.filter(|_| body.is_some());
         let others = self.menu_candidates(body.is_some());
+        let face_target = body.and_then(|body| {
+            let pick = self.face_hit_under_cursor(body)?;
+            crate::contract::ViewportFaceTarget::capture(
+                &self.session.document,
+                core_document::BodyId(body),
+                pick,
+            )
+        });
+        if let Some(target) = face_target
+            && !self.session.task_open
+            && !self.registry.is_modal(&self.session.active_workbench.0)
+        {
+            self.select_viewport_menu_face(target);
+        }
         self.session.viewport_menu = body.map(|body| crate::contract::ViewportMenu {
             similar: self.similar_seed(core_document::BodyId(body)),
             body: core_document::BodyId(body),
             at: [(vp.0 + cx) / scale, (vp.1 + cy) / scale],
-            face,
+            face: face_target.map(|target| target.face).or(face),
+            face_target,
             point,
             repeat,
             others,
             preview: None,
         });
+        true
+    }
+
+    /// A menu action replaces every previous pick with its captured face.
+    pub(crate) fn select_viewport_menu_face(
+        &mut self,
+        target: crate::contract::ViewportFaceTarget,
+    ) -> bool {
+        if !target.is_current(&self.session.document) {
+            return false;
+        }
+        let Some(highlight) = self.face_highlight_of(target.body.0, target.pick) else {
+            return false;
+        };
+        replace_with_menu_face(&mut self.session.selection, target, highlight);
+        self.session.active_document_object = None;
+        self.session.active_body_id = Some(target.body);
+        self.session.tools.similar = None;
         true
     }
 
@@ -1780,6 +1855,20 @@ fn key_code_of(key: &winit::keyboard::Key) -> core_document::KeyCode {
     }
 }
 
+fn replace_with_menu_face(
+    selection: &mut super::session_state::Selection,
+    target: crate::contract::ViewportFaceTarget,
+    highlight: FaceHighlight,
+) {
+    selection.clear_view();
+    selection.tree = None;
+    selection.tree_also = None;
+    selection.body = Some(target.body.0);
+    selection.last_face_hit = Some((target.body.0, target.pick));
+    selection.face_highlight = Some(highlight);
+    selection.reveal_face_maker = true;
+}
+
 #[cfg(test)]
 mod picking_faces {
     use super::*;
@@ -1860,5 +1949,45 @@ mod picking_faces {
         bare.highlight.face = None;
         let picked = toggled(vec![bare.clone()], bare);
         assert_eq!(picked.len(), 2);
+    }
+
+    #[test]
+    fn right_click_face_replaces_previous_body_faces_and_tree_selection() {
+        let previous = Uuid::new_v4();
+        let clicked = Uuid::new_v4();
+        let old = face(previous, 3);
+        let new = face(clicked, 8);
+        let row = crate::contract::TreeItemId::Body(core_document::BodyId(previous));
+        let mut selection = super::super::session_state::Selection {
+            body: Some(previous),
+            last_face_hit: Some((previous, old.face)),
+            face_highlight: Some(old.highlight.clone()),
+            earlier_faces: vec![old],
+            earlier_bodies: vec![previous],
+            tree: Some(row),
+            tree_also: Some((row, vec![core_document::FeatureId::new()])),
+            ..Default::default()
+        };
+        let target = crate::contract::ViewportFaceTarget {
+            body: core_document::BodyId(clicked),
+            face: 8,
+            pick: new.face,
+            geometry_revision: 0,
+            mutation_seq: 0,
+        };
+        replace_with_menu_face(&mut selection, target, new.highlight);
+        assert_eq!(selection.body, Some(clicked));
+        assert_eq!(selection.last_face_hit, Some((clicked, target.pick)));
+        assert_eq!(
+            selection
+                .face_highlight
+                .as_ref()
+                .and_then(|highlight| highlight.face),
+            Some(8)
+        );
+        assert!(selection.earlier_faces.is_empty());
+        assert!(selection.earlier_bodies.is_empty());
+        assert!(selection.tree.is_none());
+        assert!(selection.tree_also.is_none());
     }
 }

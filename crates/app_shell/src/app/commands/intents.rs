@@ -26,16 +26,23 @@ impl PrintCadApp {
         self.apply_scene_intents(&mut intents);
         self.apply_file_intents(&mut intents, step_import);
         self.apply_switch_and_tabs(&mut intents, event_loop);
+        if let Some(action) = intents.checkpoint.take() {
+            self.checkpoint_action(action, event_loop);
+        }
     }
 
     /// Undo and redo first: they replace what every later intent acts on.
     /// Then the display switches, each a settings change.
     fn apply_history_and_display(&mut self, intents: &mut FrameIntents) {
-        if intents.undo {
-            self.perform_undo();
-        }
-        if intents.redo {
-            self.perform_redo();
+        if let Some(choice) = intents.history_jump {
+            self.perform_history_jump(choice);
+        } else {
+            if intents.undo {
+                self.perform_undo();
+            }
+            if intents.redo {
+                self.perform_redo();
+            }
         }
         let shown = &mut self.user_settings;
         for (asked, switch) in [

@@ -59,6 +59,7 @@ struct FrameIntents {
     close_others: Option<uuid::Uuid>,
     save_all: bool,
     revert_tab: Option<uuid::Uuid>,
+    checkpoint: Option<crate::contract::CheckpointAction>,
     /// The answer to the unsaved-edits question.
     unsaved_answer: Option<file_session::Unsaved>,
     /// A close or quit to go on with, the save it waited on written (over
@@ -67,6 +68,7 @@ struct FrameIntents {
     request_workbench: Option<ActiveWorkbench>,
     undo: bool,
     redo: bool,
+    history_jump: Option<core_document::history::HistoryJump>,
     toggle_log_panel: bool,
     set_projection: Option<settings::ProjectionMode>,
     recompute_all: bool,
@@ -131,11 +133,22 @@ impl PrintCadApp {
     ) {
         let mut intents = FrameIntents::default();
         for command in commands {
+            if let Some(label) = self.barrier_command(&command) {
+                self.before_barrier(label, move |app, event_loop, allowed| {
+                    if allowed {
+                        app.apply_ui_commands(vec![command], event_loop);
+                    }
+                });
+                continue;
+            }
             if let Some(call) = crate::app::scripts::recorded_of(&command) {
                 self.record_calls(vec![call]);
             }
             if self.scripting.recording.is_some()
-                && matches!(command, UiCommand::Undo | UiCommand::Redo)
+                && matches!(
+                    command,
+                    UiCommand::Undo | UiCommand::Redo | UiCommand::HistoryJump(_)
+                )
             {
                 app_log::warn(
                     "Undo and Redo are not in the recording: what they took back stays in it",
@@ -201,6 +214,9 @@ impl PrintCadApp {
             UiCommand::RepeatLastTool => {
                 self.session.viewport_menu = None;
                 self.repeat_last_tool();
+            }
+            UiCommand::ViewportFaceAction { target, action } => {
+                self.viewport_face_action(target, action);
             }
             UiCommand::LookAtFace { body, face } => {
                 self.session.viewport_menu = None;
@@ -333,6 +349,7 @@ impl PrintCadApp {
                 intents.workbench_switch = Some((from, to));
             }
             UiCommand::Undo => intents.undo = true,
+            UiCommand::HistoryJump(choice) => intents.history_jump = Some(choice),
             UiCommand::RunConsole(line) => self.run_console_line(&line),
             UiCommand::RunCommand { id, args } => self.run_palette_command(id, args),
             UiCommand::RunScriptFile(path) => self.run_script_file(&path),
@@ -453,6 +470,7 @@ impl PrintCadApp {
             UiCommand::OpenDropped(paths) => self.open_dropped(paths),
             UiCommand::RecoverDocument(copy) => self.recover_document(copy),
             UiCommand::DiscardRecovery(copy) => self.discard_recovery(copy),
+            UiCommand::Checkpoint(action) => intents.checkpoint = Some(action),
             UiCommand::CloseTab(tab) => intents.close_tab = Some(tab),
             UiCommand::CloseOtherTabs(tab) => intents.close_others = Some(tab),
             UiCommand::SaveAll => intents.save_all = true,
@@ -1268,6 +1286,61 @@ impl PrintCadApp {
         }
         // What the card made is no call: a crash replays from it as made.
         crate::app::crash::forget(self.session.tab);
+    }
+
+    /// Validate before changing selection or entering an editor: an open
+    /// menu cannot act on a replacement mesh or an unrelated selection.
+    fn viewport_face_action(
+        &mut self,
+        target: crate::contract::ViewportFaceTarget,
+        action: crate::contract::ViewportFaceAction,
+    ) {
+        use crate::contract::ViewportFaceAction;
+
+        if self
+            .session
+            .viewport_menu
+            .as_ref()
+            .and_then(|menu| menu.face_target)
+            != Some(target)
+            || self.session.task_open
+            || self.registry.is_modal(&self.session.active_workbench.0)
+            || self.current_file_read_only()
+            || self.session.jobs.links.read_only.contains(&target.body)
+            || !target.is_current(&self.session.document)
+        {
+            return;
+        }
+        match &action {
+            ViewportFaceAction::EditOwner(owner) => {
+                if target.editable_owner(&self.session.document, &self.registry) != Some(*owner) {
+                    return;
+                }
+            }
+            ViewportFaceAction::NewDirectEdit { workbench, id } => {
+                if !self
+                    .registry
+                    .menu_items(&target.scope(), &self.session.document)
+                    .iter()
+                    .any(|(bench, entry)| bench == workbench && entry.id == *id && entry.enabled)
+                {
+                    return;
+                }
+            }
+        }
+        if !self.select_viewport_menu_face(target) {
+            return;
+        }
+        self.session.viewport_menu = None;
+        match action {
+            ViewportFaceAction::EditOwner(owner) => {
+                self.apply_tree_activation(TreeItemId::Feature(owner));
+            }
+            ViewportFaceAction::NewDirectEdit { workbench, id } => {
+                self.run_bench_command(workbench, &id, target.scope());
+            }
+        }
+        self.redraw_needed = true;
     }
 
     /// Run one of a bench's menu entries. A feature the bench made the

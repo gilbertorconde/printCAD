@@ -905,6 +905,16 @@ impl BenchTools for SurfaceWorkbench {
 }
 
 impl BenchPanels for SurfaceWorkbench {
+    fn task_step(&self, doc: &core_document::Document) -> core_document::workbench::TaskStep {
+        use core_document::workbench::TaskStep;
+        self.tab
+            .task
+            .as_ref()
+            .and_then(|t| doc.read_feature::<SurfaceFeature>(t.feature))
+            .and_then(|f| Self::next_input(&f).err())
+            .map_or(TaskStep::Ready, TaskStep::Waiting)
+    }
+
     fn task(&self, ctx: &WorkbenchRuntimeContext) -> Option<TaskInfo> {
         if self.tab.task.is_none()
             && let Some(analysis) = &self.tab.analysis
@@ -935,7 +945,9 @@ impl BenchPanels for SurfaceWorkbench {
         let kind = feature.kind();
         Some(TaskInfo {
             title: kind.label.to_string(),
-            subtitle: Self::next_input(&feature).into(),
+            subtitle: Self::next_input(&feature)
+                .unwrap_or_else(|next| next)
+                .into(),
             icon: kind.icon,
             confirmable: true,
             stepwise: false,
@@ -1089,31 +1101,35 @@ impl bench_panel::BenchUi for SurfaceWorkbench {
 }
 
 impl SurfaceWorkbench {
-    fn next_input(step: &SurfaceFeature) -> &'static str {
+    fn next_input(step: &SurfaceFeature) -> Result<&'static str, &'static str> {
         use SurfaceFeature::*;
         match step {
-            Loft { sections, .. } if sections.len() < 2 => "Next: add a section curve",
-            Loft { closed: false, .. } => "Sections ready · guides optional",
-            Loft { .. } => "Sections ready · closed loft",
-            Sweep { profile, .. } if profile.is_empty() => "Next: pick the profile",
-            Sweep { path, .. } if path.is_empty() => "Next: pick the path",
-            Sweep { .. } => "Profile and path ready · second rail optional",
-            Ruled { first: None, .. } => "Next: first curve",
-            Ruled { second: None, .. } => "Next: second curve",
-            Blend { first: None, .. } => "Next: first edge",
-            Blend { second: None, .. } => "Next: second edge",
-            FilletFaces { first: None, .. } => "Next: first face",
-            FilletFaces { second: None, .. } => "Next: second face",
-            Split { faces, .. } | Offset { faces, .. } if faces.is_empty() => "Next: pick a face",
-            Split { curves, .. } if curves.is_empty() => "Next: pick a cutting curve",
-            Extend { edges, .. } | Fillet { edges, .. } if edges.is_empty() => "Next: pick an edge",
+            Loft { sections, .. } if sections.len() < 2 => Err("Next: add a section curve"),
+            Loft { closed: false, .. } => Ok("Sections ready · guides optional"),
+            Loft { .. } => Ok("Sections ready · closed loft"),
+            Sweep { profile, .. } if profile.is_empty() => Err("Next: pick the profile"),
+            Sweep { path, .. } if path.is_empty() => Err("Next: pick the path"),
+            Sweep { .. } => Ok("Profile and path ready · second rail optional"),
+            Ruled { first: None, .. } => Err("Next: first curve"),
+            Ruled { second: None, .. } => Err("Next: second curve"),
+            Blend { first: None, .. } => Err("Next: first edge"),
+            Blend { second: None, .. } => Err("Next: second edge"),
+            FilletFaces { first: None, .. } => Err("Next: first face"),
+            FilletFaces { second: None, .. } => Err("Next: second face"),
+            Split { faces, .. } | Offset { faces, .. } if faces.is_empty() => {
+                Err("Next: pick a face")
+            }
+            Split { curves, .. } if curves.is_empty() => Err("Next: pick a cutting curve"),
+            Extend { edges, .. } | Fillet { edges, .. } if edges.is_empty() => {
+                Err("Next: pick an edge")
+            }
             Extrude { curves, .. } | Revolve { curves, .. } | PlanarFill { curves }
                 if curves.is_empty() =>
             {
-                "Next: pick curves"
+                Err("Next: pick curves")
             }
-            Fill { boundary, .. } if boundary.is_empty() => "Next: pick boundary curves",
-            _ => "",
+            Fill { boundary, .. } if boundary.is_empty() => Err("Next: pick boundary curves"),
+            _ => Ok(""),
         }
     }
 
