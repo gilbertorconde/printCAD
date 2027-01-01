@@ -1158,6 +1158,7 @@ impl PrintCadApp {
         self.expire_candidates();
         self.drive_repair();
         self.drive_similar();
+        self.drive_fit();
         self.drive_comparison();
         let draw_style = self.user_settings.rendering.draw_style;
         let wireframe = draw_style == settings::DrawStyle::Wireframe;
