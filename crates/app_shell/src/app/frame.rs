@@ -197,6 +197,12 @@ impl PrintCadApp {
             || self
                 .session
                 .tools
+                .print_report
+                .as_ref()
+                .is_some_and(|report| report.busy())
+            || self
+                .session
+                .tools
                 .comparison
                 .as_ref()
                 .is_some_and(|c| c.view.busy)
@@ -447,6 +453,7 @@ impl PrintCadApp {
         self.drive_measurements();
         self.drive_impact();
         let viewport_data = self.build_scene_submission(dt_secs);
+        self.drive_print_check();
         let (measure_bar, measure_dimensions) = self.measure_view();
         if self.session.screen == crate::contract::Screen::Start {
             self.frame_submission.bodies.clear();
@@ -483,6 +490,7 @@ impl PrintCadApp {
             pixels_per_point: self.pixels_per_point(),
             sketch_palette: self.sketch_palette(),
             camera_position: self.session.view.camera.position(),
+            min_wall_mm: Some(self.user_settings.printing.active.min_wall_mm),
             camera_target: self.session.view.camera.target(),
             viewport: self
                 .frame_submission
@@ -575,6 +583,7 @@ impl PrintCadApp {
                     contract::UiFrameInputs {
                         screen: self.session.screen,
                         comparison: self.session.tools.comparison.as_ref().map(|c| c.view),
+                        print_report: self.session.tools.print_report.as_ref().map(|r| &r.view),
                         split_view: self.session.view.split
                             && self
                                 .session
@@ -1445,10 +1454,10 @@ impl PrintCadApp {
             let revision = {
                 use std::hash::{Hash, Hasher};
                 let mut h = std::collections::hash_map::DefaultHasher::new();
-                for v in printing.bed_mm {
+                for v in printing.active.bed_mm {
                     v.to_bits().hash(&mut h);
                 }
-                printing.origin_center.hash(&mut h);
+                printing.active.origin_center.hash(&mut h);
                 h.finish()
             };
             if self
@@ -1649,8 +1658,8 @@ impl PrintCadApp {
         }
         let printing = &self.user_settings.printing;
         if printing.show_bed {
-            let [w, d, h] = printing.bed_mm;
-            let (x0, y0) = if printing.origin_center {
+            let [w, d, h] = printing.active.bed_mm;
+            let (x0, y0) = if printing.active.origin_center {
                 (-w / 2.0, -d / 2.0)
             } else {
                 (0.0, 0.0)

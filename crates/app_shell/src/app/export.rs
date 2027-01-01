@@ -289,7 +289,7 @@ impl PrintCadApp {
             path.display()
         ));
         // A mesh for printing makes up for the printer's shrinkage.
-        let printing = &self.user_settings.printing;
+        let printing = &self.user_settings.printing.active;
         let compensation = printing
             .compensation
             .as_ref()

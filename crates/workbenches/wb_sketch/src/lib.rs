@@ -416,8 +416,6 @@ pub struct SketchOptions {
     /// Construction geometry draws over normal geometry while editing;
     /// off, normal geometry draws over construction.
     pub construction_on_top: bool,
-    /// The wall thickness check marks a wall thinner than this, in mm.
-    pub min_wall: f64,
     /// A dimension a tool adds opens its value editor at once.
     pub ask_dimension_value: bool,
     /// What dimensions' labels show.
@@ -480,7 +478,6 @@ impl Default for SketchOptions {
             reuse_lines: false,
             auto_update: true,
             construction_on_top: false,
-            min_wall: walls::DEFAULT_MINIMUM_MM,
             ask_dimension_value: true,
             dimension_labels: glyphs::DimensionLabels::Value,
             spline_comb: false,
