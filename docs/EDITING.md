@@ -195,6 +195,11 @@ An edge can border faces made by two features. A slash separates their
 names; either can be selected. If the maker is unknown, the path skips it.
 When space is tight, click **Selection** or the shortened path for the list.
 
+After three individual face picks or three edges in one tangent chain,
+**Model** can suggest a shortcut. **Dismiss** remembers that tip across
+sessions. In **Preferences › General**, turn off **Contextual tips** to
+hide them all, or **Reset dismissals** to see dismissed tips again.
+
 Right-click a face or edge and choose **Select similar**. The task searches
 that body, not every visible part. Pick the rule and adjust the tolerance:
 millimetres for sizes, degrees for angles. Parallel faces include opposite

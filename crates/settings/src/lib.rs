@@ -35,6 +35,12 @@ pub enum SettingsError {
     Json(#[from] serde_json::Error),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SelectionTip {
+    TangentEdges,
+    SimilarFaces,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct UserSettings {
     pub camera: CameraSettings,
@@ -109,6 +115,10 @@ pub struct UserSettings {
     /// Show illustrated help after a deliberate pause on a tool.
     #[serde(default = "default_true")]
     pub expanded_tooltips: bool,
+    #[serde(default = "default_true")]
+    pub contextual_tips: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dismissed_tips: Vec<SelectionTip>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hidden_actions: Vec<String>,
     /// How often each tool was started, by its id: a workbench that
@@ -570,6 +580,8 @@ impl Default for UserSettings {
             radial: BTreeMap::new(),
             show_selection_actions: true,
             expanded_tooltips: true,
+            contextual_tips: true,
+            dismissed_tips: Vec::new(),
             hidden_actions: Vec::new(),
             tool_uses: BTreeMap::new(),
             autosave_minutes: default_autosave_minutes(),

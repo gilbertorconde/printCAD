@@ -21,6 +21,20 @@ pub(super) fn general_page(
                         .hint("Group tools into panels with pinned buttons and dropdown menus"),
                     PrefRow::toggle("Expanded tooltips", &mut draft.expanded_tooltips)
                         .hint("Show an illustrated example after a longer hover or F1"),
+                    PrefRow::toggle("Contextual tips", &mut draft.contextual_tips)
+                        .hint("Show shortcuts for repeated manual selection in Model"),
+                    PrefRow::new("Dismissed tips", |ui| {
+                        let reset = ui
+                            .add_enabled(
+                                !draft.dismissed_tips.is_empty(),
+                                egui::Button::new("Reset dismissals"),
+                            )
+                            .clicked();
+                        if reset {
+                            draft.dismissed_tips.clear();
+                        }
+                        reset
+                    }),
                     PrefRow::toggle("Tool card", &mut draft.tool_hint.show).hint(
                         "Name the active tool and its keys over the view; drag it to move it",
                     ),

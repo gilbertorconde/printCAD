@@ -165,6 +165,7 @@ pub struct UiFrameInputs<'a> {
     /// The edges selected in the view: each its body and a point on it
     /// where the body sits.
     pub picked_edges: Vec<(core_document::BodyId, [f32; 3])>,
+    pub selection_tip: Option<super::SelectionTip>,
     /// The 6-DoF mouse the reader thread has, if any.
     pub nav_device: Option<String>,
     /// How many buttons it has, so Preferences offers a row per button.

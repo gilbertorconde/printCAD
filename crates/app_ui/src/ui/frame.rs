@@ -708,9 +708,23 @@ impl UiLayer {
                 read_only: inputs.file.read_only,
                 read_only_links: inputs.file.read_only_links,
                 folded: inputs.settings.left_panel_folded,
+                tip: inputs.selection_tip.filter(|_| {
+                    inputs.task.is_none()
+                        && inputs.editing_feature.is_none()
+                        && !inputs.measuring
+                        && inputs.similar.is_none()
+                }),
             },
         );
         let commands = &mut out.commands;
+        if let Some(tip) = combo.dismiss {
+            let mut dismissed = inputs.settings.dismissed_tips.clone();
+            dismissed.push(tip);
+            commands.push(UiCommand::EditSettings(SettingsEdit::set(
+                |s| &mut s.dismissed_tips,
+                dismissed,
+            )));
+        }
         if let Some(folded) = combo.fold {
             commands.push(UiCommand::EditSettings(SettingsEdit::set(
                 |s| &mut s.left_panel_folded,
