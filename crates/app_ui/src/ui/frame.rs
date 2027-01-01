@@ -377,12 +377,22 @@ impl UiLayer {
                     || self.host_task.is_some()
                     || !out.active_tool.active_ids.is_empty()
                     || ui.ctx().dragged_id().is_some();
+                let trial = inputs.task.is_some()
+                    && !inputs.measuring
+                    && inputs.similar.is_none()
+                    && self.host_task.is_none()
+                    && ui.ctx().dragged_id().is_none()
+                    && inputs
+                        .registry
+                        .workbench(&inputs.active_workbench.0)
+                        .is_ok_and(|b| b.offers_task_suggestions());
                 let mut choices = actions::Actions::for_selection(
                     inputs.registry,
                     &inputs.active_workbench.0,
                     settings,
                     &ctx,
                     selected && (!busy || full_menu),
+                    trial,
                 );
                 if full_menu {
                     choices.open_list(
@@ -411,7 +421,7 @@ impl UiLayer {
             },
             hovered: None,
         };
-        tab_bar::draw_tab_bar(
+        let requested = tab_bar::draw_tab_bar(
             ui,
             tabs,
             &mut out.commands,
@@ -420,6 +430,18 @@ impl UiLayer {
             &mut trail,
         );
         out.hovered_level = trail.hovered;
+        if let Some(index) = requested
+            && let Some(tool) = inputs
+                .registry
+                .tools_for(&inputs.active_workbench.0)
+                .ok()
+                .and_then(|tools| tools.get(index))
+                .cloned()
+            && let Ok(bench) = inputs.registry.workbench_mut(&inputs.active_workbench.0)
+        {
+            bench.preview_suggestion(&tool, &ctx);
+            ui.ctx().request_repaint();
+        }
 
         // About lands on its page; Preferences keeps the last group.
         let unit = f.unit;

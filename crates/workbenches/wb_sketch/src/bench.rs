@@ -77,6 +77,8 @@ impl Workbench for SketchWorkbench {
         self.take_armed_picks(ctx);
         self.collect_health(ctx);
         self.drop_stale_wall_check(ctx);
+        self.drop_stale_suggestion(ctx);
+        self.collect_suggestion(ctx);
         if !chain::is_chain(&self.tab.tool_state) {
             self.tab.chain_links.clear();
         }
@@ -141,9 +143,9 @@ impl Workbench for SketchWorkbench {
         self.tab.picture_edges.running()
             || self
                 .tab
-                .health
+                .suggestion
                 .as_ref()
-                .is_some_and(health::Inspection::busy)
+                .is_some_and(suggestions::Trial::pending)
     }
 }
 
@@ -403,6 +405,22 @@ fn constraint_picks(which: &str) -> &'static str {
 }
 
 impl BenchTools for SketchWorkbench {
+    fn offers_task_suggestions(&self) -> bool {
+        self.tab.active_sketch_id.is_some()
+    }
+
+    fn task_suggestion(&self, tool: &str, ctx: &WorkbenchRuntimeContext) -> u8 {
+        self.suggestion_rank(tool, ctx)
+    }
+
+    fn preview_suggestion(
+        &mut self,
+        tool: &core_document::ToolDescriptor,
+        ctx: &WorkbenchRuntimeContext,
+    ) {
+        self.preview_constraint(tool, ctx);
+    }
+
     fn tool_history(
         &mut self,
         ctx: &mut WorkbenchRuntimeContext,

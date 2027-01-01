@@ -227,6 +227,8 @@ impl SketchWorkbench {
                 }
             }
             "solve_now" => self.solve_from_panel(ctx),
+            "suggestion.cancel" => self.tab.suggestion = None,
+            "suggestion.apply" => self.apply_suggestion(ctx),
             "picker.close" => self.tab.sketch_picker = None,
             "picker.merge" => self.merge_sketches(ctx),
             "health.close" => self.tab.health = None,

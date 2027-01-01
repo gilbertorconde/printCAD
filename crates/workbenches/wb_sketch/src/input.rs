@@ -1463,7 +1463,7 @@ impl SketchWorkbench {
         ctx: &mut WorkbenchRuntimeContext,
         tool: Option<&str>,
     ) -> InputResult {
-        if self.tab.health.take().is_some() {
+        if self.tab.suggestion.take().is_some() {
             return InputResult::consumed();
         }
         // Escape is an open dimension card's Cancel.
@@ -2009,6 +2009,7 @@ impl SketchWorkbench {
         }
         if active_tool.map(str::to_string) != self.tab.activated_tool {
             self.tab.activated_tool = active_tool.map(str::to_string);
+            self.tab.suggestion = None;
             self.tab.wall_check = None;
             if !self.tab.tool_state.is_idle() {
                 self.tab.tool_state = ToolState::Idle;
