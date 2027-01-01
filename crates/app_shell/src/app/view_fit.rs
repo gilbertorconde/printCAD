@@ -32,11 +32,12 @@ pub(crate) fn drawn_body_bounds(
 pub(super) fn displayed_body_bounds<'a>(
     document: &'a Document,
     placements: &'a super::display_placements::DisplayPlacements,
+    shows: impl Fn(core_document::BodyId) -> bool + 'a,
 ) -> impl Iterator<Item = ([f32; 3], [f32; 3])> + 'a {
     document
         .derived()
         .imported_geometries()
-        .filter(|(body, _)| document.imported_body_effective_visible(**body))
+        .filter(move |(body, _)| shows(**body) && document.imported_body_effective_visible(**body))
         .filter_map(|(body, geometry)| {
             Some(super::display_placements::displayed_bounds(
                 document,
@@ -197,10 +198,12 @@ impl PrintCadApp {
             })
             .filter_map(|(_, preview)| preview.tool.bounds())
             .map(|(lo, hi)| (Vec3::from_array(lo), Vec3::from_array(hi)));
-        displayed_body_bounds(&self.session.document, &placements)
-            .map(|(lo, hi)| (Vec3::from_array(lo), Vec3::from_array(hi)))
-            .chain(previews)
-            .reduce(|(lo, hi), (a, b)| (lo.min(a), hi.max(b)))
+        displayed_body_bounds(&self.session.document, &placements, |body| {
+            self.session.tools.temporary.shows(body)
+        })
+        .map(|(lo, hi)| (Vec3::from_array(lo), Vec3::from_array(hi)))
+        .chain(previews)
+        .reduce(|(lo, hi), (a, b)| (lo.min(a), hi.max(b)))
     }
 
     /// Turn to `view` (the default corner view when `None`) framing what
@@ -249,20 +252,28 @@ mod tests {
                 core_document::BodyPlacement::new(glam::Quat::IDENTITY, Vec3::Y * 200.0),
             ),
         ]);
-        let displayed = || displayed_body_bounds(&document, &placements).collect::<Vec<_>>();
+        let displayed =
+            || displayed_body_bounds(&document, &placements, |_| true).collect::<Vec<_>>();
         assert!(displayed().contains(&([30.0, 0.0, 0.0], [31.0, 1.0, 1.0])));
         assert!(displayed().contains(&([100.0, 300.0, 100.0], [101.0, 301.0, 101.0])));
+        assert_eq!(
+            displayed_body_bounds(&document, &placements, |id| id != far).collect::<Vec<_>>(),
+            vec![([30.0, 0.0, 0.0], [31.0, 1.0, 1.0])],
+        );
         document.set_body_visible(far, false);
         assert_eq!(
             document_imported_aabb(&document),
             Some((Vec3::ZERO, Vec3::ONE))
         );
         assert_eq!(
-            displayed_body_bounds(&document, &placements).collect::<Vec<_>>(),
+            displayed_body_bounds(&document, &placements, |_| true).collect::<Vec<_>>(),
             vec![([30.0, 0.0, 0.0], [31.0, 1.0, 1.0])],
         );
         document.set_body_visible(near, false);
         assert_eq!(document_imported_aabb(&document), None);
-        assert_eq!(displayed_body_bounds(&document, &placements).next(), None);
+        assert_eq!(
+            displayed_body_bounds(&document, &placements, |_| true).next(),
+            None
+        );
     }
 }

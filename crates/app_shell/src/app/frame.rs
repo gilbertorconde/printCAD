@@ -1639,6 +1639,7 @@ impl PrintCadApp {
         for bounds in crate::app::view_fit::displayed_body_bounds(
             &self.session.document,
             &self.session.drawn.display_placements,
+            |body| self.session.tools.temporary.shows(body),
         ) {
             add(bounds);
         }

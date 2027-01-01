@@ -1001,9 +1001,18 @@ impl PrintCadApp {
 
     fn finish_paints(
         &mut self,
-        all_meshes: &mut [BodySubmission],
-        overlay_bodies: Vec<(Uuid, Uuid)>,
+        all_meshes: &mut Vec<BodySubmission>,
+        mut overlay_bodies: Vec<(Uuid, Uuid)>,
     ) {
+        let filter = &self.session.tools.temporary;
+        if filter.active() && !overlay_bodies.is_empty() {
+            all_meshes.retain(|mesh| {
+                !overlay_bodies.iter().any(|(slot, body)| {
+                    *slot == mesh.id && !filter.shows(core_document::BodyId(*body))
+                })
+            });
+            overlay_bodies.retain(|(_, body)| filter.shows(core_document::BodyId(*body)));
+        }
         // A paint over a body the section leaves whole is left whole too.
         if self.frame_submission.clip_plane.is_some() {
             for (slot, body) in &overlay_bodies {
