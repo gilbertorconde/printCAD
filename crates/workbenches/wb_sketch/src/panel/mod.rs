@@ -359,6 +359,12 @@ impl SketchWorkbench {
         widgets.extend(self.spline_widgets(sketch));
         widgets.extend(self.text_widgets(sketch));
         widgets.extend(self.image_widgets(ctx, sketch));
+        if sketch.constraints.iter().any(|c| c.kind.is_dimensional()) {
+            widgets.push(panel::flow([
+                check("display.arrange_dimensions","","Arrange dimensions",self.tab.arrange_dimensions,true,"Align automatic dimensions outside their profiles and space overlapping spans. Dragged labels stay put."),
+                check("display.related_dimensions","","Selection only",self.tab.related_dimensions,true,"Show only dimensions related to selected geometry or constraints"),
+            ]));
+        }
         let start = widgets.len();
         widgets.extend(self.list_widgets(ctx, &feature));
         self.tab.panel.list_range = start..widgets.len();

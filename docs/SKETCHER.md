@@ -317,6 +317,17 @@ an angle between its rays. Constraint symbols keep their size to the
 labels, so a larger label size (Preferences › Sketch) or UI scale makes
 them, and the area that takes a click on them, larger alike.
 
+**Arrange dimensions.** In the sketch task, turn on **Arrange dimensions**
+above the element list. Linear dimensions on the same side of a profile
+line up outside it when there is room. Overlapping spans use separate rows,
+shorter ones nearest the profile. Dragging a label locks its position;
+arranging does not move it or change the sketch.
+
+Turn on **Selection only** to see the dimensions of selected geometry and
+its points, or those sharing a selected constraint's geometry. With nothing
+selected the dimensions are hidden. Constraint symbols stay available.
+Turn it off to show all dimensions on the current layer.
+
 **What is held.** Geometry draws white while it can still move. An
 element nothing left free can move (a point fixed in both directions, a
 line whose ends both are, a circle whose centre and size are) draws

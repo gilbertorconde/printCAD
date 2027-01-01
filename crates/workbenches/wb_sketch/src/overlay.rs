@@ -75,6 +75,10 @@ impl<'a> SketchProjector<'a> {
         }
     }
 
+    pub(super) fn viewport_size(&self) -> glam::Vec2 {
+        glam::vec2(self.ctx.viewport.2 as f32, self.ctx.viewport.3 as f32)
+    }
+
     /// Whether anything in the sketch box `lo..hi` can be on screen: it
     /// meets the view's extent, or the view has none.
     fn may_show(&self, lo: Vec2D, hi: Vec2D) -> bool {

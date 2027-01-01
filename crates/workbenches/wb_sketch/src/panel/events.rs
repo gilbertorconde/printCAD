@@ -583,6 +583,8 @@ impl SketchWorkbench {
             return;
         }
         match id {
+            "display.arrange_dimensions" => self.tab.arrange_dimensions = on,
+            "display.related_dimensions" => self.tab.related_dimensions = on,
             "display.snap" => self.tab.snap_off = !on,
             "calib.straighten" | "calib.centre" => {
                 if let Some(c) = self.tab.calibrating.as_mut() {
