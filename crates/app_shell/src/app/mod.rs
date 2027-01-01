@@ -39,6 +39,7 @@ pub(crate) mod packages;
 pub(crate) mod print_layout;
 pub(crate) mod radial;
 pub(crate) mod recompute;
+mod repair;
 mod scalar_arrow;
 pub(crate) mod scene_guides;
 pub(crate) mod scripts;

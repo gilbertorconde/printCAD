@@ -25,6 +25,8 @@ use crate::{Document, ImportedGeometry, LocalGeometry, rebuild, threads};
 pub struct BuildStatus {
     /// Why its build failed, or why it was not built.
     pub error: Option<String>,
+    /// The feature whose failure stopped this step from being attempted.
+    pub blocked_by: Option<FeatureId>,
     /// The edges of a refused fillet or chamfer, with the error.
     pub refused_edges: kernel_api::EdgeRefusal,
     /// What the last build that took it says of it: a reference found by
@@ -246,7 +248,13 @@ impl Derived {
         }
         let status = self.status.entry(feature).or_default();
         status.error = error;
+        status.blocked_by = None;
         status.refused_edges = Default::default();
+    }
+
+    pub fn set_blocked(&mut self, feature: FeatureId, failed: FeatureId, message: String) {
+        self.set_feature_error(feature, Some(message));
+        self.status.entry(feature).or_default().blocked_by = Some(failed);
     }
 
     /// Record a recompute error with the edges of the refused fillet or
@@ -260,6 +268,7 @@ impl Derived {
         self.pipe_errors.remove(&feature);
         let status = self.status.entry(feature).or_default();
         status.error = Some(error);
+        status.blocked_by = None;
         status.refused_edges = edges;
     }
 
@@ -650,16 +659,17 @@ impl<'a> DerivedMut<'a> {
             return;
         };
         for (k, id) in plan.features.iter().enumerate() {
-            let error = answer.failed.as_ref().and_then(|(failed, why)| {
-                if k == *failed {
-                    Some(why.clone())
-                } else if k > *failed {
-                    Some("not built: an earlier mesh step failed".into())
-                } else {
-                    None
+            match &answer.failed {
+                Some((failed, why)) if k == *failed => {
+                    self.set_feature_error(*id, Some(why.clone()))
                 }
-            });
-            self.set_feature_error(*id, error);
+                Some((failed, _)) if k > *failed => self.set_blocked(
+                    *id,
+                    plan.features[*failed],
+                    "not built: an earlier mesh step failed".into(),
+                ),
+                _ => self.set_feature_error(*id, None),
+            }
         }
         let bounds_mm = answer.mesh.bounds();
         let body = plan.body;
