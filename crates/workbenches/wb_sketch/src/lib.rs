@@ -24,6 +24,8 @@ mod notes;
 use external_follow::{Projections, cached_projection, follow_references, solid_built_from};
 pub(crate) use external_follow::{project_source, with_edge_names};
 mod frame_memo;
+#[cfg(feature = "egui")]
+mod freedom;
 mod generator;
 mod glyphs;
 mod images;
@@ -563,6 +565,8 @@ struct Tab {
     /// The freedom the verdict reports while no diagnosis is cached, with
     /// the content number of the sketch it was worked out on.
     freedom: std::cell::RefCell<Option<(u64, i32)>>,
+    #[cfg(feature = "egui")]
+    motions: freedom::Examples,
     /// The open sketch solved from where it stands for its diagnosis and
     /// its locked elements, with the content number of the sketch it was
     /// solved from.
@@ -1024,6 +1028,10 @@ impl SketchWorkbench {
     }
 
     fn clear_interaction_state(&mut self) {
+        #[cfg(feature = "egui")]
+        {
+            self.tab.motions = Default::default();
+        }
         self.tab.tool_state = ToolState::Idle;
         self.tab.corner_task = None;
         self.tab.node_edit = None;

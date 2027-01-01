@@ -80,6 +80,7 @@ pub fn draw_task_panel(ui: &mut egui::Ui, inputs: TaskPanelInputs<'_>) -> TaskPa
             title: host_task.title(document),
             subtitle: String::new(),
             status: None,
+            action: None,
             confirmable: host_task.confirmable(),
         };
         panel(ui, &header, request, |ui, request| {
@@ -113,18 +114,19 @@ pub fn draw_task_panel(ui: &mut egui::Ui, inputs: TaskPanelInputs<'_>) -> TaskPa
     if registry.workbench_mut(&active_workbench.0).is_err() {
         return result;
     }
-    let wb = bench_panel::bench_ui(registry, &active_workbench.0);
+    let mut wb = bench_panel::bench_ui(registry, &active_workbench.0);
     // A stepwise task leaves each edit its own undo step.
     result.open = !info.stepwise;
     let header = Header {
         title: info.title.clone(),
         subtitle: info.subtitle.clone(),
         status: info.status.clone(),
+        action: wb.as_deref().and_then(|b| b.status_action()),
         confirmable: info.confirmable,
     };
-    panel(ui, &header, request, |ui, request| {
+    let clicked = panel(ui, &header, request, |ui, request| {
         let mut ctx = panel_ctx(document, &host, active_document_object);
-        let outcome = match wb {
+        let outcome = match wb.as_deref_mut() {
             Some(wb) => wb.ui_task_panel(ui, &mut ctx, request),
             None => TaskOutcome::Open,
         };
@@ -139,6 +141,13 @@ pub fn draw_task_panel(ui: &mut egui::Ui, inputs: TaskPanelInputs<'_>) -> TaskPa
         result.writeback = PanelWriteback::take(&mut ctx, active_document_object);
         flush_ctx_logs(&mut ctx);
     });
+    if clicked
+        && result.outcome.is_none()
+        && let Some(wb) = wb
+    {
+        wb.toggle_status();
+        ui.ctx().request_repaint();
+    }
     result
 }
 
@@ -194,6 +203,7 @@ pub(super) fn draw_similar(
         title: "Select similar".into(),
         subtitle: String::new(),
         status: None,
+        action: None,
         confirmable: true,
     };
     let request = keyboard_request(ui);
@@ -235,6 +245,7 @@ struct Header {
     title: String,
     subtitle: String,
     status: Option<core_document::TaskStatus>,
+    action: Option<&'static str>,
     /// Cancel beside Done; otherwise Done alone.
     confirmable: bool,
 }
@@ -246,7 +257,8 @@ fn panel(
     header: &Header,
     mut request: TaskRequest,
     body: impl FnOnce(&mut egui::Ui, TaskRequest),
-) {
+) -> bool {
+    let mut clicked = false;
     egui::Panel::right("task_panel")
         .resizable(true)
         .default_size(TASK_PANEL_WIDTH)
@@ -271,6 +283,8 @@ fn panel(
                     })
                     .show(ui, |ui| header_row(ui, header))
                     .inner;
+                clicked = done.1;
+                let done = done.0;
                 request.accept |= done.accept;
                 request.cancel |= done.cancel;
                 let strip = ui.min_rect();
@@ -293,11 +307,13 @@ fn panel(
                     });
             })
         });
+    clicked
 }
 
 /// The header's row: the title, what it edits and the state on the left,
 /// Cancel and Done at the right. Which button was pressed.
-fn header_row(ui: &mut egui::Ui, header: &Header) -> TaskRequest {
+fn header_row(ui: &mut egui::Ui, header: &Header) -> (TaskRequest, bool) {
+    let mut clicked = false;
     let mut pressed = TaskRequest::default();
     let row = ui.available_rect_before_wrap();
     // The buttons first, from the right edge, so the text knows its room.
@@ -357,12 +373,24 @@ fn header_row(ui: &mut egui::Ui, header: &Header) -> TaskRequest {
             StatusTone::Warning => Note::Warning,
             StatusTone::Bad => Note::Error,
         };
-        status_pill(&mut text, note, &status.text, &status.detail);
+        let pill = status_pill(
+            &mut text,
+            note,
+            &status.text,
+            header.action.unwrap_or(&status.detail),
+        );
+        if header.action.is_some() {
+            super::widget_map::note(ui.ctx(), || "task-status".into(), pill.rect);
+            clicked = pill
+                .interact(egui::Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked();
+        }
     }
     let used = text.min_rect().union(taken);
     ui.allocate_rect(
         egui::Rect::from_min_max(row.min, egui::pos2(row.right(), used.bottom())),
         egui::Sense::hover(),
     );
-    pressed
+    (pressed, clicked)
 }
