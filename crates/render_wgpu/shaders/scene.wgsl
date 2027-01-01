@@ -55,8 +55,8 @@ struct Draw {
     // x = 1: an open shell, its inside lit; y = the cap's hatch angle;
     // z = 1: the cap is hatched; w = 1: the clipping plane leaves it whole.
     section: vec4<f32>,
-    // x = technical illustration, y = translucent X-ray; model bodies only.
-    styles: vec4<f32>,
+    // x = neutral paint pattern; y = 1 for edges carrying a line body's alpha.
+    paint: vec4<u32>,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -114,6 +114,46 @@ fn leaving(at_eye: f32, at_point: f32) -> f32 {
 // Whether the clipping plane cuts this body, so its inside shows as a cap.
 fn is_cut() -> bool {
     return draw.section.w < 0.5 && dot(frame.clip_plane.xyz, frame.clip_plane.xyz) > 0.0;
+}
+
+// Sparse marks in physical pixels, independent of projection and mesh scale.
+// Line bodies use distance along/across the screen-space edge, so a line
+// parallel to a pattern's rows still carries the cue.
+fn paint_color(color: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
+    if (draw.paint.x == 0u) {
+        return color;
+    }
+    let cell = (fract(pixel / 16.0 + vec2<f32>(0.5)) - vec2<f32>(0.5)) * 16.0;
+    var distance = 1.0;
+    switch draw.paint.x {
+        case 1u: {
+            let dot_cell = (fract(pixel / 12.0 + vec2<f32>(0.5)) - vec2<f32>(0.5)) * 12.0;
+            distance = length(dot_cell) - 1.25;
+        }
+        case 2u: {
+            let stripe = fract(dot(pixel, vec2<f32>(0.70710678)) / 12.0);
+            distance = min(stripe, 1.0 - stripe) * 12.0 - 0.65;
+        }
+        case 3u: {
+            let p = abs(cell);
+            distance = min(max(p.x - 3.0, p.y - 0.65), max(p.x - 0.65, p.y - 3.0));
+        }
+        case 4u: {
+            let p = abs(cell);
+            distance = max(p.x - 3.0, p.y - 0.65);
+        }
+        case 5u: {
+            let pair = abs((fract(pixel.x / 14.0 + 0.5) - 0.5) * 14.0);
+            distance = abs(pair - 1.5) - 0.55;
+        }
+        default: {
+            return color;
+        }
+    }
+    let mark = 1.0 - smoothstep(0.0, 0.6, distance);
+    let luminance = dot(color, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let ink = select(vec3<f32>(1.0), vec3<f32>(0.0), luminance > 0.45);
+    return mix(color, ink, 0.38 * mark);
 }
 
 // ---------------------------------------------------------------- solids
@@ -288,7 +328,7 @@ fn shade_mesh(in: MeshOut, front: bool, mapped: bool) -> vec4<f32> {
                 cap = albedo * 0.32;
             }
         }
-        return vec4<f32>(cap, opacity);
+        return vec4<f32>(paint_color(cap, in.position.xy), tint.a);
     }
     var n = normalize(in.normal);
     if (!front) {
@@ -340,7 +380,7 @@ fn shade_mesh(in: MeshOut, front: bool, mapped: bool) -> vec4<f32> {
     // Neutral grey specular tint, not multiplied by the albedo.
     let spec_tint = vec3<f32>(0.52);
     let color = clamp(albedo * diffuse + spec_k * spec_tint * spec_sum, vec3<f32>(0.0), vec3<f32>(1.0));
-    return vec4<f32>(color, tint.a);
+    return vec4<f32>(paint_color(color, in.position.xy), tint.a);
 }
 
 // ----------------------------------------------------------------- edges
@@ -376,6 +416,7 @@ fn pulled_z(c: vec4<f32>, px: f32) -> f32 {
 struct EdgeOut {
     @builtin(position) position: vec4<f32>,
     @location(0) world: vec3<f32>,
+    @location(1) @interpolate(linear) line_pixel: vec2<f32>,
 }
 
 // Each edge segment is one instance, drawn as a quad of six vertices the
@@ -399,6 +440,7 @@ fn vs_edge(
     if (ca.z < 0.0 && cb.z < 0.0) {
         out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
         out.world = a;
+        out.line_pixel = vec2<f32>(0.0);
         return out;
     }
     if (ca.z < 0.0) {
@@ -424,7 +466,8 @@ fn vs_edge(
     // The width is measured along the screen axis nearer the line's
     // direction, as GPUs draw wide lines: a diagonal reads as thin as it
     // always has rather than heavier.
-    let half_width = frame.viewport.z * 0.5 * max(abs(dir.x), abs(dir.y));
+    let width = select(frame.viewport.z, max(frame.viewport.z, 3.0), draw.paint.x != 0u && draw.paint.y != 0u);
+    let half_width = width * 0.5 * max(abs(dir.x), abs(dir.y));
     // Corners, as two triangles: 0 1 2, 2 1 3. Even corners lie on one
     // side of the segment, odd on the other; 2 and 3 are at `b`.
     var corners = array<u32, 6>(0u, 1u, 2u, 2u, 1u, 3u);
@@ -437,6 +480,7 @@ fn vs_edge(
     c = vec4<f32>(c.xy + offset_px / half_size * c.w, pulled_z(c, EDGE_PULL_PX), c.w);
     out.position = c;
     out.world = select(wa, wb, at_b);
+    out.line_pixel = vec2<f32>(select(0.0, len, at_b) + along * half_width, side * half_width);
     return out;
 }
 
@@ -445,7 +489,10 @@ fn fs_edge(in: EdgeOut) -> @location(0) vec4<f32> {
     if (cut_away(in.world)) {
         discard;
     }
-    return vec4<f32>(draw.edge_color.rgb, select(1.0, 0.5, draw.styles.y > 0.5));
+    if (draw.paint.y != 0u) {
+        return vec4<f32>(paint_color(draw.edge_color.rgb, in.line_pixel), draw.face_color.a);
+    }
+    return vec4<f32>(draw.edge_color.rgb, 1.0);
 }
 
 // ------------------------------------------------------------------ pick

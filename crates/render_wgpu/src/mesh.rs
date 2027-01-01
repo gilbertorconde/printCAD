@@ -28,7 +28,12 @@ pub(crate) struct EdgeSegment {
 
 pub(crate) fn apply_highlight_color(base: [f32; 3], highlight: HighlightState) -> [f32; 3] {
     match highlight {
-        HighlightState::None => base,
+        HighlightState::None
+        | HighlightState::SelectedPaint
+        | HighlightState::CandidatePaint
+        | HighlightState::AddedPaint
+        | HighlightState::RemovedPaint
+        | HighlightState::LinkedPaint => base,
         HighlightState::Hovered => [
             (base[0] * 1.2 + 0.1).min(1.0),
             (base[1] * 1.2 + 0.15).min(1.0),
@@ -192,8 +197,8 @@ pub(crate) struct DrawUniform {
     /// x: 1 for an open shell; y: the hatch's angle; z: 1 when hatched;
     /// w: 1 when the clipping plane leaves it whole.
     section: [f32; 4],
-    /// x: ink-like technical shading; y: translucent X-ray material.
-    styles: [f32; 4],
+    /// x: paint pattern; y: 1 for a line body whose edges carry its opacity.
+    paint: [u32; 4],
 }
 
 const IDENTITY: [[f32; 4]; 4] = [
@@ -254,22 +259,23 @@ impl DrawUniform {
                 },
                 if body.section.uncut { 1.0 } else { 0.0 },
             ],
-            styles: [0.0; 4],
-        }
-    }
-
-    fn apply_effects(&mut self, body: &BodySubmission, effects: crate::SceneEffects) {
-        if (!effects.technical && !effects.xray) || !style_body(body) {
-            return;
-        }
-        let technical = effects.technical
-            && body.opacity >= 1.0
-            && !body.vertex_colors
-            && body.mesh.colors.is_empty();
-        self.styles[0] = if technical { 1.0 } else { 0.0 };
-        self.styles[1] = if effects.xray { 1.0 } else { 0.0 };
-        if technical && body.edge_color.is_none() {
-            self.edge_color[..3].copy_from_slice(&[0.035, 0.045, 0.065]);
+            paint: [
+                if body.scalar.is_some() {
+                    0
+                } else {
+                    match body.highlight {
+                        HighlightState::SelectedPaint => 1,
+                        HighlightState::CandidatePaint => 2,
+                        HighlightState::AddedPaint => 3,
+                        HighlightState::RemovedPaint => 4,
+                        HighlightState::LinkedPaint => 5,
+                        _ => 0,
+                    }
+                },
+                u32::from(is_line_body),
+                0,
+                0,
+            ],
         }
     }
 }
@@ -633,6 +639,8 @@ pub(crate) enum MeshPipelineMode {
     /// Triangle wireframe overlay drawn on top of the solid pass with depth
     /// bias: a wireframe body whose mesh carries no edges.
     WireframeTriangles,
+    /// Triangle wireframe over everything, blended at the body's opacity.
+    WireframeTrianglesOnTop,
     /// The solid pass again, but blended over what is already there and
     /// never writing depth: for bodies drawn with an opacity under 1.0,
     /// after every opaque body and its edges.
@@ -650,11 +658,8 @@ pub(crate) enum MeshPipelineMode {
     /// (`LessEqual`, depth write off); a small bias and the clip-space pull
     /// in `vs_edge` limit coplanar z-fight.
     Edges,
-    /// Restore nearest model depth after the X-ray colour passes, without
-    /// changing their colour, so ordinary overlays keep their occlusion.
-    XrayDepth,
-    /// As `SolidCut`, but restoring cap depth without painting an opaque cap.
-    XrayDepthCut,
+    /// Line overlays over everything, blended at the body's opacity.
+    EdgesOnTop,
 }
 
 /// Builds and draws the scene: the shaded solids, their edges, the overlays
@@ -664,6 +669,8 @@ pub(crate) struct MeshRenderer {
     solid_cut: wgpu::RenderPipeline,
     wireframe: wgpu::RenderPipeline,
     edges: wgpu::RenderPipeline,
+    edges_on_top: wgpu::RenderPipeline,
+    wireframe_on_top: wgpu::RenderPipeline,
     translucent: wgpu::RenderPipeline,
     translucent_front: wgpu::RenderPipeline,
     on_top: wgpu::RenderPipeline,
@@ -832,6 +839,8 @@ impl MeshRenderer {
             solid_cut: pipeline(MeshPipelineMode::SolidCut),
             wireframe: pipeline(MeshPipelineMode::WireframeTriangles),
             edges: pipeline(MeshPipelineMode::Edges),
+            edges_on_top: pipeline(MeshPipelineMode::EdgesOnTop),
+            wireframe_on_top: pipeline(MeshPipelineMode::WireframeTrianglesOnTop),
             translucent: pipeline(MeshPipelineMode::Translucent),
             translucent_front: pipeline(MeshPipelineMode::TranslucentFront),
             on_top: pipeline(MeshPipelineMode::OnTop),
@@ -1181,8 +1190,13 @@ impl MeshRenderer {
         };
         // A see-through body drawn one layer deep has its edges drawn after
         // its faces, over them; a wireframe has no faces to wait for.
-        let edges_later = |b: &BodySubmission| !b.is_wireframe && b.front_only && b.opacity < 1.0;
-        let edges_now = |b: &BodySubmission| !b.on_top && !edges_later(b) && !xray(b);
+        let edges_later = |b: &BodySubmission| {
+            !b.is_wireframe
+                && b.front_only
+                && b.opacity < 1.0
+                && cache.of(b).is_some_and(|c| !draws_as_lines(b, c))
+        };
+        let edges_now = |b: &BodySubmission| !b.on_top && !edges_later(b);
         if bodies.iter().enumerate().any(|(i, b)| {
             edges_eligible[i] && edges_now(b) && cache.of(b).is_some_and(|c| draws_edges(b, c))
         }) {
@@ -1210,7 +1224,7 @@ impl MeshRenderer {
         // A wireframe whose mesh carries no edges (a scan) shows its
         // triangles instead.
         faces(pass, &mut stats, &self.wireframe, &|b| {
-            b.is_wireframe && cache.of(b).is_some_and(|c| c.edge_segments == 0)
+            b.is_wireframe && !b.on_top && cache.of(b).is_some_and(|c| c.edge_segments == 0)
         });
 
         // Grids show through translucent bodies while staying behind their
@@ -1249,7 +1263,27 @@ impl MeshRenderer {
         }
 
         // Over everything, depth or not.
-        faces(pass, &mut stats, &self.on_top, &|b| b.on_top);
+        faces(pass, &mut stats, &self.on_top, &|b| {
+            b.on_top && !b.is_wireframe && cache.of(b).is_some_and(|c| !draws_as_lines(b, c))
+        });
+        faces(pass, &mut stats, &self.wireframe_on_top, &|b| {
+            b.on_top && b.is_wireframe && cache.of(b).is_some_and(|c| c.edge_segments == 0)
+        });
+        if bodies.iter().enumerate().any(|(i, b)| {
+            edges_eligible[i] && b.on_top && cache.of(b).is_some_and(|c| draws_edges(b, c))
+        }) {
+            pass.set_pipeline(&self.edges_on_top);
+            for (i, body) in bodies.iter().enumerate() {
+                if !edges_eligible[i] || !body.on_top {
+                    continue;
+                }
+                let Some(cached) = cache.of(body).filter(|c| draws_edges(body, c)) else {
+                    continue;
+                };
+                stats.edge_indices += u64::from(cached.edge_index_count);
+                self.draw_body_edges(pass, cached, i);
+            }
+        }
         stats
     }
 
@@ -1409,7 +1443,8 @@ fn mesh_pipeline(
     polygon_line: bool,
 ) -> wgpu::RenderPipeline {
     use MeshPipelineMode as M;
-    let edges = matches!(mode, M::Edges | M::XrayEdges);
+    let edges = matches!(mode, M::Edges | M::EdgesOnTop);
+    let wireframe = matches!(mode, M::WireframeTriangles | M::WireframeTrianglesOnTop);
     let vertex_layout = if edges {
         wgpu::VertexBufferLayout {
             array_stride: size_of::<EdgeSegment>() as u64,
@@ -1427,12 +1462,12 @@ fn mesh_pipeline(
     // passes against coplanar solid depth. Too much bias and edges show
     // through what should hide them.
     let bias = match mode {
-        M::WireframeTriangles => wgpu::DepthBiasState {
+        M::WireframeTriangles | M::WireframeTrianglesOnTop => wgpu::DepthBiasState {
             constant: 1,
             slope_scale: 1.0,
             clamp: 0.0,
         },
-        M::Edges | M::XrayEdges => wgpu::DepthBiasState {
+        M::Edges | M::EdgesOnTop => wgpu::DepthBiasState {
             constant: -1,
             slope_scale: 0.0,
             clamp: 0.0,
@@ -1445,42 +1480,44 @@ fn mesh_pipeline(
     // solid of consistent winding shows one layer, and a wireframe its
     // front.
     let cull_mode = match mode {
-        M::WireframeTriangles | M::TranslucentFront => Some(wgpu::Face::Back),
-        M::SolidCut | M::XrayDepthCut => Some(wgpu::Face::Front),
+        M::WireframeTriangles | M::WireframeTrianglesOnTop | M::TranslucentFront => {
+            Some(wgpu::Face::Back)
+        }
+        M::SolidCut => Some(wgpu::Face::Front),
         _ => None,
     };
-    let polygon_mode = if mode == M::WireframeTriangles && polygon_line {
+    let polygon_mode = if wireframe && polygon_line {
         wgpu::PolygonMode::Line
     } else {
         wgpu::PolygonMode::Fill
     };
     let (depth_write, depth_compare) = match mode {
-        M::Solid | M::XrayDepth => (true, wgpu::CompareFunction::Less),
-        M::SolidCut | M::XrayDepthCut => (true, wgpu::CompareFunction::Always),
-        M::OnTop => (false, wgpu::CompareFunction::Always),
-        M::Translucent | M::TranslucentFront | M::WireframeTriangles | M::Edges | M::XrayEdges => {
+        M::Solid => (true, wgpu::CompareFunction::Less),
+        M::SolidCut => (true, wgpu::CompareFunction::Always),
+        M::OnTop | M::EdgesOnTop | M::WireframeTrianglesOnTop => {
+            (false, wgpu::CompareFunction::Always)
+        }
+        M::Translucent | M::TranslucentFront | M::WireframeTriangles | M::Edges => {
             (false, wgpu::CompareFunction::LessEqual)
         }
     };
-    let blend = matches!(
-        mode,
-        M::Translucent | M::TranslucentFront | M::OnTop | M::XrayEdges
-    )
-    .then_some(wgpu::BlendState {
-        color: wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::SrcAlpha,
-            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-            operation: wgpu::BlendOperation::Add,
-        },
-        alpha: wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::One,
-            dst_factor: wgpu::BlendFactor::Zero,
-            operation: wgpu::BlendOperation::Add,
-        },
-    });
+    let blend =
+        (edges || wireframe || matches!(mode, M::Translucent | M::TranslucentFront | M::OnTop))
+            .then_some(wgpu::BlendState {
+                color: wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::SrcAlpha,
+                    dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                    operation: wgpu::BlendOperation::Add,
+                },
+                alpha: wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::One,
+                    dst_factor: wgpu::BlendFactor::Zero,
+                    operation: wgpu::BlendOperation::Add,
+                },
+            });
     let (vs, fs) = if edges {
         ("vs_edge", "fs_edge")
-    } else if matches!(mode, MeshPipelineMode::WireframeTriangles) {
+    } else if wireframe {
         ("vs_mesh", "fs_wire")
     } else if mode == M::XrayDepth {
         ("vs_mesh", "fs_mesh_depth")
@@ -1654,11 +1691,11 @@ mod tests {
         // `Frame` in scene.wgsl: a mat4, six vec4s and three lights of two.
         assert_eq!(size_of::<FrameUniform>(), 64 + 16 * 6 + 32 * 3);
         assert_eq!(size_of::<FrameUniform>() % 16, 0);
-        // `Draw`: a mat4 and nine vec4s, including per-body style flags.
+        // `Draw`: a mat4, eight float vec4s and one uint vec4.
         assert_eq!(size_of::<DrawUniform>(), 64 + 16 * 9);
         assert_eq!(std::mem::offset_of!(DrawUniform, scalar), 112);
         assert_eq!(std::mem::offset_of!(DrawUniform, none), 160);
-        assert_eq!(std::mem::offset_of!(DrawUniform, styles), 192);
+        assert_eq!(std::mem::offset_of!(DrawUniform, paint), 192);
         assert_eq!(size_of::<MeshVertex>(), 36);
         assert_eq!(size_of::<EdgeSegment>(), 24);
     }
@@ -1694,8 +1731,8 @@ mod tests {
     }
 
     #[test]
-    fn a_line_body_draws_its_edges_in_its_own_colour() {
-        let body = BodySubmission {
+    fn line_and_paint_draws_keep_their_colour_alpha_and_pick_identity() {
+        let mut body = BodySubmission {
             scalar: None,
             id: Uuid::new_v4(),
             revision: 0,
@@ -1718,6 +1755,53 @@ mod tests {
         let solid = DrawUniform::new(&body, &lighting, false);
         assert_eq!(&solid.edge_color[..3], &lighting.edge_line_color);
         assert_eq!(solid.object_id, uuid_to_u32s(body.id));
+        assert_eq!(solid.paint, [0, 0, 0, 0]);
+        assert_eq!(line.paint, [0, 1, 0, 0]);
+        let paints = [
+            (HighlightState::SelectedPaint, 1),
+            (HighlightState::CandidatePaint, 2),
+            (HighlightState::AddedPaint, 3),
+            (HighlightState::RemovedPaint, 4),
+            (HighlightState::LinkedPaint, 5),
+        ];
+        for (highlight, pattern) in paints {
+            body.highlight = highlight;
+            for color in [[0.0; 3], [1.0; 3], [0.2, 0.4, 0.6]] {
+                body.color = color;
+                for (opacity, alpha) in [(-0.5, 0.0), (0.25, 0.25), (1.5, 1.0)] {
+                    body.opacity = opacity;
+                    for is_line in [false, true] {
+                        let draw = DrawUniform::new(&body, &lighting, is_line);
+                        assert_eq!(&draw.face_color[..3], &color, "{highlight:?}");
+                        assert_eq!(draw.face_color[3], alpha);
+                        assert_eq!(draw.object_id, uuid_to_u32s(body.id));
+                        assert_eq!(draw.paint, [pattern, u32::from(is_line), 0, 0]);
+                        let edge = if is_line {
+                            color
+                        } else {
+                            lighting.edge_line_color
+                        };
+                        assert_eq!(&draw.edge_color[..3], &edge);
+                    }
+                }
+            }
+        }
+        body.scalar = Some(crate::ScalarField {
+            values: std::sync::Arc::from([0.0]),
+            revision: 0,
+            range: [-1.0, 1.0],
+            bands: 0,
+            ramp: std::sync::Arc::from([[0.0; 3], [1.0; 3]]),
+            under: [0.0; 3],
+            over: [1.0; 3],
+            none: [0.5; 3],
+        });
+        for (highlight, _) in paints {
+            body.highlight = highlight;
+            let draw = DrawUniform::new(&body, &lighting, false);
+            assert_eq!(draw.paint[0], 0, "a quantitative ramp must remain unmarked");
+            assert_eq!(&draw.face_color[..3], &body.color);
+        }
     }
 
     #[test]
