@@ -299,11 +299,24 @@ gap is left everywhere else; see [Inspection](INSPECT.md#fit-check).
 
 ## Clearance
 
-A part that fits over or into another needs play between them. Design's
-**Offset solid** grows or shrinks a whole body by a distance: offset a
-copy of the inner part by the clearance (0.2 to 0.3 mm suits most FDM
-printers) and cut it from the outer one with **Boolean**, and the cavity
-keeps that gap all round (Editing › Design features).
+Open **Inspect › Fit and tolerance**. Select a face and click **Set A**.
+Select its mate, even on another body, and click **Set B**. Use Tab and
+Enter to reach a hidden face. Choose opposing, overlapping planes or a
+coaxial shaft and bore. Cylinder classification uses outward face normals;
+repair reversed surfaces first. A negative per-side gap means interference.
+
+Choose **Press**, **Snug**, **Sliding**, **Free-running** or **Print-in-place**.
+In **Preferences › 3D printing**, select the printer and material. Under the
+matching fit, enter the **Lower limit** and **Upper limit** in millimetres per
+side from your test prints, then enable **Use measured range** and apply.
+Nominal reference values are not calibration. Without a valid, enabled
+range the assistant measures the pair but suggests no adjustment.
+
+**Preview adjustment** shows face B at the midpoint of that range.
+**Hide adjustment** restores the original view. The preview does not change
+the document or check the rest of the part. To change a cavity, for example,
+offset a copy of the inner part by the chosen clearance with Design's
+**Offset solid** and cut the copy from the outer one with **Boolean**.
 
 ## Compensation from a scan
 

@@ -23,6 +23,7 @@ pub(crate) mod examples;
 pub(crate) mod export;
 pub(crate) mod face_pick;
 pub(crate) mod file_safety;
+mod fit;
 pub(crate) mod frame;
 pub(crate) mod gesture;
 pub(crate) mod gfx;
