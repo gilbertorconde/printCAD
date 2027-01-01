@@ -603,6 +603,7 @@ pub enum UiCommand {
     ShowStartPage,
     /// A start-page NEW card.
     StartNew(StartKind),
+    InspectExample(crate::contract::Example),
     /// Open a document from the recent list.
     OpenRecent(std::path::PathBuf),
     /// Forget a document in the recent list.

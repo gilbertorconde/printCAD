@@ -557,6 +557,8 @@ impl PrintCadApp {
                     window,
                     contract::UiFrameInputs {
                         screen: self.session.screen,
+                        guides: super::discovery::GUIDES,
+                        recipes: super::discovery::RECIPES,
                         comparison: self.session.tools.comparison.as_ref().map(|c| c.view),
                         split_view: self.session.view.split
                             && self

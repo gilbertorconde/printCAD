@@ -233,7 +233,7 @@ impl UiLayer {
     /// Shortcuts first, so their keys never reach a widget. They hold
     /// their fire while a dialog of their own has the keyboard.
     fn take_shortcuts(&mut self, ui: &mut Ui, f: &mut FrameIn<'_>, out: &mut FrameOut) {
-        if self.preferences.open || self.palette.open {
+        if self.preferences.open || self.palette.open || self.library.open {
             return;
         }
         let inputs = &f.inputs;
@@ -419,6 +419,11 @@ impl UiLayer {
             out.palette_activate = menu.activate_tool;
         }
 
+        if menu.show_library {
+            self.library.open = true;
+        }
+        self.library
+            .draw(ui.ctx(), inputs, &mut out.commands, menu.show_library);
         if menu.check_updates {
             self.preferences
                 .open_at(settings, unit, preferences::PrefGroup::Updates, 0);

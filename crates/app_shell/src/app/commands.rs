@@ -76,6 +76,7 @@ struct FrameIntents {
     show_start_page: bool,
     release_active_object: bool,
     start_new: Option<StartKind>,
+    inspect_example: Option<crate::contract::Example>,
     open_recent: Option<std::path::PathBuf>,
     remove_recent: Vec<std::path::PathBuf>,
     /// Bench requests from panel hooks that are not one of the intents
@@ -460,6 +461,7 @@ impl PrintCadApp {
             UiCommand::MoveTab { tab, to } => self.move_tab(tab, to),
             UiCommand::CycleTab(delta) => intents.cycle_tab = Some(delta),
             UiCommand::StartNew(kind) => intents.start_new = Some(kind),
+            UiCommand::InspectExample(example) => intents.inspect_example = Some(example),
             UiCommand::OpenRecent(path) => intents.open_recent = Some(path),
             UiCommand::RemoveRecent(path) => intents.remove_recent.push(path),
             UiCommand::AnswerUnsaved(answer) => intents.unsaved_answer = Some(answer),
@@ -1244,7 +1246,7 @@ impl PrintCadApp {
             return;
         }
         if let StartKind::Example(example) = kind {
-            self.open_example(example);
+            self.open_example(example, false);
             crate::app::crash::forget(self.session.tab);
             return;
         }

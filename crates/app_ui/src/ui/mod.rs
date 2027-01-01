@@ -30,6 +30,7 @@ mod overlays;
 mod preferences;
 mod property_panel;
 mod radial;
+mod reference_library;
 mod release_notes;
 mod save_over_modal;
 mod similar;
@@ -74,6 +75,7 @@ pub struct UiLayer {
     ctx: Context,
     state: State,
     preferences: preferences::PreferencesState,
+    library: reference_library::Library,
     /// `PRINTCAD_BENCH_PREFS=<page>` (or `<page>/<tab>`) opened Preferences
     /// there once.
     bench_prefs_opened: bool,
@@ -241,6 +243,7 @@ impl UiLayer {
             ctx,
             state,
             preferences: preferences::PreferencesState::default(),
+            library: Default::default(),
             bench_prefs_opened: false,
             hooks,
             bench_chat_typed: false,
