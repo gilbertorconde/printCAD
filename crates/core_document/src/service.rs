@@ -274,6 +274,14 @@ impl DocumentService {
             .map(|e| e.workbench.as_ref())
     }
 
+    /// Only the bench with an inspection open supplies display poses.
+    pub fn display_placements(&self, document: &Document) -> Vec<(BodyId, crate::BodyPlacement)> {
+        self.benches()
+            .map(|bench| bench.display_placements(document))
+            .find(|poses| !poses.is_empty())
+            .unwrap_or_default()
+    }
+
     /// Whether any bench has work running away from the window.
     pub fn any_busy(&self) -> bool {
         self.benches().any(|wb| wb.busy())
@@ -1012,6 +1020,57 @@ impl DocumentService {
     pub fn linked_features(&self, document: &Document, body: BodyId) -> Vec<FeatureId> {
         self.benches()
             .flat_map(|wb| wb.linked_features(document, body))
+            .collect()
+    }
+
+    /// Existing seeds and every body connected to them by a bench's active
+    /// relationships, in document body order. Missing seeds are ignored;
+    /// visibility and document state are unchanged.
+    pub fn connected_bodies(&self, document: &Document, seeds: &[BodyId]) -> Vec<BodyId> {
+        if seeds.is_empty() {
+            return Vec::new();
+        }
+        let bodies = document.bodies();
+        let indices: HashMap<_, _> = bodies
+            .iter()
+            .enumerate()
+            .map(|(index, body)| (body.id, index))
+            .collect();
+        let mut edges = Vec::new();
+        for bench in self.benches() {
+            bench.body_connections(document, &mut edges);
+        }
+        let mut neighbors = vec![Vec::new(); bodies.len()];
+        for (a, b) in edges {
+            if a != b
+                && let (Some(&a), Some(&b)) = (indices.get(&a), indices.get(&b))
+            {
+                neighbors[a].push(b);
+                neighbors[b].push(a);
+            }
+        }
+        let mut connected = vec![false; bodies.len()];
+        let mut pending = Vec::new();
+        for seed in seeds {
+            if let Some(&index) = indices.get(seed)
+                && !connected[index]
+            {
+                connected[index] = true;
+                pending.push(index);
+            }
+        }
+        while let Some(index) = pending.pop() {
+            for &neighbor in &neighbors[index] {
+                if !connected[neighbor] {
+                    connected[neighbor] = true;
+                    pending.push(neighbor);
+                }
+            }
+        }
+        bodies
+            .iter()
+            .zip(connected)
+            .filter_map(|(body, connected)| connected.then_some(body.id))
             .collect()
     }
 

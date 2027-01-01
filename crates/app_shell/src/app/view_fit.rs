@@ -28,6 +28,26 @@ pub(crate) fn drawn_body_bounds(
         .filter_map(|(_, geometry)| geometry.bounds())
 }
 
+/// Visible body bounds after inspection poses, without changing the model.
+pub(super) fn displayed_body_bounds<'a>(
+    document: &'a Document,
+    placements: &'a super::display_placements::DisplayPlacements,
+    shows: impl Fn(core_document::BodyId) -> bool + 'a,
+) -> impl Iterator<Item = ([f32; 3], [f32; 3])> + 'a {
+    document
+        .derived()
+        .imported_geometries()
+        .filter(move |(body, _)| shows(**body) && document.imported_body_effective_visible(**body))
+        .filter_map(|(body, geometry)| {
+            Some(super::display_placements::displayed_bounds(
+                document,
+                placements,
+                *body,
+                geometry.bounds()?,
+            ))
+        })
+}
+
 impl PrintCadApp {
     /// Turn the view square to a face of a body, looking at it from
     /// outside, centred on it, keeping the view's up as near as it goes.
@@ -42,6 +62,16 @@ impl PrintCadApp {
             return;
         };
         let (centre, normal) = frame;
+        let placements = self.current_display_placements();
+        let (centre, normal) =
+            match super::display_placements::world_delta(&self.session.document, &placements, body)
+            {
+                Some(delta) => (
+                    Vec3::from_array(delta.point(centre.to_array())),
+                    Vec3::from_array(delta.direction(normal.to_array())),
+                ),
+                None => (centre, normal),
+            };
         let (forward, up) = self.session.view.camera.view_basis();
         // Looking straight along the view's up, the view's forward is up.
         let up = if up.dot(normal).abs() > 0.99 {
@@ -70,9 +100,15 @@ impl PrintCadApp {
             .body
             .map(core_document::BodyId)
             .or(self.session.active_body_id);
+        let placements = self.current_display_placements();
         let aabb = body.and_then(|body| {
             let geometry = self.session.document.derived().imported_geometry(body)?;
-            geometry.bounds()
+            Some(super::display_placements::displayed_bounds(
+                &self.session.document,
+                &placements,
+                body,
+                geometry.bounds()?,
+            ))
         });
         let Some((mn, mx)) = aabb else {
             self.fit_view_to_scene();
@@ -147,22 +183,27 @@ impl PrintCadApp {
     /// geometry and, while a feature is edited, its preview's tool, which
     /// stands in for a body that has no built shape yet.
     fn drawn_bodies_aabb(&self) -> Option<(Vec3, Vec3)> {
+        let placements = self.current_display_placements();
         let previews = self
             .session
             .builds
             .previews
             .iter()
             .filter(|(body, _)| {
-                self.session
-                    .document
-                    .imported_body_effective_visible(**body)
+                self.session.tools.temporary.shows(**body)
+                    && self
+                        .session
+                        .document
+                        .imported_body_effective_visible(**body)
             })
             .filter_map(|(_, preview)| preview.tool.bounds())
             .map(|(lo, hi)| (Vec3::from_array(lo), Vec3::from_array(hi)));
-        document_imported_aabb(&self.session.document)
-            .into_iter()
-            .chain(previews)
-            .reduce(|(lo, hi), (a, b)| (lo.min(a), hi.max(b)))
+        displayed_body_bounds(&self.session.document, &placements, |body| {
+            self.session.tools.temporary.shows(body)
+        })
+        .map(|(lo, hi)| (Vec3::from_array(lo), Vec3::from_array(hi)))
+        .chain(previews)
+        .reduce(|(lo, hi), (a, b)| (lo.min(a), hi.max(b)))
     }
 
     /// Turn to `view` (the default corner view when `None`) framing what
@@ -201,12 +242,38 @@ mod tests {
             document_imported_aabb(&document),
             Some((Vec3::ZERO, Vec3::splat(101.0)))
         );
+        let placements = super::super::display_placements::DisplayPlacements::from([
+            (
+                near,
+                core_document::BodyPlacement::new(glam::Quat::IDENTITY, Vec3::X * 30.0),
+            ),
+            (
+                far,
+                core_document::BodyPlacement::new(glam::Quat::IDENTITY, Vec3::Y * 200.0),
+            ),
+        ]);
+        let displayed =
+            || displayed_body_bounds(&document, &placements, |_| true).collect::<Vec<_>>();
+        assert!(displayed().contains(&([30.0, 0.0, 0.0], [31.0, 1.0, 1.0])));
+        assert!(displayed().contains(&([100.0, 300.0, 100.0], [101.0, 301.0, 101.0])));
+        assert_eq!(
+            displayed_body_bounds(&document, &placements, |id| id != far).collect::<Vec<_>>(),
+            vec![([30.0, 0.0, 0.0], [31.0, 1.0, 1.0])],
+        );
         document.set_body_visible(far, false);
         assert_eq!(
             document_imported_aabb(&document),
             Some((Vec3::ZERO, Vec3::ONE))
         );
+        assert_eq!(
+            displayed_body_bounds(&document, &placements, |_| true).collect::<Vec<_>>(),
+            vec![([30.0, 0.0, 0.0], [31.0, 1.0, 1.0])],
+        );
         document.set_body_visible(near, false);
         assert_eq!(document_imported_aabb(&document), None);
+        assert_eq!(
+            displayed_body_bounds(&document, &placements, |_| true).next(),
+            None
+        );
     }
 }

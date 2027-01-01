@@ -343,6 +343,9 @@ impl PickStack {
 
 impl PrintCadApp {
     fn in_pick_pane(&self, body: BodyId, side: bool) -> bool {
+        if !self.session.tools.temporary.shows(body) {
+            return false;
+        }
         self.frame_submission
             .side_pane
             .as_ref()
@@ -353,6 +356,7 @@ impl PrintCadApp {
     pub(in crate::app) fn can_pick_through(&self) -> bool {
         let s = &self.session;
         s.screen == Screen::Workspace
+            && !self.display_placements_active()
             && s.tools.similar.is_none()
             && s.tools.measure.is_none()
             && !s.tools.note_tool
@@ -370,6 +374,9 @@ impl PrintCadApp {
     }
 
     fn pick_view(&self) -> Option<ViewportPick> {
+        if self.display_placements_active() {
+            return None;
+        }
         if let Some(cursor) = self.input.cursor_in_side
             && self.input.cursor_in_viewport.is_none()
         {

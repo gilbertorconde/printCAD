@@ -1,5 +1,6 @@
 //! Window-event handling and workbench input dispatch.
 
+mod peek;
 mod through;
 pub(crate) use through::PickStack;
 
@@ -127,6 +128,7 @@ impl PrintCadApp {
             // A release outside the window never arrives.
             WindowEvent::Focused(false) => {
                 self.input.window_focused = false;
+                self.redraw_needed |= self.end_peek(None);
                 if let Some(compare) = &mut self.session.tools.comparison {
                     compare.release();
                 }
@@ -136,6 +138,16 @@ impl PrintCadApp {
                 self.end_gestures(crate::app::gesture::GestureEnd::Lost);
             }
             _ => {}
+        }
+        // A captured physical key keeps its repeats and release, even when
+        // modifiers, widget focus or the pointer have changed.
+        if let WindowEvent::KeyboardInput { event: key, .. } = &event
+            && self.peek_key() == Some(key.physical_key)
+        {
+            if !key.state.is_pressed() {
+                self.redraw_needed |= self.end_peek(Some(key.physical_key));
+            }
+            return;
         }
         if self.input.cursor_in_viewport.is_some()
             && matches!(
@@ -276,11 +288,14 @@ impl PrintCadApp {
         let radial_target = self
             .radial_key_focus(&event)
             .map(|numeric| (&self.session.active_workbench.0, numeric));
+        let peek_target = self
+            .peek_key_focus(&event)
+            .map(|numeric| (&self.session.active_workbench.0, numeric));
         let mut task_key = false;
         if let Some(gfx) = self.gfx.as_mut() {
-            let (response, radial_press) =
+            let (response, hold_press) =
                 gfx.ui_layer
-                    .on_window_event(&gfx.window, &event, radial_target);
+                    .on_window_event(&gfx.window, &event, radial_target, peek_target);
             // egui answers `repaint: true` to RedrawRequested itself;
             // re-requesting there would chain compositor frame callbacks into
             // a display-rate loop that never idles. That event is satisfied
@@ -292,11 +307,20 @@ impl PrintCadApp {
             if radial_took {
                 return;
             }
-            if radial_press
+            if let Some(hold) = hold_press
                 && let WindowEvent::KeyboardInput { event: key, .. } = &event
-                && let Some(centre) = vp_cursor
             {
-                self.radial_key_pressed(key.physical_key, centre);
+                match hold {
+                    crate::keymap::HostAction::Peek if !key.repeat => {
+                        self.redraw_needed |= self.begin_peek(key.physical_key);
+                    }
+                    crate::keymap::HostAction::Radial => {
+                        if let Some(centre) = vp_cursor {
+                            self.radial_key_pressed(key.physical_key, centre);
+                        }
+                    }
+                    _ => {}
+                }
                 return;
             }
             // Escape belongs to the fixed More popup too.
@@ -508,15 +532,21 @@ impl PrintCadApp {
             wb.redraw |= typed.redraw;
         }
         let mut redraw = wb.redraw;
-        // Escape the bench left alone leaves the isolated view.
+        // Escape the bench left alone restores the temporary view first.
         if !wb.consumed
             && let WindowEvent::KeyboardInput { event: ke, .. } = &event
             && matches!(ke.state, ElementState::Pressed)
             && ke.logical_key == Key::Named(winit::keyboard::NamedKey::Escape)
-            && self.session.document.isolation().is_some()
         {
-            self.session.document.set_isolation(None);
-            redraw = true;
+            let restored = self.leave_temporary_view();
+            let isolated = !restored && self.session.document.isolation().is_some();
+            if isolated {
+                self.session.document.set_isolation(None);
+            }
+            if restored || isolated {
+                redraw = true;
+                wb.consumed = true;
+            }
         }
         // A key the workbench consumed must not also reach egui's widgets
         // (Tab would move focus, Enter would accept the open task).
@@ -1020,7 +1050,7 @@ impl PrintCadApp {
     /// again of the kernel only when the selection changes. Empty while it
     /// is turned off or nothing is picked.
     pub(crate) fn drive_quick_measure(&mut self) -> Vec<String> {
-        if !self.user_settings.status_bar.quick_measure {
+        if !self.user_settings.status_bar.quick_measure || self.display_placements_active() {
             self.session.tools.quick_measure = None;
             return Vec::new();
         }
@@ -1202,7 +1232,11 @@ impl PrintCadApp {
             .filter(|hover| Some(hover.body) == body)
             .map(|hover| hover.face);
         let repeat = self.last_tool_label();
-        let point = self.session.hover.world_pos.filter(|_| body.is_some());
+        let point = self
+            .session
+            .hover
+            .world_pos
+            .filter(|_| body.is_some() && !self.display_placements_active());
         let others = self.menu_candidates(body.is_some());
         let face_target = body.and_then(|body| {
             let pick = self.face_hit_under_cursor(body)?;
@@ -1265,6 +1299,17 @@ impl PrintCadApp {
     }
 
     pub(crate) fn toggle_body_under_cursor_selection(&mut self) -> bool {
+        if self.display_placements_active() {
+            let body = self.session.hover.body.filter(|id| {
+                self.session
+                    .document
+                    .body(core_document::BodyId(*id))
+                    .is_some()
+            });
+            let ctrl = self.input.modifiers.control_key();
+            self.box_bodies(body.into_iter(), ctrl);
+            return true;
+        }
         // A click picks one body at most; the others a box took go.
         self.session.selection.earlier_bodies.clear();
         // A region of a closed sketch takes the click on its own, and Ctrl
@@ -1570,6 +1615,9 @@ impl PrintCadApp {
 
     /// The cursor and the view it sits in, for picking features.
     pub(crate) fn viewport_pick(&self) -> Option<core_document::ViewportPick> {
+        if self.display_placements_active() {
+            return None;
+        }
         let cursor = self.input.cursor_in_viewport?;
         let vp = self.session.view.camera.viewport_info();
         Some(core_document::ViewportPick {
@@ -1689,6 +1737,9 @@ impl PrintCadApp {
     /// picked body's mesh: the triangle the pick pass drew there, else the
     /// one nearest the picked point.
     fn face_hit_under_cursor(&self, body: Uuid) -> Option<core_document::FaceRef> {
+        if self.display_placements_active() {
+            return None;
+        }
         let point = glam::Vec3::from_array(self.session.hover.world_pos?);
         let geometry = self
             .session
@@ -1707,6 +1758,9 @@ impl PrintCadApp {
     /// from the triangle the pick drew there, or, on a mesh small enough to
     /// search every frame, the triangle nearest the picked point.
     pub(crate) fn face_ref_under_cursor(&self, body: Uuid) -> Option<core_document::FaceRef> {
+        if self.display_placements_active() {
+            return None;
+        }
         let point = glam::Vec3::from_array(self.session.hover.world_pos?);
         let geometry = self
             .session

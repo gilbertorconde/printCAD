@@ -315,8 +315,14 @@ impl PrintCadApp {
             UiCommand::ReloadLink(body) => self.reload_link(body),
             UiCommand::OpenLinkSource(body) => self.open_link_source(body),
             UiCommand::Relink(body) => self.start_file_dialog(FileDialogKind::Relink(body)),
+            UiCommand::FocusConnected => self.focus_parts(false),
+            UiCommand::FocusTouching => self.focus_parts(true),
             UiCommand::Isolate(body) => self.isolate(body),
-            UiCommand::LeaveIsolation => self.session.document.set_isolation(None),
+            UiCommand::LeaveIsolation => {
+                if !self.leave_temporary_view() {
+                    self.session.document.set_isolation(None);
+                }
+            }
             UiCommand::HideOthers(body) => self.hide_others(body),
             UiCommand::ShowAllBodies => self.show_all_bodies(),
             UiCommand::SetBodyVisible { body, visible } => {
@@ -1379,7 +1385,7 @@ impl PrintCadApp {
     /// The bodies Isolate shows: those selected in the view, else those
     /// of the tree's selection (every body of a component, the bodies of
     /// the features Ctrl-clicked beside it).
-    fn bodies_to_isolate(&self) -> Vec<core_document::BodyId> {
+    pub(super) fn bodies_to_isolate(&self) -> Vec<core_document::BodyId> {
         use crate::contract::TreeItemId;
         if self.session.selection.body.is_some() {
             let mut bodies: Vec<core_document::BodyId> = self

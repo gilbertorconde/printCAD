@@ -419,6 +419,14 @@ impl RendererCore {
         self.pending_pick = Some((x, y));
     }
 
+    /// Forget picks from the scene's previous poses, without waiting for
+    /// in-flight buffers. Pictures keep their independent readbacks.
+    pub(crate) fn invalidate_picks(&mut self) {
+        self.pending_pick = None;
+        self.last_pick_result = PickResult::default();
+        self.readbacks.retain(Readback::is_capture);
+    }
+
     pub(crate) fn request_capture(&mut self, kind: CaptureKind) {
         if !self.pending_captures.contains(&kind) {
             self.pending_captures.push(kind);

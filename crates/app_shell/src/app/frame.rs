@@ -194,6 +194,7 @@ impl PrintCadApp {
                 .as_ref()
                 .is_some_and(|p| p.view.busy)
             || self.session.tools.measurements.busy()
+            || self.session.tools.temporary.busy()
             || self
                 .session
                 .tools
@@ -442,7 +443,9 @@ impl PrintCadApp {
         // Update camera animation and assemble this frame's scene submission
         // before the UI/render block takes its borrows on `gfx`.
         self.call_workbench_on_frame(dt_secs);
+        self.refresh_display_placements();
         self.drive_measurements();
+        self.drive_temporary_view();
         self.drive_impact();
         let viewport_data = self.build_scene_submission(dt_secs);
         let (measure_bar, measure_dimensions) = self.measure_view();
@@ -655,6 +658,7 @@ impl PrintCadApp {
                         kernel_cancellable: self.kernel_worker.is_cancellable(),
                         // Field reads, not `&self` methods: `gfx` is borrowed
                         // for the whole block.
+                        temporary_view: self.session.tools.temporary.label(),
                         export_waiting: self.session.file.export_waiting.is_some(),
                         document_saving: !self.session.file.saves.is_empty()
                             || server_status.saves_in_flight > 0,
@@ -915,8 +919,20 @@ impl PrintCadApp {
                 || self.input.cursor_in_side.is_some())
                 && !ui_layer.pointer_over_floating_ui();
             let pick_result = renderer.latest_pick_result();
-            self.session.hover.body = pick_result.body_id.filter(|_| over_scene);
-            self.session.hover.world_pos = pick_result.world_position.filter(|_| over_scene);
+            let allowed = over_scene
+                && pick_result.body_id.is_none_or(|id| {
+                    self.session
+                        .tools
+                        .temporary
+                        .shows(core_document::BodyId(id))
+                        || self
+                            .session
+                            .document
+                            .body(core_document::BodyId(id))
+                            .is_none()
+                });
+            self.session.hover.body = pick_result.body_id.filter(|_| allowed);
+            self.session.hover.world_pos = pick_result.world_position.filter(|_| allowed);
             self.session.hover.triangle = pick_result
                 .triangle
                 .zip(self.session.hover.body)
@@ -1327,7 +1343,9 @@ impl PrintCadApp {
         // preview colour, faces see-through and edges whole.
         let rendering = &self.user_settings.rendering;
         for (body, preview) in &self.session.builds.previews {
-            if !self.session.document.imported_body_effective_visible(*body) {
+            if !self.session.tools.temporary.shows(*body)
+                || !self.session.document.imported_body_effective_visible(*body)
+            {
                 continue;
             }
             all_meshes.push(BodySubmission {
@@ -1360,6 +1378,7 @@ impl PrintCadApp {
         self.settle_marking();
         if let Some(marking) = &self.session.tools.marking
             && !marking.drawn.indices.is_empty()
+            && self.session.tools.temporary.shows(marking.body)
             && self
                 .session
                 .document
@@ -1367,9 +1386,10 @@ impl PrintCadApp {
         {
             let [r, g, b, _] = ui_kit::tokens::WARNING.to_normalized_gamma_f32();
             let (hi, lo) = marking.body.0.as_u64_pair();
+            let id = Uuid::from_u128(MARKING_SLOT ^ u128::from(hi));
             all_meshes.push(BodySubmission {
                 scalar: None,
-                id: Uuid::from_u128(MARKING_SLOT ^ u128::from(hi)),
+                id,
                 revision: marking.version ^ lo,
                 mesh: Arc::clone(&marking.drawn),
                 color: [r, g, b],
@@ -1381,7 +1401,15 @@ impl PrintCadApp {
                 edge_color: None,
                 front_only: false,
                 vertex_colors: false,
-                instance: None,
+                instance: super::display_placements::world_delta(
+                    &self.session.document,
+                    &self.session.drawn.display_placements,
+                    marking.body,
+                )
+                .map(|delta| render_wgpu::MeshInstance {
+                    key: id,
+                    transform: delta.matrix(),
+                }),
                 section: Default::default(),
             });
         }
@@ -1509,6 +1537,12 @@ impl PrintCadApp {
             }
         }
 
+        super::display_placements::apply(
+            &self.session.document,
+            &self.session.drawn.display_placements,
+            &self.session.drawn.overlay_bodies,
+            &mut all_meshes,
+        );
         self.frame_submission.bodies = all_meshes;
         use settings::DrawStyle;
         self.frame_submission.draw_edges = matches!(
@@ -1602,7 +1636,11 @@ impl PrintCadApp {
             }
             return (lo.x <= hi.x).then_some((lo, hi));
         }
-        for bounds in crate::app::view_fit::drawn_body_bounds(&self.session.document) {
+        for bounds in crate::app::view_fit::displayed_body_bounds(
+            &self.session.document,
+            &self.session.drawn.display_placements,
+            |body| self.session.tools.temporary.shows(body),
+        ) {
             add(bounds);
         }
         for feature in features {
@@ -1646,6 +1684,9 @@ impl PrintCadApp {
     /// already made when the picked point has not moved. Returns whether the
     /// hover changed.
     fn refresh_hovered_face(&mut self) -> bool {
+        if self.display_placements_active() {
+            return self.session.hover.face.take().is_some();
+        }
         let probe = self
             .session
             .hover

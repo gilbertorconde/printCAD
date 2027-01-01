@@ -281,6 +281,21 @@ impl PrintCadApp {
         params: WbCtxParams,
         f: impl FnOnce(&mut dyn Workbench, &mut WorkbenchRuntimeContext<'_>) -> R,
     ) -> Option<(R, HookOutcome)> {
+        let mut params = params;
+        if self.display_placements_active() {
+            // Body ids remain useful to inspection panels; assembled-space
+            // anchors must not reach modelling tools while the view is apart.
+            params.hovered_world_pos = None;
+            params.hovered_base_plane = None;
+            params.selected_face = None;
+            params.selected_faces.clear();
+            params.selected_edges.clear();
+            params.selected_parts.clear();
+            params.hovered_face = None;
+            params.hovered_edge = None;
+            params.hovered_vertex = None;
+            params.marking = None;
+        }
         let mut ctx = params.context(&mut self.session.document, &self.registry);
         ctx.undo_entry = self.session.journal.undo_entry_id();
         let Ok(wb) = self.registry.workbench_mut(wb_id) else {

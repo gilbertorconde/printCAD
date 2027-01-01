@@ -322,6 +322,7 @@ pub(crate) struct Connection {
 pub(crate) struct HostTools {
     pub(super) repair: Option<Box<super::repair::Preview>>,
     pub(super) similar: Option<Box<super::similar::Preview>>,
+    pub temporary: super::temporary_view::TemporaryView,
     /// The measure tool: armed with the points, edges, faces and datums
     /// picked so far, in the order picked.
     pub measure: Option<crate::app::measure::MeasureChain>,
@@ -424,6 +425,8 @@ pub(crate) struct Builds {
 #[derive(Default)]
 pub(crate) struct Drawn {
     pub(super) maker_paint: Option<super::breadcrumb::MakerPaint>,
+    /// Absolute inspection poses, separate from every document placement.
+    pub(super) display_placements: super::display_placements::DisplayPlacements,
     /// The bodies last drawn with their document mesh's triangles, in its
     /// order: by body, the revision it was submitted with and its
     /// geometry's revision. A textured body is drawn with its triangles

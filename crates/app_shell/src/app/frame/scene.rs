@@ -262,9 +262,11 @@ impl PrintCadApp {
             .derived()
             .imported_geometries()
             .filter(|(body_id, _)| {
-                self.session
-                    .document
-                    .imported_body_effective_visible(**body_id)
+                self.session.tools.temporary.shows(**body_id)
+                    && self
+                        .session
+                        .document
+                        .imported_body_effective_visible(**body_id)
             })
             .map(|(body_id, geometry)| {
                 // Selection is painted by the overlay below, never by a
@@ -581,7 +583,9 @@ impl PrintCadApp {
         }
 
         // The last pin of a hover preview is a candidate, not a saved pick.
-        if let Some(active) = &self.session.tools.measure {
+        if let Some(active) = &self.session.tools.measure
+            && !self.display_placements_active()
+        {
             let preview = self.session.tools.measurements.preview();
             let chain = preview.unwrap_or(active);
             let color = self.user_settings.rendering.visual_mode.colors().candidate;
@@ -989,15 +993,26 @@ impl PrintCadApp {
                 all_meshes.push(submission);
             }
         }
-        self.measure_paints(all_meshes, &mut overlay_bodies);
+        if !self.display_placements_active() {
+            self.measure_paints(all_meshes, &mut overlay_bodies);
+        }
         self.finish_paints(all_meshes, overlay_bodies);
     }
 
     fn finish_paints(
         &mut self,
-        all_meshes: &mut [BodySubmission],
-        overlay_bodies: Vec<(Uuid, Uuid)>,
+        all_meshes: &mut Vec<BodySubmission>,
+        mut overlay_bodies: Vec<(Uuid, Uuid)>,
     ) {
+        let filter = &self.session.tools.temporary;
+        if filter.active() && !overlay_bodies.is_empty() {
+            all_meshes.retain(|mesh| {
+                !overlay_bodies.iter().any(|(slot, body)| {
+                    *slot == mesh.id && !filter.shows(core_document::BodyId(*body))
+                })
+            });
+            overlay_bodies.retain(|(_, body)| filter.shows(core_document::BodyId(*body)));
+        }
         // A paint over a body the section leaves whole is left whole too.
         if self.frame_submission.clip_plane.is_some() {
             for (slot, body) in &overlay_bodies {
