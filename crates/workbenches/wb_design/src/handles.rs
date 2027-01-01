@@ -10,11 +10,14 @@
 //! hole's, revolution's or groove's turns the feature the other way when
 //! clicked, or dragged through its start.
 
+mod pattern;
+
 use core_document::{
     Document, FeatureId, FeatureNode, ScreenSpaceLabel, ScreenSpaceMark, ScreenSpaceOverlay,
     WorkbenchFeature, WorkbenchRuntimeContext,
 };
 use glam::Vec3;
+use serde::Deserialize;
 use serde_json::Value;
 
 use crate::feature::{
@@ -63,6 +66,8 @@ pub(crate) enum Range {
     /// above the least; a click turns it too.
     Reversible,
     /// Either side of zero.
+    /// Whole occurrences, including the original.
+    Count,
     Signed,
 }
 
@@ -193,6 +198,7 @@ impl Handle {
         let stepped =
             |least: f64| core_document::steps::nearest(f64::from(raw), step, least, most) as f32;
         Some(match self.range {
+            Range::Count => raw.round().clamp(2., self.most),
             Range::Positive => stepped(f64::from(LEAST)),
             Range::Signed => stepped(-most),
             Range::Reversible => match stepped(-most) {
@@ -206,6 +212,7 @@ impl Handle {
     pub fn dragged_within(&self, value: f32) -> f32 {
         let most = self.most.min(self.stop);
         match self.range {
+            Range::Count => value.round().clamp(2., most),
             Range::Positive => value.clamp(LEAST, most),
             Range::Signed | Range::Reversible => value.clamp(-most, most),
         }
@@ -214,6 +221,7 @@ impl Handle {
     /// `value` kept within the handle's range.
     pub fn clamped(&self, value: f32) -> f32 {
         match self.range {
+            Range::Count => value.round().clamp(2., self.most),
             Range::Positive => value.clamp(LEAST, self.most),
             Range::Signed | Range::Reversible => value.clamp(-self.most, self.most),
         }
@@ -234,6 +242,9 @@ impl Handle {
 
     /// The number as the handle shows it.
     pub fn text(&self) -> String {
+        if self.range == Range::Count {
+            return format!("{} copies", self.value as u32);
+        }
         let digits = format!("{:.2}", self.value);
         let digits = digits.trim_end_matches('0').trim_end_matches('.');
         if self.angle {
@@ -247,6 +258,7 @@ impl Handle {
 /// What a feature's handles are built from: the node, which numbers it
 /// lists, and where its body puts things.
 struct Maker<'a> {
+    dimensions: bool,
     document: &'a Document,
     body: core_document::BodyId,
     node: &'a FeatureNode,
@@ -272,15 +284,20 @@ impl Maker<'_> {
         self.world_dir(d.map(|c| c as f32))
     }
 
-    /// A handle on the number at `pointer` (under the feature's variant):
-    /// none unless the feature lists it as a parameter that no formula
-    /// sets, or for a path that goes nowhere.
+    /// A listed parameter can show a dimension even when a formula owns
+    /// its value. Only an unbound number offers a drag grip.
     fn handle(&self, pointer: &str, shape: Shape, range: Range) -> Option<Handle> {
         let pointer = format!("/{}{pointer}", self.variant()?);
-        if !self.listed.contains(&pointer) || self.node.formulas.contains_key(&pointer) {
+        if !self.listed.contains(&pointer)
+            || (!self.dimensions && self.node.formulas.contains_key(&pointer))
+        {
             return None;
         }
-        let value = self.node.data.pointer(&pointer)?.as_f64()? as f32;
+        let value = self
+            .document
+            .feature_values(self.feature)?
+            .pointer(&pointer)?
+            .as_f64()? as f32;
         let label = crate::params::feature_parameters(self.node)
             .into_iter()
             .find(|p| p.pointer == pointer)
@@ -315,7 +332,27 @@ impl Maker<'_> {
 }
 
 /// The handles `feature` offers, looked at from `eye`.
-pub(crate) fn handles_of(document: &Document, feature: FeatureId, eye: Vec3) -> Vec<Handle> {
+pub(crate) fn handles_of(
+    document: &Document,
+    feature: FeatureId,
+    eye: Vec3,
+    count: bool,
+) -> Vec<Handle> {
+    collect_handles(document, feature, eye, count, false)
+}
+
+#[cfg(feature = "egui")]
+pub(crate) fn dimensions_of(document: &Document, feature: FeatureId, eye: Vec3) -> Vec<Handle> {
+    collect_handles(document, feature, eye, false, true)
+}
+
+fn collect_handles(
+    document: &Document,
+    feature: FeatureId,
+    eye: Vec3,
+    count: bool,
+    dimensions: bool,
+) -> Vec<Handle> {
     let Some(node) = document.get_feature_meta(feature) else {
         return Vec::new();
     };
@@ -325,6 +362,7 @@ pub(crate) fn handles_of(document: &Document, feature: FeatureId, eye: Vec3) -> 
         return Vec::new();
     };
     let maker = Maker {
+        dimensions,
         document,
         body,
         node,
@@ -348,6 +386,32 @@ pub(crate) fn handles_of(document: &Document, feature: FeatureId, eye: Vec3) -> 
         DesignFeature::Draft { .. } => out.push(draft_handle(&maker, &part, eye)),
         DesignFeature::Primitive { .. } => out.extend(primitive_handles(&maker, &part)),
         DesignFeature::FillPattern { .. } => out.extend(fill_handles(&maker, &part)),
+        DesignFeature::LinearPattern { .. } | DesignFeature::PolarPattern { .. } => {
+            out.extend(pattern::pattern_handles(&maker, &part, count))
+        }
+        DesignFeature::OffsetFaces { faces, .. } => {
+            if let Some(face) = faces.last() {
+                out.push(maker.handle(
+                    "/distance",
+                    Shape::Line {
+                        origin: maker.world(face.point),
+                        dir: maker.world_dir(face.normal),
+                        scale: 1.,
+                    },
+                    Range::Signed,
+                ));
+            }
+        }
+        DesignFeature::MoveFaces {
+            faces,
+            translation,
+            angle_deg,
+            ..
+        } if *angle_deg == 0. => {
+            if let Some(face) = faces.last() {
+                out.push(move_handle(&maker, face, *translation));
+            }
+        }
         // A variable fillet's radii are at places along its run, which the
         // view does not know: they are set in the panel.
         DesignFeature::Fillet {
@@ -371,6 +435,63 @@ pub(crate) fn handles_of(document: &Document, feature: FeatureId, eye: Vec3) -> 
         _ => {}
     }
     out.into_iter().flatten().collect()
+}
+
+/// A move keeps the component tangent to the face. Only its signed
+/// distance along the last picked normal changes under the pointer.
+fn move_handle(
+    maker: &Maker,
+    face: &crate::feature::FacePick,
+    translation: [f32; 3],
+) -> Option<Handle> {
+    let normal = Vec3::from_array(face.normal).try_normalize()?;
+    let translation = Vec3::from_array(translation);
+    let value = translation.dot(normal);
+    let origin =
+        maker.world((Vec3::from_array(face.point) + translation - normal * value).to_array());
+    if maker
+        .node
+        .formulas
+        .keys()
+        .any(|k| k.starts_with("/MoveFaces/translation/"))
+    {
+        return None;
+    }
+    let mut h = maker.handle(
+        "/translation/0",
+        Shape::Line {
+            origin,
+            dir: maker.world_dir(face.normal),
+            scale: 1.0,
+        },
+        Range::Signed,
+    )?;
+    h.label = "Move along normal".into();
+    h.pointer.truncate("/MoveFaces/translation".len());
+    h.value = value;
+    Some(h)
+}
+
+fn write_move(data: &mut Value, value: f32) -> bool {
+    let Some(part) = data.get_mut("MoveFaces") else {
+        return false;
+    };
+    let Some(pick) = part["faces"].as_array().and_then(|faces| faces.last()) else {
+        return false;
+    };
+    let Ok(normal) = <[f32; 3]>::deserialize(&pick["normal"]) else {
+        return false;
+    };
+    let Some(normal) = Vec3::from_array(normal).try_normalize() else {
+        return false;
+    };
+    let Ok(original) = <[f32; 3]>::deserialize(&part["translation"]) else {
+        return false;
+    };
+    let original = Vec3::from_array(original);
+    part["translation"] =
+        serde_json::json!((original + normal * (value - original.dot(normal))).to_array());
+    true
 }
 
 /// A pad's or pocket's: where it starts along the way it runs, from the
@@ -530,6 +651,15 @@ fn hole_handles(maker: &Maker, part: &DesignFeature) -> Vec<Option<Handle>> {
             Range::Reversible,
         ));
     }
+    out.push(maker.handle(
+        "/diameter",
+        Shape::Line {
+            origin: base + dir * start.offset,
+            dir: maker.world_dir64(plane.x_axis),
+            scale: 0.5,
+        },
+        Range::Positive,
+    ));
     out
 }
 
@@ -968,6 +1098,12 @@ pub(crate) fn reverse(feature: &mut DesignFeature) -> bool {
 /// Write `value` into the number at `pointer` of a feature's JSON, kept
 /// to a millionth so a step lands on a round number.
 pub(crate) fn write(data: &mut Value, pointer: &str, value: f32) -> bool {
+    if pointer.ends_with("/occurrences") {
+        return pattern::write_count(data, pointer, value);
+    }
+    if pointer == "/MoveFaces/translation" {
+        return write_move(data, value);
+    }
     let Some(slot) = data.pointer_mut(pointer) else {
         return false;
     };
@@ -1025,6 +1161,16 @@ pub(crate) fn under(
         .map(|(i, _)| i)
 }
 
+fn head_shift(handle: &Handle, grows: [f32; 2], scale: f32) -> [f32; 2] {
+    match grows[0].hypot(grows[1]) {
+        n if handle.beside && n > 1e-6 => {
+            let aside = BESIDE_PX * scale.max(0.5) / n;
+            [grows[1] * aside, -grows[0] * aside]
+        }
+        _ => [0.0, 0.0],
+    }
+}
+
 /// The handle's path on screen from its start to where it stands (a
 /// straight line, or the arc), and the way its head points there: the way
 /// the number shown grows, away from the start. One drawn
@@ -1051,13 +1197,7 @@ fn arrow_path(
     let nudge = handle.value.abs().max(1.0) * 0.01;
     let ahead = to_screen(handle.at(handle.value + nudge))?;
     let grows = [ahead.0 - tip.0, ahead.1 - tip.1];
-    let shift = match grows[0].hypot(grows[1]) {
-        n if handle.beside && n > 1e-6 => {
-            let aside = BESIDE_PX * scale.max(0.5) / n;
-            [grows[1] * aside, -grows[0] * aside]
-        }
-        _ => [0.0, 0.0],
-    };
+    let shift = head_shift(handle, grows, scale);
     let path: Vec<[f32; 2]> = points
         .into_iter()
         .filter_map(|p| to_screen(p).map(|(x, y)| [x + shift[0], y + shift[1]]))
@@ -1072,13 +1212,19 @@ fn arrow_path(
 }
 
 /// Where the handle's head stands on screen, which a press takes hold of.
-fn head_at(ctx: &WorkbenchRuntimeContext, handle: &Handle) -> Option<(f32, f32)> {
-    let (path, _) = arrow_path(
+pub(super) fn head_at(ctx: &WorkbenchRuntimeContext, handle: &Handle) -> Option<(f32, f32)> {
+    let tip = ctx.world_to_viewport(handle.position().to_array())?;
+    if !handle.beside {
+        return Some(tip);
+    }
+    let nudge = handle.value.abs().max(1.) * 0.01;
+    let ahead = ctx.world_to_viewport(handle.at(handle.value + nudge).to_array())?;
+    let shift = head_shift(
         handle,
-        |p| ctx.world_to_viewport(p.to_array()),
+        [ahead.0 - tip.0, ahead.1 - tip.1],
         ctx.pixels_per_point,
-    )?;
-    path.last().map(|p| (p[0], p[1]))
+    );
+    Some((tip.0 + shift[0], tip.1 + shift[1]))
 }
 
 /// The handle as an arrow from its start, its head where the number
@@ -1164,6 +1310,18 @@ pub(crate) fn typed_label(
 }
 
 pub(crate) fn hint(handle: &Handle, step: f32, fine: f32) -> String {
+    if handle.range == Range::Count {
+        return format!(
+            "{} occurrences · drag in whole steps or type a count",
+            handle.value as u32
+        );
+    }
+    if handle.pointer == "/MoveFaces/translation" {
+        return format!(
+            "Move along normal {} · Shift: {fine} mm · type a distance",
+            handle.text()
+        );
+    }
     let unit = if handle.angle { "°" } else { " mm" };
     let mut text = format!(
         "{} {} · steps of {step}{unit}, Shift: {fine}{unit} · type a value or formula, Enter sets it",
@@ -1358,7 +1516,7 @@ mod tests {
             let id = doc
                 .add_feature_in_body(fillet(edges), "Fillet".into(), Some(body))
                 .unwrap();
-            handles_of(doc, id, eye).pop().expect("a handle")
+            handles_of(doc, id, eye, false).pop().expect("a handle")
         };
         let all = handle_of(&mut doc, EdgeSel::All);
         assert!(
@@ -1449,6 +1607,25 @@ mod tests {
 
     const EYE: Vec3 = Vec3::new(50.0, -50.0, 40.0);
 
+    #[test]
+    fn direct_grips_follow_the_normal_and_keep_tangential_motion() {
+        let face = serde_json::json!({"point":[4.,5.,6.],"normal":[0.,0.6,0.8]});
+        let (doc, id) =
+            made(serde_json::json!({"MoveFaces":{"faces":[face],"translation":[2.,3.,4.]}}));
+        let h = handles_of(&doc, id, EYE, false).pop().unwrap();
+        assert!((h.position() - Vec3::new(6., 8., 10.)).length() < 1e-5);
+        let mut data = doc.get_feature_data(id).unwrap().clone();
+        assert!(write(&mut data, &h.pointer, -5.));
+        let DesignFeature::MoveFaces { translation, .. } = DesignFeature::from_json(&data).unwrap()
+        else {
+            panic!("move")
+        };
+        assert!((Vec3::from_array(translation) - Vec3::new(2., -3., -4.)).length() < 1e-5);
+        let (doc, id) = made(serde_json::json!({"OffsetFaces":{"faces":[face],"distance":-5.}}));
+        let h = handles_of(&doc, id, EYE, false).pop().unwrap();
+        assert!((h.position() - Vec3::new(4., 2., 2.)).length() < 1e-5);
+    }
+
     /// A pad's start stands on its profile's middle, its length above
     /// the start and the second side's below it; a formula on the length
     /// takes its handle away.
@@ -1458,7 +1635,7 @@ mod tests {
             "sketch": "SKETCH", "length": 4.0, "length2": 3.0, "reversed": false,
             "mode": "TwoLengths",
         }}));
-        let offered = handles_of(&doc, pad, EYE);
+        let offered = handles_of(&doc, pad, EYE, false);
         let at: Vec<(&str, Vec3)> = offered
             .iter()
             .map(|h| (h.label.as_str(), h.position()))
@@ -1478,11 +1655,18 @@ mod tests {
         assert_eq!(offered[1].range, Range::Reversible);
         doc.set_feature_formula(pad, "/Pad/length", Some("2 * 3".into()))
             .unwrap();
-        let left: Vec<String> = handles_of(&doc, pad, EYE)
+        let left: Vec<String> = handles_of(&doc, pad, EYE, false)
             .into_iter()
             .map(|h| h.label)
             .collect();
         assert_eq!(left, ["Start offset", "Second length"]);
+        #[cfg(feature = "egui")]
+        assert!(
+            dimensions_of(&doc, pad, EYE)
+                .iter()
+                .any(|h| h.pointer == "/Pad/length"),
+            "a driven length still offers its source for editing"
+        );
     }
 
     /// A pad started on a face 7 mm up and 2 mm on from it: the start
@@ -1495,7 +1679,7 @@ mod tests {
                 "point": [1.0, 1.0, 7.0], "normal": [0.0, 0.0, 1.0],
             }},
         }}));
-        let at: Vec<Vec3> = handles_of(&doc, pad, EYE)
+        let at: Vec<Vec3> = handles_of(&doc, pad, EYE, false)
             .iter()
             .map(Handle::position)
             .collect();
@@ -1509,7 +1693,7 @@ mod tests {
         let (doc, revolution) = made(serde_json::json!({"Revolution": {
             "sketch": "SKETCH", "angle_deg": 90.0, "axis": "SketchY",
         }}));
-        let offered = handles_of(&doc, revolution, EYE);
+        let offered = handles_of(&doc, revolution, EYE, false);
         assert_eq!(offered.len(), 2);
         assert_eq!(offered[0].label, "Start angle");
         assert!(
@@ -1531,7 +1715,7 @@ mod tests {
         let (doc, revolution) = made(serde_json::json!({"Revolution": {
             "sketch": "SKETCH", "angle_deg": 90.0, "axis": "SketchY", "start_angle_deg": 90.0,
         }}));
-        let offered = handles_of(&doc, revolution, EYE);
+        let offered = handles_of(&doc, revolution, EYE, false);
         assert!(
             offered[0]
                 .position()
@@ -1555,7 +1739,7 @@ mod tests {
             "placement": {"origin": [1.0, 0.0, 0.0], "x_axis": [1.0, 0.0, 0.0], "z_axis": [0.0, 0.0, 1.0]},
             "subtractive": false,
         }}));
-        let ends: Vec<Vec3> = handles_of(&doc, cube, EYE)
+        let ends: Vec<Vec3> = handles_of(&doc, cube, EYE, false)
             .iter()
             .map(Handle::position)
             .collect();
@@ -1571,7 +1755,7 @@ mod tests {
             "sketch": "SKETCH", "diameter": 2.0, "depth": 3.0, "through_all": false,
         }}));
         // The rectangle has no centres: nothing to stand on.
-        assert!(handles_of(&doc, hole, EYE).is_empty());
+        assert!(handles_of(&doc, hole, EYE, false).is_empty());
         let mut lone = sketch_model::sketch::Sketch::new("p");
         lone.add_geometry(sketch_model::sketch::GeometryElement::Point(
             sketch_model::sketch::Point::new(sketch_model::sketch::Vec2D::new(2.0, 1.0)),
@@ -1588,8 +1772,8 @@ mod tests {
         let mut data = doc.get_feature_data(hole).unwrap().clone();
         data["Hole"]["sketch"] = serde_json::json!(points);
         doc.update_feature_data(hole, data).unwrap();
-        let offered = handles_of(&doc, hole, EYE);
-        assert_eq!(offered.len(), 2);
+        let offered = handles_of(&doc, hole, EYE, false);
+        assert_eq!(offered.len(), 3);
         assert_eq!(
             offered[0].position(),
             Vec3::new(2.0, 1.0, 0.0),
@@ -1599,6 +1783,12 @@ mod tests {
             offered[1].position(),
             Vec3::new(2.0, 1.0, -3.0),
             "down the drill"
+        );
+        assert_eq!(offered[2].pointer, "/Hole/diameter");
+        assert_eq!(offered[2].position(), Vec3::new(3., 1., 0.));
+        assert_eq!(
+            offered[2].value_at(Vec3::new(5., 1., 10.), Vec3::NEG_Z, 1.),
+            Some(6.)
         );
     }
 
