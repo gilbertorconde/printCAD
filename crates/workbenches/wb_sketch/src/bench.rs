@@ -75,6 +75,7 @@ impl Workbench for SketchWorkbench {
             self.tab.armed = None;
         }
         self.take_armed_picks(ctx);
+        self.collect_health(ctx);
         self.drop_stale_wall_check(ctx);
         self.drop_stale_suggestion(ctx);
         self.collect_suggestion(ctx);
@@ -137,9 +138,7 @@ impl Workbench for SketchWorkbench {
             .collect();
     }
 
-    /// The edited sketch's reference pictures, laid on its plane under
-    /// its lines.
-    /// Edges are being found in a reference picture.
+    /// Background picture analysis or sketch inspection needs another frame.
     fn busy(&self) -> bool {
         self.tab.picture_edges.running()
             || self
@@ -147,6 +146,11 @@ impl Workbench for SketchWorkbench {
                 .suggestion
                 .as_ref()
                 .is_some_and(suggestions::Trial::pending)
+            || self
+                .tab
+                .health
+                .as_ref()
+                .is_some_and(health::Inspection::busy)
     }
 }
 
