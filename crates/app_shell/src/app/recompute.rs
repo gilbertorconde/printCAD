@@ -411,6 +411,8 @@ impl PrintCadApp {
         }
         self.end_feature_previews();
         self.session.builds.preview_feature = editing;
+        self.session.builds.impact = editing
+            .map(|id| super::impact::Impact::begin(&self.session.document, &self.registry, id));
         if let Some(feature) = editing {
             // Built again, this time with its preview.
             self.session

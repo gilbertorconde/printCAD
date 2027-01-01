@@ -21,6 +21,7 @@ mod external_follow;
 mod external_ref;
 mod node_edit;
 mod notes;
+mod reconnect;
 use external_follow::{Projections, cached_projection, follow_references, solid_built_from};
 pub(crate) use external_follow::{project_source, with_edge_names};
 mod frame_memo;
