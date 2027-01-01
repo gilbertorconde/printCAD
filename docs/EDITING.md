@@ -13,8 +13,9 @@ How documents, bodies, sketches and features behave in the app.
 - **Help › Reference library** searches guides, recipes and examples offline.
   Type several words to narrow the list. Choose **Open example in new tab**
   to inspect a shipped model. Select its features in **Model** to see their
-  parameters. An already open example returns to its tab. Your original
-  document stays open; reading a recipe does not run it.
+  parameters. Each open creates a fresh copy, even if another tab already
+  contains the example. Your original document stays open. Reading a recipe
+  does not run it.
 
 ## Files and session
 

@@ -42,16 +42,6 @@ impl PrintCadApp {
             }
         };
         if inspect {
-            // Shipped files keep their body ids. Reuse their existing tab
-            // rather than routing two tabs' build answers to the same id.
-            if let Some(index) = document
-                .bodies()
-                .iter()
-                .find_map(|body| self.tab_index_of_body(body.id.0))
-            {
-                self.switch_tab(index);
-                return;
-            }
             self.open_tab(self.new_session(crate::contract::Screen::Workspace));
         }
         self.session.send_outbox();
