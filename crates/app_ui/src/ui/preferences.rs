@@ -145,6 +145,7 @@ pub struct PreferencesState {
     pub draft: UserSettings,
     pub draft_unit: Unit,
     pub search: String,
+    profile_name: String,
     /// Where the dialog was dragged to, and how big it was left. `None`
     /// means it has not been moved, so it opens centred.
     pos: Option<egui::Pos2>,
@@ -180,6 +181,7 @@ impl Default for PreferencesState {
             draft: UserSettings::default(),
             draft_unit: Unit::Mm,
             search: String::new(),
+            profile_name: String::new(),
             pos: None,
             size: DIALOG,
             just_opened: false,
@@ -202,6 +204,7 @@ impl PreferencesState {
             self.draft = current.clone();
             self.draft_unit = unit;
             self.search.clear();
+            self.profile_name.clear();
             self.just_opened = true;
         }
         self.open = true;
@@ -647,7 +650,10 @@ fn reset_group(state: &mut PreferencesState) {
         PrefGroup::Keyboard => state.draft.keyboard = defaults.keyboard,
         PrefGroup::Units => state.draft_unit = Unit::Mm,
         PrefGroup::ImportExport => state.draft.import = defaults.import,
-        PrefGroup::Printing => state.draft.printing = defaults.printing,
+        PrefGroup::Printing => {
+            state.draft.printing.reset_page();
+            state.profile_name.clear();
+        }
         PrefGroup::Ai => {
             state.draft.ai.ask_before_changes = defaults.ai.ask_before_changes;
             state.draft.ai.notify = defaults.ai.notify;

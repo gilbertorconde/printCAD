@@ -7,6 +7,27 @@ The bed itself (its size, where its origin is, whether it is drawn) and
 the slicer command are set in Preferences › 3D printing; Print bed on the
 view's pill, or View › Print bed, shows or hides it.
 
+## Printer and material profiles
+
+In **Preferences › 3D printing**, enter a unique name such as **Core 0.4 PLA**
+and choose **Rename**. To try a second material, enter another name and choose
+**Save as** *before* editing the copy. Switch with **Active profile**. **Apply**
+or **OK** saves all profiles. Cancel discards unapplied changes. Reset page
+resets the active profile and shared printing settings, not the other profiles.
+
+Each profile stores its bed dimensions and origin, nozzle, layer height,
+extrusion width, minimum wall and detail sizes, fit clearances and compensation.
+Enter press, sliding and loose clearances per side, negative for interference.
+These are reference values, not edits to the design. The slicer command,
+format, layout gap and bed visibility are shared.
+
+Print layout identifies the active profile and repacks when the bed changes.
+The wall limit updates open sketch checks and Measure wall maps. A new
+Inspection wall map records its threshold; saved inspections and explicit
+script limits keep theirs. Enter measured shrinkage as a percentage per axis:
+2% shrinkage scales by 1 / 0.98. Hole and boss corrections are radial.
+Enable **Make up for shrinkage** only if the slicer does not also compensate.
+
 ## Printing columns
 
 The Assembly's Parts list (B) carries three columns for printing beside

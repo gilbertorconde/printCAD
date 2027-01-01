@@ -529,7 +529,7 @@ alone ([Editing](EDITING.md#design-features)).
 **Validate sketch** reports stray points, constraints naming missing
 geometry and whether the sketch closes, and selects what it finds. **Check
 wall thickness** marks where the profile gets thinner than Preferences ›
-Sketch › Minimum wall.
+3D printing › Minimum wall. Changing the profile limit recolors an open check.
 
 ## Repair
 
@@ -840,7 +840,7 @@ arcs' circles as guides and snaps), Avoid redundant auto
 constraints, Auto remove redundants, Reuse existing lines, Ask for a
 dimension's value, Snap to objects, Section view on open, Shade closed regions.
 
-**Printing:** Minimum wall, for the wall thickness check.
+**Printing:** Scan fit range, for comparing the sketch to a scan.
 
 **Appearance:**
 

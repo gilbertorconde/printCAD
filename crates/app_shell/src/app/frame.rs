@@ -466,6 +466,7 @@ impl PrintCadApp {
         let inertia_references = self.inertia_references();
         let host_params = contract::HostCtxParams {
             pixels_per_point: self.pixels_per_point(),
+            min_wall_mm: Some(self.user_settings.printing.active.min_wall_mm),
             camera_position: self.session.view.camera.position(),
             camera_target: self.session.view.camera.target(),
             viewport: self
@@ -1391,10 +1392,10 @@ impl PrintCadApp {
             let revision = {
                 use std::hash::{Hash, Hasher};
                 let mut h = std::collections::hash_map::DefaultHasher::new();
-                for v in printing.bed_mm {
+                for v in printing.active.bed_mm {
                     v.to_bits().hash(&mut h);
                 }
-                printing.origin_center.hash(&mut h);
+                printing.active.origin_center.hash(&mut h);
                 h.finish()
             };
             if self
@@ -1565,8 +1566,8 @@ impl PrintCadApp {
         }
         let printing = &self.user_settings.printing;
         if printing.show_bed {
-            let [w, d, h] = printing.bed_mm;
-            let (x0, y0) = if printing.origin_center {
+            let [w, d, h] = printing.active.bed_mm;
+            let (x0, y0) = if printing.active.origin_center {
                 (-w / 2.0, -d / 2.0)
             } else {
                 (0.0, 0.0)

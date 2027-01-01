@@ -20,6 +20,7 @@ pub fn panel_ctx<'a>(
     );
     ctx.view_proj = params.view_proj;
     ctx.pixels_per_point = params.pixels_per_point;
+    ctx.min_wall_mm = params.min_wall_mm;
     ctx.active_document_object = active_document_object;
     ctx.marking = params.marking.clone();
     ctx.active_object_plane = params.active_object_plane;

@@ -893,8 +893,7 @@ impl bench_panel::BenchUi for SketchWorkbench {
         self.sync_active_sketch_from_ctx(ctx);
     }
 
-    /// The Sketcher preferences page: the solver, snap and view switches,
-    /// the minimum wall, and the palette, read-only.
+    /// The Sketch preferences page: solver, snap, view and palette.
     fn ui_settings(&mut self, ui: &mut egui::Ui, filter: &str) {
         let mut snap = !self.tab.snap_off;
         let widgets = settings::widgets(&self.options, snap);

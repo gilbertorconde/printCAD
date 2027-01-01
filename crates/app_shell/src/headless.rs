@@ -77,7 +77,11 @@ pub fn parse(words: &[String]) -> Result<Option<Invocation>, String> {
 
 /// Run `invocation`: its output on stdout, its error on stderr. Whether the
 /// script finished.
-pub fn run(invocation: &Invocation, registry: DocumentService) -> Result<bool> {
+pub fn run(
+    invocation: &Invocation,
+    registry: DocumentService,
+    printing: settings::PrintingSettings,
+) -> Result<bool> {
     let source = std::fs::read_to_string(&invocation.script)
         .with_context(|| format!("could not read {}", invocation.script.display()))?;
     let document = match &invocation.open {
@@ -90,6 +94,7 @@ pub fn run(invocation: &Invocation, registry: DocumentService) -> Result<bool> {
     };
     let mut host = Headless {
         registry,
+        printing,
         document,
         file: invocation.open.clone(),
         journal: Some(core_document::history::OpJournal::new(
@@ -195,6 +200,7 @@ fn run_sandboxed(
 ) {
     let mut host = Headless {
         registry: std::mem::take(registry),
+        printing: Default::default(),
         document,
         file: None,
         journal,
@@ -211,6 +217,7 @@ fn run_sandboxed(
 /// The document and the workbenches, with no window.
 struct Headless {
     registry: DocumentService,
+    printing: settings::PrintingSettings,
     document: Document,
     file: Option<PathBuf>,
     /// The run's history, each call a step as a run's calls are in the
@@ -492,7 +499,7 @@ impl Headless {
                     &args,
                     &self.document,
                     &self.registry,
-                    &settings::PrintingSettings::default(),
+                    &self.printing,
                 )
             }
             "file.export" => {
@@ -510,7 +517,7 @@ impl Headless {
                     lay_out(
                         &self.document,
                         &parts,
-                        &LayoutSettings::of(&settings::PrintingSettings::default()),
+                        &LayoutSettings::of(&self.printing),
                         &kernel_ogeom::QUERIES,
                         &mut doc_render::print_layout::RestCache::default(),
                     )
@@ -538,6 +545,7 @@ impl Headless {
                     .workbench_mut(&bench)
                     .map_err(|e| CommandError::failed(e.to_string()))?;
                 let mut ctx = context(&mut self.document);
+                ctx.min_wall_mm = Some(self.printing.active.min_wall_mm);
                 ctx.bought_kinds = bought_kinds;
                 wb.run_command(id, &args, &mut ctx)
             }
@@ -680,6 +688,7 @@ mod tests {
         let body = Value::from(empty.create_body(Some("Body".into())).0.to_string());
         let mut host = Headless {
             registry: registry(),
+            printing: Default::default(),
             document: empty.clone(),
             file: None,
             journal: None,
@@ -809,7 +818,7 @@ mod tests {
             save,
             args,
         };
-        run(&invocation, registry()).unwrap()
+        run(&invocation, registry(), Default::default()).unwrap()
     }
 
     /// `file.import` reads a STEP file into the document as the app does,
