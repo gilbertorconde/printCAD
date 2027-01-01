@@ -222,6 +222,17 @@ Auto constraints on.
 Select elements, then pick a constraint. A plain letter picks a drawing
 tool; Shift and a letter picks a constraint.
 
+**Preview a constraint.** Select a sloping line and click **Horizontal**
+beside the document tabs. The dashed line shows the proposed position;
+**Apply** in the task panel commits the constraint. **Dismiss** or Escape
+leaves the sketch and selection alone. The toolbar and shortcuts still
+apply constraints directly.
+
+The suggestions follow the picks: try a circle for a radius, a point for
+Lock, two lines for Parallel or a point and a curve for Point on object.
+**More** (or **Actions** in a narrow window) lists additional choices.
+The panel flags conflicts or redundancy when the solver can identify them.
+
 | Constraint | Key | Variants |
 | --- | --- | --- |
 | Coincident | Shift+C | |
@@ -362,6 +373,18 @@ or deletes it. **Placement**, **Solver** and **Display & snapping** fold
 away at the end, each with a one-line summary; **Labels show**, in
 Display, sets what a dimension's label reads: its value, its name, or
 both.
+
+**Preview remaining freedom.** Click the **DoF** count in the view or the
+freedom pill in the task header. Choose an example under **Motion** in the
+task panel. A straight arrow shows translation, a curved one shows rotation
+and a radial arrow shows a change of radius. The ghost shows where the
+geometry moves together. For example, give a line a length and fix just
+one end: the free end can swing about that point.
+
+Each example is solved on a copy. Examples can share a movement; their
+number is not a count of independent freedoms. If the solver cannot verify
+a movement, the panel says so. Click the count again to hide the preview.
+Editing the sketch dismisses it. Nothing is added to the undo history.
 
 The toolbar's constraint row also has Toggle driving / reference, Toggle
 active, Park / unpark constraints (parked glyphs draw only while Show
