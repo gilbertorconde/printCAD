@@ -4,6 +4,19 @@ use super::{MenuItem, MenuScope, TaskInfo};
 use crate::Document;
 use crate::runtime::WorkbenchRuntimeContext;
 
+/// The next keyboard step while a task is open. Inner steps handle
+/// their own keys; the outer task must not accept the same press.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TaskStep {
+    #[default]
+    Ready,
+    Inner {
+        confirm: &'static str,
+        back: &'static str,
+    },
+    Waiting(&'static str),
+}
+
 /// The chrome a bench fills with declared data the host draws: the task
 /// panel's state, the floating card, contextual menu entries and the
 /// bench's own settings. What the bench draws itself with egui is its
@@ -45,6 +58,10 @@ pub trait BenchPanels {
     /// What the task panel is editing, if anything. `Some` opens the panel.
     fn task(&self, _ctx: &WorkbenchRuntimeContext) -> Option<TaskInfo> {
         None
+    }
+    /// The operation that owns the task's next keyboard confirmation.
+    fn task_step(&self, _doc: &Document) -> TaskStep {
+        TaskStep::Ready
     }
 
     /// The bench has a Preferences page, which its drawing side draws:

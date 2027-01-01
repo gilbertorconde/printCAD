@@ -39,7 +39,7 @@ impl PrintCadApp {
         &mut self,
         event_loop: &ActiveEventLoop,
         window_id: WindowId,
-        event: WindowEvent,
+        mut event: WindowEvent,
     ) {
         if self.gfx.as_ref().map(|g| g.window_id) != Some(window_id) {
             return;
@@ -291,9 +291,7 @@ impl PrintCadApp {
         let radial_target = self
             .radial_key_focus(&event)
             .map(|numeric| (&self.session.active_workbench.0, numeric));
-        let peek_target = self
-            .peek_key_focus(&event)
-            .map(|numeric| (&self.session.active_workbench.0, numeric));
+        let mut task_key = false;
         if let Some(gfx) = self.gfx.as_mut() {
             let (response, hold_press) =
                 gfx.ui_layer
@@ -348,9 +346,36 @@ impl PrintCadApp {
             if matches!(event, WindowEvent::KeyboardInput { .. })
                 && (self.questions.unsaved.is_some()
                     || self.questions.save_over.is_some()
+                    || self.autosave.recovery.view.open
                     || self.session.file.mesh_units_pending.is_some())
             {
                 return;
+            }
+            if let WindowEvent::KeyboardInput { event: key, .. } = &event
+                && key.state.is_pressed()
+                && self.session.card.is_none()
+                && self.session.tools.note_card.is_none()
+            {
+                let active = &self.session.active_workbench.0;
+                let (numeric, text) = self
+                    .registry
+                    .workbench(active)
+                    .map(|wb| (wb.takes_numeric_input(), wb.takes_text_input()))
+                    .unwrap_or_default();
+                match gfx.ui_layer.route_task_key(
+                    &mut event,
+                    active,
+                    self.session.tools.similar.is_some() || self.session.tools.repair.is_some(),
+                    numeric,
+                    text,
+                ) {
+                    Some(false) => return,
+                    Some(true) => {
+                        task_key = true;
+                        self.redraw_needed = true;
+                    }
+                    None => {}
+                }
             }
             // A viewport click leaves the last field. A potential radial
             // hold must not surrender that field's focus.
@@ -546,6 +571,18 @@ impl PrintCadApp {
         if wb.consumed {
             if redraw && let Some(gfx) = self.gfx.as_ref() {
                 gfx.window.request_redraw();
+            }
+            return;
+        }
+
+        if task_key {
+            if let WindowEvent::KeyboardInput { event: key, .. } = &event
+                && key.logical_key == Key::Named(winit::keyboard::NamedKey::Enter)
+                && self.session.gestures.held.is_none()
+                && self.session.view.section_pick.is_none()
+                && let Some(gfx) = &mut self.gfx
+            {
+                gfx.ui_layer.confirm_task();
             }
             return;
         }
@@ -1127,6 +1164,7 @@ impl PrintCadApp {
         Some(Self::submit_gap(
             &mut self.kernel_worker,
             &mut self.session.tools.gap_token,
+            self.session.tab,
             a,
             &first,
             &second,
@@ -1136,6 +1174,7 @@ impl PrintCadApp {
     pub(crate) fn submit_gap(
         worker: &mut kernel_worker::KernelWorker,
         token: &mut u64,
+        tab: uuid::Uuid,
         body: core_document::BodyId,
         first: &crate::app::measure::Part,
         second: &crate::app::measure::Part,
@@ -1143,7 +1182,7 @@ impl PrintCadApp {
         *token += 1;
         let relative = first.placement.inverse().after(&second.placement);
         worker.request_min_distance(kernel_worker::KernelRequest::MinDistance {
-            body_id: body.0,
+            body_id: crate::app::tabs::worker_key(tab, body.0),
             token: *token,
             first: first.geometry.clone(),
             second: second.geometry.clone(),

@@ -411,6 +411,8 @@ pub fn host_actions() -> impl Iterator<Item = (&'static str, &'static str, HostA
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
     Host(HostAction),
+    /// Only while a task has the keyboard.
+    Task(KeyCode),
     /// A workbench tool, activated as a click on its button would.
     Tool,
     /// A workbench's registered keyboard action.
@@ -535,6 +537,26 @@ impl Keymap {
                 text_owned: false,
             });
         }
+        for (id, label, key) in [
+            (
+                "task.confirm",
+                "Confirm step or finish task",
+                KeyCode::Enter,
+            ),
+            ("task.back", "Back out of current step", KeyCode::Escape),
+        ] {
+            bindings.push(Binding {
+                id: id.into(),
+                label: label.into(),
+                group: "Tasks".into(),
+                scope: None,
+                target: Target::Task(key),
+                defaults: vec![Chord::key(key)],
+                keys: Vec::new(),
+                needs_document: true,
+                text_owned: true,
+            });
+        }
         for binding in &mut bindings {
             binding.keys = match user.bindings.get(&binding.id) {
                 Some(keys) => parse_all(keys.iter().map(String::as_str)),
@@ -555,7 +577,7 @@ impl Keymap {
     /// The binding `key` runs with `active` the active workbench: the
     /// workbench's own first, then the application's.
     pub fn lookup(&self, key: Chord, active: &WorkbenchId) -> Option<&Binding> {
-        let has = |b: &&Binding| b.keys.contains(&key);
+        let has = |b: &&Binding| !matches!(b.target, Target::Task(_)) && b.keys.contains(&key);
         self.bindings
             .iter()
             .filter(has)
@@ -563,8 +585,29 @@ impl Keymap {
             .or_else(|| self.bindings.iter().filter(has).find(|b| b.scope.is_none()))
     }
 
-    /// Look up a translated hold before the bench or a widget sees it.
-    pub(crate) fn hold_press(
+    /// A task chord is local to the panel and its gesture, not a global command.
+    pub(crate) fn task_key(&self, chord: Chord, active: &WorkbenchId) -> Option<KeyCode> {
+        if self.lookup(chord, active).is_some() {
+            return None;
+        }
+        self.bindings
+            .iter()
+            .find_map(|binding| match binding.target {
+                Target::Task(key) if binding.keys.contains(&chord) => Some(key),
+                _ => None,
+            })
+    }
+
+    pub(crate) fn task_label(&self, id: &str, active: &WorkbenchId) -> Option<String> {
+        self.get(id)?
+            .keys
+            .iter()
+            .find(|key| self.task_key(**key, active).is_some())
+            .map(ToString::to_string)
+    }
+
+    /// Look up the translated press before the bench or a widget sees it.
+    pub(crate) fn radial_press(
         &self,
         event: &egui::Event,
         active: &WorkbenchId,
@@ -1112,6 +1155,27 @@ mod tests {
 
     fn key(text: &str) -> Chord {
         Chord::parse(text).unwrap()
+    }
+
+    #[test]
+    fn task_keys_are_local_and_respect_rebinding_and_unbinding() {
+        let mut user = KeyboardSettings::default();
+        let active = WorkbenchId::from("wb.two");
+        user.bindings
+            .insert("task.confirm".into(), vec!["Ctrl+Enter".into()]);
+        user.bindings.insert("task.back".into(), vec!["F7".into()]);
+        let map = Keymap::build(&registry(), &user, &[]);
+        assert_eq!(map.task_key(key("Enter"), &active), None);
+        assert_eq!(
+            map.task_key(key("Ctrl+Enter"), &active),
+            Some(KeyCode::Enter)
+        );
+        assert_eq!(map.task_key(key("F7"), &active), Some(KeyCode::Escape));
+        assert!(map.lookup(key("F7"), &active).is_none());
+        user.bindings.insert("task.back".into(), vec![]);
+        let map = Keymap::build(&registry(), &user, &[]);
+        assert_eq!(map.task_key(key("Escape"), &active), None);
+        assert_eq!(map.task_key(key("F7"), &active), None);
     }
 
     #[test]

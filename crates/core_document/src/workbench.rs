@@ -22,7 +22,7 @@ pub use build::BenchBuild;
 pub use commands::BenchCommands;
 pub use features::BenchFeatures;
 pub use output::BenchOutput;
-pub use panels::BenchPanels;
+pub use panels::{BenchPanels, TaskStep};
 pub use parameters::BenchParameters;
 pub use tools::{BenchTools, ToolState};
 

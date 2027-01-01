@@ -182,6 +182,8 @@ impl PrintCadApp {
     /// completion.
     fn async_work_pending(&self, capture_pending: bool) -> bool {
         capture_pending
+            || self.autosave.recovery.view.busy
+            || !self.autosave.recovery.writes.is_empty()
             || self
                 .session
                 .tools
@@ -429,6 +431,7 @@ impl PrintCadApp {
         self.drive_chats();
         self.drive_picture();
         self.drive_autosave();
+        self.drive_checkpoints(event_loop);
         self.drive_session_keeping();
         self.drive_bench_settings_keeping();
         self.scripting.refresh_library();
@@ -581,8 +584,11 @@ impl PrintCadApp {
                                 .iter()
                                 .any(|b| self.session.document.body_scan(b.id).is_some()),
                         split_linked: self.session.view.side_camera.is_none(),
+                        journal: &self.session.journal,
                         recent: &self.files.recent.files,
                         recoverable: &self.autosave.recoverable,
+                        checkpoints: &self.autosave.recovery.view,
+                        has_saved_file: self.session.file.path.is_some(),
                         unsaved_question,
                         active_tool: self.session.active_tool.clone(),
                         active_workbench: self.session.active_workbench.clone(),
