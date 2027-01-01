@@ -351,6 +351,9 @@ impl SketchWorkbench {
         let plane = feature.plane;
         let sketch = &feature.sketch;
         let mut widgets = self.problem_widgets(&feature);
+        if let Some(trial) = self.current_suggestion(ctx) {
+            trial.widgets(&mut widgets);
+        }
         if self.tab.sketch_picker.is_some() {
             widgets.extend(self.picker_widgets(ctx, &plane));
         }

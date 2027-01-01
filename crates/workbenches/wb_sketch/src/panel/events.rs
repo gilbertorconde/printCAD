@@ -211,6 +211,8 @@ impl SketchWorkbench {
 
     fn button_event(&mut self, ctx: &mut WorkbenchRuntimeContext, id: &str) {
         match id {
+            "suggestion.cancel" => self.tab.suggestion = None,
+            "suggestion.apply" => self.apply_suggestion(ctx),
             "problems" => {
                 let Some(feature) = self.frame_sketch(ctx) else {
                     return;
