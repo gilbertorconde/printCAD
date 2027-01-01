@@ -310,8 +310,8 @@ impl UiLayer {
         let menu = menu_bar::draw_menu_bar(
             ui,
             menu_bar::MenuBarInputs {
-                workspace_settings: settings,
                 keymap: &f.keymap,
+                workspace_settings: settings,
                 registry: inputs.registry,
                 ctx: &ctx,
                 document_name: &f.document_name,

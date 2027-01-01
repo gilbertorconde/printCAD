@@ -14,9 +14,9 @@ use orientation_cube::CameraSnapView;
 
 /// What the menu bar reads this frame.
 pub struct MenuBarInputs<'a> {
-    pub workspace_settings: &'a settings::UserSettings,
     /// The keys each command answers to, shown beside its row.
     pub keymap: &'a super::keymap::Keymap,
+    pub workspace_settings: &'a settings::UserSettings,
     pub registry: &'a DocumentService,
     pub ctx: &'a core_document::WorkbenchRuntimeContext<'a>,
     pub document_name: &'a str,
