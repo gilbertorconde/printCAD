@@ -127,6 +127,31 @@ impl DesignWorkbench {
     }
 
     pub(crate) fn menu_entries(&self, scope: &MenuScope, document: &Document) -> Vec<MenuItem> {
+        if let MenuScope::ViewportFace { body, face } = scope {
+            let blocked = Self::direct_face_block_reason(document, *body, *face);
+            return [
+                (
+                    "design.offset_faces",
+                    "Offset Faces",
+                    "offset-geometry",
+                    "Offset the clicked face along its normal; adds a feature",
+                ),
+                (
+                    "design.move_faces",
+                    "Move Faces along normal",
+                    "move-geometry",
+                    "Start a move along the clicked face's normal; adds a feature",
+                ),
+            ]
+            .into_iter()
+            .map(|(id, label, icon, hint)| {
+                MenuItem::new(id, label)
+                    .icon(icon)
+                    .hint(blocked.unwrap_or(hint))
+                    .enabled(blocked.is_none())
+            })
+            .collect();
+        }
         if let MenuScope::TreeBody(body) | MenuScope::ViewportBody(body) = scope {
             return body_menu_items(document, *body);
         }
@@ -200,6 +225,35 @@ impl DesignWorkbench {
         scope: &MenuScope,
         ctx: &mut WorkbenchRuntimeContext,
     ) -> bool {
+        if let MenuScope::ViewportFace { body, face } = scope
+            && matches!(id, "design.offset_faces" | "design.move_faces")
+        {
+            if let Some(why) = Self::direct_face_block_reason(ctx.document, *body, *face) {
+                ctx.log_warn(why);
+                return true;
+            }
+            let name = ctx
+                .document
+                .derived()
+                .imported_geometry(*body)
+                .and_then(|geometry| geometry.mesh.face_names.get(*face as usize))
+                .copied();
+            if Self::target_body(ctx) != Some(*body)
+                || ctx.selected_body_id != Some(body.0)
+                || ctx.selected_face.is_none_or(|pick| Some(pick.name) != name)
+                || ctx.selected_faces.len() != 1
+                || !ctx.selected_edges.is_empty()
+            {
+                ctx.log_warn("Right-click the face to edit again; the selection has changed");
+                return true;
+            }
+            let before = ctx.active_document_object;
+            self.insert_feature(ctx, id);
+            if ctx.active_document_object != before {
+                ctx.request(HostRequest::SwitchWorkbench(WorkbenchId::from(crate::KIND)));
+            }
+            return true;
+        }
         match (scope, id) {
             (MenuScope::EditMenu, "edit.copy") => return self.copy(ctx, false),
             (MenuScope::EditMenu, "edit.cut") => return self.copy(ctx, true),
@@ -319,5 +373,211 @@ impl DesignWorkbench {
             Err(message) => ctx.log_warn(format!("Cannot move the feature: {message}")),
         }
         true
+    }
+
+    /// These actions must stay in the clicked body, never take the
+    /// new-body fallback used by more general feature tools.
+    fn direct_face_block_reason(
+        document: &Document,
+        body: BodyId,
+        face: u32,
+    ) -> Option<&'static str> {
+        let Some(part) = document.body(body) else {
+            return Some("The body is no longer available");
+        };
+        if part.link.is_some() || document.copy_source(body).is_some() {
+            return Some("Linked bodies cannot take a direct edit; edit their source");
+        }
+        if !document.imported_body_effective_visible(body) {
+            return Some("The body is hidden");
+        }
+        if document.is_mesh_body(body) || document.derived().imported_brep_blob(body).is_none() {
+            return Some("Select a face of an editable solid");
+        }
+        if document
+            .feature_tree()
+            .all_nodes()
+            .any(|(_, node)| node.body == Some(body) && node.workbench_id.as_str() == "wb.surface")
+        {
+            return Some("Surface bodies cannot take this direct solid edit");
+        }
+        if document.feature_tree().all_nodes().any(|(_, node)| {
+            node.body == Some(body)
+                && !node.suppressed
+                && node.dirty
+                && part
+                    .tip
+                    .and_then(|tip| document.get_feature_meta(tip))
+                    .is_none_or(|tip| node.seq <= tip.seq)
+        }) {
+            return Some("Wait for the body's rebuild before editing a face");
+        }
+        match document
+            .derived()
+            .imported_geometry(body)
+            .and_then(|geometry| geometry.mesh.face_names.get(face as usize))
+        {
+            Some(name) if *name != 0 => None,
+            _ => Some("The face is no longer available; right-click it again"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod face_menu_tests {
+    use super::*;
+    use crate::feature::DesignFeature;
+    use core_document::{FaceRef, ImportedGeometry};
+    use std::sync::Arc;
+
+    fn solid_face() -> (Document, BodyId, FaceRef) {
+        let mut document = Document::new("Face menu");
+        let body = document.create_body(None);
+        let base = document
+            .add_feature_in_body(DesignFeature::Base {}, "Base".into(), Some(body))
+            .unwrap();
+        document.clear_feature_dirty(base);
+        document.derived_mut().set_imported_geometry(
+            body,
+            ImportedGeometry {
+                mesh: Arc::new(kernel_api::TriMesh {
+                    positions: vec![[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+                    normals: vec![[1.0, 0.0, 0.0]; 3],
+                    indices: vec![0, 1, 2],
+                    faces: vec![0],
+                    face_names: vec![42],
+                    ..Default::default()
+                }),
+                mesh_path: None,
+                source_asset: None,
+                revision: 0,
+                bounds_mm: None,
+                brep_blob_path: None,
+                face_colors_path: None,
+                health: None,
+            },
+        );
+        // Only the menu's solid-presence metadata is used; no kernel runs here.
+        document
+            .derived_mut()
+            .set_imported_brep_data(body, vec![1], Vec::new());
+        let pick = FaceRef {
+            point: [0.0, 0.25, 0.25],
+            normal: [1.0, 0.0, 0.0],
+            surface: None,
+            name: 42,
+        };
+        (document, body, pick)
+    }
+
+    #[test]
+    fn face_menu_creates_only_the_explicitly_chosen_edit_on_the_clicked_face() {
+        for tool in ["design.offset_faces", "design.move_faces"] {
+            let (mut document, body, pick) = solid_face();
+            let mut bench = DesignWorkbench::default();
+            let scope = MenuScope::ViewportFace { body, face: 0 };
+            let before = document.feature_tree().all_nodes().count();
+            let mut ctx = core_document::testing::ctx(&mut document);
+            ctx.selected_body_id = Some(body.0);
+            ctx.selected_face = Some(pick);
+            ctx.selected_faces = vec![pick];
+            assert!(
+                bench
+                    .menu_entries(&scope, ctx.document)
+                    .iter()
+                    .any(|item| item.id == tool && item.enabled)
+            );
+            assert_eq!(ctx.document.feature_tree().all_nodes().count(), before);
+            assert!(bench.menu_command(tool, &scope, &mut ctx));
+            let made = ctx
+                .active_document_object
+                .expect("The explicit choice opens its feature");
+            assert_eq!(
+                ctx.document.get_feature_meta(made).unwrap().body,
+                Some(body)
+            );
+            assert_eq!(ctx.document.feature_tree().all_nodes().count(), before + 1);
+            match ctx.document.read_feature::<DesignFeature>(made).unwrap() {
+                DesignFeature::OffsetFaces { faces, distance } => {
+                    assert_eq!(tool, "design.offset_faces");
+                    assert_eq!(faces.len(), 1);
+                    assert_eq!(faces[0].name, 42);
+                    assert_eq!(distance, 1.0);
+                }
+                DesignFeature::MoveFaces {
+                    faces,
+                    translation,
+                    angle_deg,
+                    ..
+                } => {
+                    assert_eq!(tool, "design.move_faces");
+                    assert_eq!(faces.len(), 1);
+                    assert_eq!(faces[0].name, 42);
+                    assert_eq!(
+                        translation,
+                        [1.0, 0.0, 0.0],
+                        "Move starts along this face, not a fixed world axis"
+                    );
+                    assert_eq!(angle_deg, 0.0);
+                }
+                other => panic!("Unexpected direct edit: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn face_menu_refuses_an_old_selection_or_an_unavailable_face_without_mutating() {
+        for case in [
+            "other-body",
+            "other-face",
+            "multiple-faces",
+            "hidden",
+            "missing-face",
+        ] {
+            let (mut document, body, pick) = solid_face();
+            let other = document.create_body(None);
+            let unrelated = document
+                .add_feature_in_body(DesignFeature::Base {}, "Other".into(), Some(other))
+                .unwrap();
+            if case == "hidden" {
+                document.set_body_visible(body, false);
+            }
+            let scope = MenuScope::ViewportFace {
+                body,
+                face: if case == "missing-face" { 5 } else { 0 },
+            };
+            let seq = document.mutation_seq();
+            let mut ctx = core_document::testing::ctx(&mut document);
+            ctx.selected_body_id = Some(body.0);
+            ctx.selected_face = Some(if case == "other-face" {
+                FaceRef { name: 99, ..pick }
+            } else {
+                pick
+            });
+            ctx.selected_faces = vec![pick];
+            if case == "other-body" {
+                ctx.active_document_object = Some(unrelated);
+            }
+            if case == "multiple-faces" {
+                ctx.selected_faces.push(pick);
+            }
+            let mut bench = DesignWorkbench::default();
+            for tool in ["design.offset_faces", "design.move_faces"] {
+                assert!(bench.menu_command(tool, &scope, &mut ctx));
+                assert_eq!(
+                    ctx.document.mutation_seq(),
+                    seq,
+                    "{case}: no feature or fallback body is created"
+                );
+            }
+            if matches!(case, "hidden" | "missing-face") {
+                assert!(
+                    bench
+                        .menu_entries(&scope, ctx.document)
+                        .iter()
+                        .all(|item| !item.enabled)
+                );
+            }
+        }
     }
 }

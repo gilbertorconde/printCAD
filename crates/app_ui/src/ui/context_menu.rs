@@ -6,7 +6,6 @@
 //! where the click landed and answers with commands, the last of which
 //! closes it. A click anywhere else, or Escape, closes it too.
 
-use core_document::Document;
 use egui::{Area, Context, Order, RichText};
 use ui_kit::sans;
 use ui_kit::tokens::*;
@@ -76,8 +75,7 @@ pub fn draw_bench_menu(ctx: &Context, menu: &BenchMenu, commands: &mut Vec<UiCom
 pub fn draw(
     ctx: &Context,
     menu: &ViewportMenu,
-    document: &Document,
-    registry: &core_document::DocumentService,
+    inputs: &crate::contract::UiFrameInputs<'_>,
     keymap: &Keymap,
     commands: &mut Vec<UiCommand>,
     local: &mut Option<super::MenuLocal>,
@@ -86,6 +84,8 @@ pub fn draw(
         commands.push(UiCommand::CloseViewportMenu);
         return;
     }
+    let document = &*inputs.document;
+    let registry = &*inputs.registry;
     let name = document
         .body(menu.body)
         .map(|b| b.name.clone())
@@ -117,6 +117,10 @@ pub fn draw(
                             ui.spacing_mut().item_spacing.y = 2.0;
                             ui.label(RichText::new(&name).font(sans(FONT_XS)).color(TEXT3));
                             ui.separator();
+                            if let Some(target) = menu.face_target {
+                                draw_face_actions(ui, target, inputs, commands);
+                                ui.separator();
+                            }
                             if let Some(tool) = &menu.repeat {
                                 if item(ui, &format!("Repeat {tool}")) {
                                     commands.push(UiCommand::RepeatLastTool);
@@ -282,6 +286,88 @@ pub fn draw(
     if pressed_elsewhere {
         commands.push(UiCommand::CloseViewportMenu);
     }
+}
+
+/// The first action group stays ahead of repeat, selection and body actions.
+fn draw_face_actions(
+    ui: &mut egui::Ui,
+    target: crate::contract::ViewportFaceTarget,
+    inputs: &crate::contract::UiFrameInputs<'_>,
+    commands: &mut Vec<UiCommand>,
+) {
+    use crate::contract::ViewportFaceAction;
+
+    let document = &*inputs.document;
+    let registry = &*inputs.registry;
+    let enabled = inputs.task.is_none()
+        && !inputs.file.read_only
+        && !inputs.file.read_only_links.contains(&target.body)
+        && !registry.is_modal(&inputs.active_workbench.0)
+        && target.is_current(document);
+    let owner = target.editable_owner(document, registry);
+    let label = owner
+        .and_then(|owner| document.get_feature_meta(owner))
+        .map(|node| format!("Edit {}", node.name))
+        .unwrap_or_else(|| "Edit owner".into());
+    let edit = ui.add_enabled(enabled && owner.is_some(), egui::Button::new(label));
+    super::widget_map::note(ui.ctx(), || "viewport-face:edit-owner".into(), edit.rect);
+    let edit = edit.on_hover_text(if owner.is_some() {
+        "Edit the existing feature that made this face; no new feature is added"
+    } else {
+        "This face has no editable parametric owner"
+    });
+    if edit.clicked()
+        && let Some(owner) = owner
+    {
+        commands.push(UiCommand::ViewportFaceAction {
+            target,
+            action: ViewportFaceAction::EditOwner(owner),
+        });
+        commands.push(UiCommand::CloseViewportMenu);
+    }
+
+    let scope = target.scope();
+    let items = registry.menu_items(&scope, document);
+    if items.is_empty() {
+        return;
+    }
+    let disclosure = ui.add_enabled_ui(enabled, |ui| {
+        ui.menu_button("New direct edit", |ui| {
+            ui.label(
+                RichText::new("Adds a feature; keeps the owner unchanged")
+                    .font(sans(FONT_XS))
+                    .color(TEXT3),
+            );
+            ui.separator();
+            for (workbench, entry) in &items {
+                let row = ui.add_enabled(entry.enabled, egui::Button::new(&entry.label));
+                super::widget_map::note(
+                    ui.ctx(),
+                    || format!("viewport-face:new:{}", entry.id),
+                    row.rect,
+                );
+                let row = match &entry.hint {
+                    Some(hint) => row.on_hover_text(hint),
+                    None => row,
+                };
+                if row.clicked() {
+                    commands.push(UiCommand::ViewportFaceAction {
+                        target,
+                        action: ViewportFaceAction::NewDirectEdit {
+                            workbench: workbench.clone(),
+                            id: entry.id.clone(),
+                        },
+                    });
+                    commands.push(UiCommand::CloseViewportMenu);
+                }
+            }
+        })
+    });
+    super::widget_map::note(
+        ui.ctx(),
+        || "viewport-face:new-direct-edit".into(),
+        disclosure.inner.response.rect,
+    );
 }
 
 fn item(ui: &mut egui::Ui, label: &str) -> bool {

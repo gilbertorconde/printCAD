@@ -693,6 +693,47 @@ impl BenchPanels for SketchWorkbench {
         true
     }
 
+    fn task_step(&self, _doc: &core_document::Document) -> core_document::workbench::TaskStep {
+        use crate::tools::ToolState as Draw;
+        use core_document::workbench::TaskStep::*;
+        let tab = &self.tab;
+        if tab.pending_creation.is_some() {
+            return Waiting("Choose a plane");
+        }
+        if tab.armed.is_some() {
+            return Inner {
+                confirm: "Apply constraint",
+                back: "Cancel picks",
+            };
+        }
+        if tab.corner_task.is_some() {
+            return Inner {
+                confirm: "Apply corner",
+                back: "Leave corner tool",
+            };
+        }
+        if tab.dim_capture.has_typed_input() {
+            return Inner {
+                confirm: "Set value",
+                back: "Clear value",
+            };
+        }
+        if tab.dragging.is_some() || tab.label_drag.is_some() || tab.box_select.is_some() {
+            return Waiting("Release to finish drag");
+        }
+        match &tab.tool_state {
+            Draw::LineFrom { chain: true, .. }
+            | Draw::PolylineFrom { .. }
+            | Draw::BSplineDraw { .. }
+            | Draw::PathDraw { .. } => Inner {
+                confirm: "Finish chain",
+                back: "End gesture",
+            },
+            state if !state.is_idle() => Waiting("Pick next point"),
+            _ => Ready,
+        }
+    }
+
     fn task(&self, ctx: &WorkbenchRuntimeContext) -> Option<TaskInfo> {
         if self.tab.pending_creation.is_some() {
             return Some(TaskInfo {

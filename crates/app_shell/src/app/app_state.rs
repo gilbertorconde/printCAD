@@ -424,6 +424,7 @@ pub(crate) struct Autosave {
     pub saved: HashMap<Uuid, u64>,
     /// Autosave writes on their threads, joined before an exit.
     pub jobs: Vec<app_platform::Job>,
+    pub recovery: crate::app::checkpoints::Recovery,
     /// Copies a crash left, offered back on the start page.
     pub recoverable: Vec<file_session::recovery::Recoverable>,
 }
@@ -434,6 +435,7 @@ impl Autosave {
             at: Instant::now(),
             saved: HashMap::new(),
             jobs: Vec::new(),
+            recovery: Default::default(),
             recoverable,
         }
     }

@@ -10,6 +10,23 @@ use crate::app::gesture::GestureEnd;
 use crate::app::session::{DocumentSession, TabSlot};
 use crate::contract::{Screen, TabInfo};
 
+/// Files and their recovery copies retain the same persistent body IDs.
+/// Namespace kernel cache keys by tab. Applying this twice restores the ID.
+pub(crate) fn worker_key(tab: Uuid, body: Uuid) -> Uuid {
+    Uuid::from_u128(tab.as_u128() ^ body.as_u128())
+}
+
+#[cfg(test)]
+#[test]
+fn checkpoint_tabs_route_the_same_body_independently() {
+    let original = Uuid::from_u128(71);
+    let copy = Uuid::from_u128(23);
+    let body = Uuid::from_u128(54);
+    let reply = worker_key(copy, body);
+    assert_ne!(worker_key(original, reply), body);
+    assert_eq!(worker_key(copy, reply), body);
+}
+
 /// How many closed tabs Reopen closed tab remembers.
 const CLOSED_KEPT: usize = 20;
 
@@ -71,10 +88,16 @@ impl PrintCadApp {
         self.tabs.iter().position(|slot| slot.tab == tab)
     }
 
-    /// The tab whose document has this body, wherever it is parked.
-    pub(crate) fn tab_index_of_body(&self, body: Uuid) -> Option<usize> {
-        self.sessions()
-            .position(|session| session.document.body(core_document::BodyId(body)).is_some())
+    /// Route a reply and restore the document's own body ID before landing it.
+    pub(crate) fn tab_index_of_body(&self, body: &mut Uuid) -> Option<usize> {
+        self.sessions().position(|session| {
+            let id = worker_key(session.tab, *body);
+            if session.document.body(core_document::BodyId(id)).is_none() {
+                return false;
+            }
+            *body = id;
+            true
+        })
     }
 
     /// The tab that has this file open.
