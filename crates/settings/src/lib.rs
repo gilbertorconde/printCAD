@@ -39,6 +39,18 @@ pub enum SettingsError {
     Json(#[from] serde_json::Error),
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum UiDensity {
+    Compact,
+    #[default]
+    Comfortable,
+    Touch,
+}
+
+fn default_interface_scale() -> f32 {
+    100.0
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct UserSettings {
     pub camera: CameraSettings,
@@ -51,6 +63,13 @@ pub struct UserSettings {
     pub preferred_gpu: Option<String>,
     /// Optional FPS cap. 0.0 = uncapped (driven by vsync / driver).
     pub fps_cap: f32,
+    #[serde(default)]
+    pub ui_density: UiDensity,
+    /// Percentage of the density's base size, before fitting the window.
+    #[serde(default = "default_interface_scale")]
+    pub interface_scale: f32,
+    #[serde(default)]
+    pub collapse_toolbar_labels: bool,
     /// How a 6-DoF mouse drives the view.
     #[serde(default)]
     pub sixdof: SixDofSettings,
@@ -560,6 +579,9 @@ impl Default for UserSettings {
             import: ImportSettings::default(),
             preferred_gpu: None,
             fps_cap: 0.0,
+            ui_density: UiDensity::default(),
+            interface_scale: default_interface_scale(),
+            collapse_toolbar_labels: false,
             sixdof: SixDofSettings::default(),
             diagnostics: DiagnosticsSettings::default(),
             printing: PrintingSettings::default(),

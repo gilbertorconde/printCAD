@@ -319,7 +319,7 @@ pub fn draw_preferences(
             );
             let rail = Rect::from_min_max(
                 pos2(rect.left(), header.bottom()),
-                pos2(rect.left() + RAIL, footer.top()),
+                pos2(rect.left() + RAIL.min(rect.width() * 0.26), footer.top()),
             );
             let content =
                 Rect::from_min_max(pos2(rail.right(), header.bottom()), footer.right_top());
@@ -414,7 +414,10 @@ fn draw_header(ui: &mut Ui, rect: Rect, state: &mut PreferencesState, close: &mu
         if x.on_hover_text("Close without applying").clicked() {
             *close = true;
         }
-        let (box_rect, _) = ui.allocate_exact_size(vec2(220.0, INPUT), Sense::hover());
+        let (box_rect, _) = ui.allocate_exact_size(
+            vec2(ui.available_width().clamp(60., 220.), INPUT),
+            Sense::hover(),
+        );
         ui.painter().rect(
             box_rect,
             5.0,
@@ -451,29 +454,33 @@ fn draw_rail(ui: &mut Ui, rect: Rect, state: &mut PreferencesState, registry: &D
         Layout::top_down(Align::Min),
     );
     rail.spacing_mut().item_spacing.y = 2.0;
-    for group in PrefGroup::all(registry) {
-        let active = state.group == group;
-        let (row, response) =
-            rail.allocate_exact_size(vec2(rail.available_width(), 30.0), Sense::click());
-        if active {
-            rail.painter().rect_filled(row, RADIUS_SM, BG2);
-        } else if response.hovered() {
-            rail.painter()
-                .rect_filled(row, RADIUS_SM, with_alpha(BG2, 0.6));
-        }
-        let color = if active { TEXT1 } else { TEXT2 };
-        rail.painter().text(
-            pos2(row.left() + 26.0, row.center().y),
-            egui::Align2::LEFT_CENTER,
-            group.label(registry),
-            sans_medium(FONT_SM),
-            color,
-        );
-        if response.clicked() && state.group != group {
-            state.group = group;
-            state.tab = 0;
-        }
-    }
+    egui::ScrollArea::vertical()
+        .id_salt("preference_groups")
+        .show(&mut rail, |rail| {
+            for group in PrefGroup::all(registry) {
+                let active = state.group == group;
+                let (row, response) =
+                    rail.allocate_exact_size(vec2(rail.available_width(), 30.0), Sense::click());
+                if active {
+                    rail.painter().rect_filled(row, RADIUS_SM, BG2);
+                } else if response.hovered() {
+                    rail.painter()
+                        .rect_filled(row, RADIUS_SM, with_alpha(BG2, 0.6));
+                }
+                let color = if active { TEXT1 } else { TEXT2 };
+                rail.painter().text(
+                    pos2(row.left() + SPACE_2, row.center().y),
+                    egui::Align2::LEFT_CENTER,
+                    group.label(registry),
+                    sans_medium(FONT_SM),
+                    color,
+                );
+                if response.clicked() && state.group != group {
+                    state.group = group;
+                    state.tab = 0;
+                }
+            }
+        });
 }
 
 fn draw_content(
@@ -489,29 +496,33 @@ fn draw_content(
         Layout::left_to_right(Align::Center),
     );
     strip.spacing_mut().item_spacing.x = 2.0;
-    for (i, tab) in state.group.tabs().iter().enumerate() {
-        if ui_kit::widgets::Tab::new(tab, state.tab == i)
-            .height(TAB_BAR - 4.0)
-            .show(&mut strip)
-            .selected
-        {
-            state.tab = i;
-        }
-    }
+    egui::ScrollArea::horizontal()
+        .id_salt("preference_tabs")
+        .show(&mut strip, |strip| {
+            for (i, tab) in state.group.tabs().iter().enumerate() {
+                if ui_kit::widgets::Tab::new(tab, state.tab == i)
+                    .height(TAB_BAR - 4.0)
+                    .show(strip)
+                    .selected
+                {
+                    state.tab = i;
+                }
+            }
+        });
     ui.painter()
         .hline(rect.x_range(), tabs.bottom(), Stroke::new(1.0, BORDER));
 
     let body = Rect::from_min_max(pos2(rect.left(), tabs.bottom()), rect.max);
     let mut page = region(ui, body, Layout::top_down(Align::Min));
     page.set_clip_rect(body);
-    egui::ScrollArea::vertical()
+    egui::ScrollArea::both()
         .id_salt(("prefs_page", state.group, state.tab))
         .auto_shrink([false, false])
         .show(&mut page, |ui| {
             egui::Frame::new()
                 .inner_margin(egui::Margin::symmetric(24, 20))
                 .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
+                    ui.set_width(ui.available_width().max(345.));
                     ui.spacing_mut().item_spacing.y = SPACE_2;
                     let filter = state.search.trim().to_lowercase();
                     if !filter.is_empty() {
@@ -596,6 +607,9 @@ fn reset_group(state: &mut PreferencesState) {
     let defaults = UserSettings::default();
     match state.group {
         PrefGroup::General => {
+            state.draft.ui_density = defaults.ui_density;
+            state.draft.interface_scale = defaults.interface_scale;
+            state.draft.collapse_toolbar_labels = defaults.collapse_toolbar_labels;
             state.draft.fps_cap = defaults.fps_cap;
             state.draft.rendering.show_log_panel = defaults.rendering.show_log_panel;
             state.draft.diagnostics = defaults.diagnostics;
