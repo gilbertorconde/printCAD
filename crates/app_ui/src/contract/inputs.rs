@@ -28,9 +28,9 @@ pub struct UiFrameInputs<'a> {
     pub split_view: bool,
     /// The split view's panes share one camera (View › Link split cameras).
     pub split_linked: bool,
-    pub fit: Option<&'a super::FitView>,
     /// Recently opened documents, most recent first.
     pub recent: &'a [RecentEntry],
+    pub fit: Option<&'a super::FitView>,
     /// Autosaved copies a crash left, which the start page offers back.
     pub recoverable: &'a [file_session::recovery::Recoverable],
     /// The document the unsaved-edits question asks about while it is

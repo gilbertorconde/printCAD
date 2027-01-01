@@ -580,8 +580,8 @@ impl PrintCadApp {
                                 .iter()
                                 .any(|b| self.session.document.body_scan(b.id).is_some()),
                         split_linked: self.session.view.side_camera.is_none(),
-                        fit: self.session.tools.fit.as_ref().map(|fit| &fit.view),
                         recent: &self.files.recent.files,
+                        fit: self.session.tools.fit.as_ref().map(|fit| &fit.view),
                         recoverable: &self.autosave.recoverable,
                         unsaved_question,
                         active_tool: self.session.active_tool.clone(),
