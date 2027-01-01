@@ -319,6 +319,7 @@ pub struct HostCtxParams {
     /// `(x, y, width, height)` in physical pixels.
     pub viewport: (u32, u32, u32, u32),
     pub pixels_per_point: f32,
+    pub sketch_palette: core_document::SketchPalette,
     pub view_proj: Option<[[f32; 4]; 4]>,
     pub selected_body_id: Option<uuid::Uuid>,
     pub selected_face: Option<core_document::FaceRef>,
@@ -343,6 +344,7 @@ impl Default for HostCtxParams {
             camera_target: [0.0; 3],
             viewport: (0, 0, 1, 1),
             pixels_per_point: 1.0,
+            sketch_palette: Default::default(),
             view_proj: None,
             selected_body_id: None,
             selected_face: None,

@@ -8,6 +8,8 @@ impl PrintCadApp {
         &mut self,
         editing_feature: Option<core_document::FeatureId>,
     ) -> (Vec<BodySubmission>, Vec<BodySubmission>) {
+        let palette = self.sketch_palette();
+        let candidate = self.user_settings.rendering.visual_mode.colors().candidate;
         let mut region_meshes: Vec<BodySubmission> = Vec::new();
         let mut regions_seen: Vec<(core_document::FeatureId, usize)> = Vec::new();
         let picked_parts = self.session.selected_parts();
@@ -22,10 +24,7 @@ impl PrintCadApp {
             .passive_geometries(&self.session.document, editing_feature)
             .into_iter()
             .map(|(feature_id, geometry)| {
-                // Match the in-edit overlay palette: its geometry colour, the
-                // amber hover, and its selected colour, the selection's
-                // blue. Color is baked directly so the tint is unmistakable
-                // even on hairline geometry.
+                // Passive curves use the same state colours as the editor.
                 let is_active = self.session.active_document_object == Some(feature_id)
                     || self.session.selection.tree
                         == Some(crate::contract::TreeItemId::Feature(feature_id));
@@ -50,7 +49,6 @@ impl PrintCadApp {
                     || (self.session.hover.feature == Some(feature_id) && !curve_lit)
                     || self.session.hover.tree
                         == Some(crate::contract::TreeItemId::Feature(feature_id));
-                let palette = core_document::SketchPalette::default();
                 let plain = match geometry.tint {
                     core_document::PassiveTint::Plain => palette.geometry,
                     core_document::PassiveTint::External => palette.external,
@@ -58,7 +56,7 @@ impl PrintCadApp {
                 let color = if is_selected && !in_path {
                     palette.selected
                 } else if is_hovered {
-                    HOVER_PAINT
+                    candidate
                 } else {
                     plain
                 };
@@ -108,7 +106,7 @@ impl PrintCadApp {
                     let (region_color, lit, state) = if picked {
                         (palette.selected, true, 3)
                     } else if under_cursor {
-                        (HOVER_PAINT, true, 4)
+                        (candidate, true, 4)
                     } else {
                         (color, false, state_bits)
                     };
@@ -120,7 +118,13 @@ impl PrintCadApp {
                         revision: geometry.revision ^ (state << 61),
                         mesh: Arc::clone(mesh),
                         color: region_color,
-                        highlight: HighlightState::None,
+                        highlight: if picked {
+                            HighlightState::SelectedPaint
+                        } else if under_cursor {
+                            HighlightState::CandidatePaint
+                        } else {
+                            HighlightState::None
+                        },
                         is_wireframe: false,
                         opacity: if lit {
                             (strongest * LIT_REGION_GAIN).min(1.0)
@@ -142,7 +146,15 @@ impl PrintCadApp {
                     revision: geometry.revision ^ (state_bits << 62),
                     mesh: Arc::new(geometry.mesh),
                     color,
-                    highlight: HighlightState::None,
+                    highlight: if is_selected && !in_path {
+                        HighlightState::SelectedPaint
+                    } else if is_hovered {
+                        HighlightState::CandidatePaint
+                    } else if matches!(geometry.tint, core_document::PassiveTint::External) {
+                        HighlightState::LinkedPaint
+                    } else {
+                        HighlightState::None
+                    },
                     is_wireframe: false,
                     opacity: 1.0,
                     pickable: true,
@@ -162,7 +174,8 @@ impl PrintCadApp {
         let part_lines = |feature_id: core_document::FeatureId,
                           part: &core_document::FeaturePart,
                           id: Uuid,
-                          color: [f32; 3]| {
+                          color: [f32; 3],
+                          highlight| {
             let lines = self
                 .registry
                 .part_lines(&self.session.document, feature_id, part)?;
@@ -180,7 +193,7 @@ impl PrintCadApp {
                 revision,
                 mesh: Arc::new(lines),
                 color,
-                highlight: HighlightState::None,
+                highlight,
                 is_wireframe: false,
                 opacity: 1.0,
                 pickable: false,
@@ -192,13 +205,18 @@ impl PrintCadApp {
                 section: Default::default(),
             })
         };
-        let palette = core_document::SketchPalette::default();
         if let Some(feature_id) = self.session.active_document_object {
             for (index, part) in picked_parts.iter().enumerate() {
                 let id = Uuid::from_u128(
                     feature_id.0.as_u128() ^ PART_LINES_ID_SALT ^ ((index as u128) << 64),
                 );
-                sketch_meshes.extend(part_lines(feature_id, part, id, palette.selected));
+                sketch_meshes.extend(part_lines(
+                    feature_id,
+                    part,
+                    id,
+                    palette.selected,
+                    HighlightState::SelectedPaint,
+                ));
             }
         }
         if let Some((feature_id, part)) = &hovered_curve {
@@ -206,7 +224,13 @@ impl PrintCadApp {
                 && picked_parts.contains(part);
             if !picked {
                 let id = Uuid::from_u128(feature_id.0.as_u128() ^ HOVERED_LINES_ID_SALT);
-                sketch_meshes.extend(part_lines(*feature_id, part, id, HOVER_PAINT));
+                sketch_meshes.extend(part_lines(
+                    *feature_id,
+                    part,
+                    id,
+                    candidate,
+                    HighlightState::CandidatePaint,
+                ));
             }
         }
 
@@ -262,17 +286,19 @@ impl PrintCadApp {
                     .peer_presence
                     .values()
                     .any(|p| p.selected_body == Some(body_id.0));
+                let entry = self.session.document.body(*body_id);
                 let highlight = if is_hovered {
                     HighlightState::Hovered
                 } else if is_peer_selected {
                     HighlightState::PeerSelected
+                } else if entry.is_some_and(|b| b.copy_of.is_some() || b.link.is_some()) {
+                    HighlightState::LinkedPaint
                 } else {
                     HighlightState::None
                 };
                 // A look the user chose wins over the material the body
                 // came with; a chosen colour also drops the per-vertex
                 // colours, which would tint it.
-                let entry = self.session.document.body(*body_id);
                 let chosen = entry.and_then(|b| b.display);
                 let pickable = !entry.is_some_and(|b| b.unselectable);
                 let face_colors = entry.map(|b| b.face_colors.as_slice()).unwrap_or(&[]);
@@ -529,15 +555,14 @@ impl PrintCadApp {
     /// peers' cursors.
     pub(super) fn overlay_handles(&mut self, data: &mut ViewportData) {
         let screen_space_labels = &mut data.labels;
+        let palette = self.sketch_palette();
 
         // The selection box being dragged, in the colour the sketcher's
         // box draws in.
         if let Some(drag) = self.session.gestures.boxed() {
-            data.overlays
-                .extend(drag.outline(core_document::SketchPalette::default().preview));
+            data.overlays.extend(drag.outline(palette.preview));
         }
-        data.overlays
-            .extend(self.mark_outline(core_document::SketchPalette::default().preview));
+        data.overlays.extend(self.mark_outline(palette.preview));
 
         // The clipping plane's handle, an arrow along its normal.
         if let Some(handle) = self.section_handle() {
@@ -561,7 +586,7 @@ impl PrintCadApp {
         if let Some(active) = &self.session.tools.measure {
             let preview = self.session.tools.measurements.preview();
             let chain = preview.unwrap_or(active);
-            let color = HOVER_PAINT;
+            let color = self.user_settings.rendering.visual_mode.colors().candidate;
             let vp = self.session.view.camera.viewport_info();
             let vp = (vp.0 as u32, vp.1 as u32, vp.2, vp.3);
             let side = self.side_pane_view(vp);
@@ -650,7 +675,8 @@ impl PrintCadApp {
         // opacity: a selected face is its own triangles, slightly lifted off
         // the surface; a selected body is the whole body's mesh again,
         // drawn over itself.
-        let paint = self.user_settings.rendering.selection_color;
+        let paint = self.user_settings.rendering.selection_paint();
+        let candidate = self.user_settings.rendering.visual_mode.colors().candidate;
         let opacity = self
             .user_settings
             .rendering
@@ -664,7 +690,7 @@ impl PrintCadApp {
                 all_meshes,
                 &mut overlay_bodies,
                 [self.overlay_ids.face_hover, self.overlay_ids.edge_hover],
-                [paint, HOVER_PAINT],
+                [paint, candidate],
             );
             self.finish_paints(all_meshes, overlay_bodies);
             return;
@@ -682,7 +708,7 @@ impl PrintCadApp {
                 mesh: Arc::clone(&face.mesh),
                 color: paint,
                 opacity,
-                highlight: HighlightState::None,
+                highlight: HighlightState::SelectedPaint,
                 is_wireframe: false,
                 pickable: false,
                 on_top: false,
@@ -705,12 +731,12 @@ impl PrintCadApp {
                         core_document::BodyId(face.body),
                         face.face,
                     )) {
-                    HOVER_PAINT
+                    candidate
                 } else {
                     paint
                 },
                 opacity,
-                highlight: HighlightState::None,
+                highlight: HighlightState::SelectedPaint,
                 is_wireframe: false,
                 pickable: false,
                 on_top: false,
@@ -752,7 +778,7 @@ impl PrintCadApp {
                 mesh: Arc::clone(&geometry.mesh),
                 color: paint,
                 opacity,
-                highlight: HighlightState::None,
+                highlight: HighlightState::SelectedPaint,
                 is_wireframe: false,
                 pickable: false,
                 on_top: false,
@@ -783,7 +809,7 @@ impl PrintCadApp {
                 mesh: Arc::clone(&geometry.mesh),
                 color: paint,
                 opacity,
-                highlight: HighlightState::None,
+                highlight: HighlightState::SelectedPaint,
                 is_wireframe: false,
                 pickable: false,
                 on_top: false,
@@ -819,9 +845,9 @@ impl PrintCadApp {
                 id: self.overlay_ids.tree_hover,
                 revision,
                 mesh,
-                color: HOVER_PAINT,
+                color: candidate,
                 opacity: opacity * 0.5,
-                highlight: HighlightState::None,
+                highlight: HighlightState::CandidatePaint,
                 is_wireframe: false,
                 pickable: false,
                 on_top: false,
@@ -845,9 +871,9 @@ impl PrintCadApp {
                 id: slot,
                 revision,
                 mesh: Arc::clone(mesh),
-                color: HOVER_PAINT,
+                color: candidate,
                 opacity: if lines { 1.0 } else { 0.55 },
-                highlight: HighlightState::None,
+                highlight: HighlightState::CandidatePaint,
                 is_wireframe: false,
                 pickable: false,
                 on_top: !lines,
@@ -887,9 +913,9 @@ impl PrintCadApp {
                 id: self.overlay_ids.face_hover,
                 revision: hover.revision ^ hi ^ lo ^ (u64::from(hover.face) << 32),
                 mesh: Arc::clone(&hover.mesh),
-                color: HOVER_PAINT,
+                color: candidate,
                 opacity: opacity * 0.5,
-                highlight: HighlightState::None,
+                highlight: HighlightState::CandidatePaint,
                 is_wireframe: false,
                 pickable: false,
                 on_top: false,
@@ -912,14 +938,15 @@ impl PrintCadApp {
                 .edges
                 .iter()
                 .any(|s| s.body == hit.body && s.edge == hit.edge)
-            && let Some(submission) = crate::app::edges::highlight_submission(
+            && let Some(mut submission) = crate::app::edges::highlight_submission(
                 self,
                 self.overlay_ids.edge_hover,
                 hit.body,
                 &[hit.edge],
-                HOVER_PAINT,
+                candidate,
             )
         {
+            submission.highlight = HighlightState::CandidatePaint;
             overlay_bodies.push((self.overlay_ids.edge_hover, hit.body));
             all_meshes.push(submission);
         }
@@ -931,13 +958,14 @@ impl PrintCadApp {
                     hit.edge,
                 ))
             {
-                if let Some(submission) = crate::app::edges::highlight_submission(
+                if let Some(mut submission) = crate::app::edges::highlight_submission(
                     self,
                     self.overlay_ids.tree_hover,
                     hit.body,
                     &[hit.edge],
-                    HOVER_PAINT,
+                    candidate,
                 ) {
+                    submission.highlight = HighlightState::CandidatePaint;
                     overlay_bodies.push((submission.id, hit.body));
                     all_meshes.push(submission);
                 }
@@ -955,9 +983,10 @@ impl PrintCadApp {
                     .1
                     .wrapping_add(i as u64),
             );
-            if let Some(submission) =
+            if let Some(mut submission) =
                 crate::app::edges::highlight_submission(self, id, *body, edges, paint)
             {
+                submission.highlight = HighlightState::SelectedPaint;
                 overlay_bodies.push((id, *body));
                 all_meshes.push(submission);
             }

@@ -56,7 +56,7 @@ impl PrintCadApp {
                 camera.world_to_viewport(Vec3::from_array(p))
             };
             let color = if selected == Some(node.id) {
-                self.user_settings.rendering.selection_color
+                self.user_settings.rendering.selection_paint()
             } else {
                 ink
             };
@@ -128,7 +128,7 @@ impl PrintCadApp {
                 document.note_placed(body, note)
             };
             let color = if selected == Some(note.id) || on_card == Some(note.id) {
-                self.user_settings.rendering.selection_color
+                self.user_settings.rendering.selection_paint()
             } else if placed.lost {
                 tone(ui_kit::tokens::DANGER)
             } else if note.resolved.is_some() {
@@ -177,7 +177,7 @@ impl PrintCadApp {
             let placement = document.body_placement(thread.body);
             let (at, label) = thread.leader();
             let color = if selected == Some(thread.feature) {
-                self.user_settings.rendering.selection_color
+                self.user_settings.rendering.selection_paint()
             } else {
                 ink
             };
